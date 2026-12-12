@@ -1,0 +1,143 @@
+package online.pvpnass.client
+
+import android.content.*
+import android.os.*
+import android.net.VpnService
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import android.app.PendingIntent
+import bridge.Bridge
+import io.flutter.plugin.common.EventChannel
+import org.json.JSONObject
+import java.io.File
+import java.security.KeyStore
+import java.util.concurrent.Executors
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+internal object VpnState {
+    val main = Handler(Looper.getMainLooper())
+    val worker = Executors.newSingleThreadScheduledExecutor()
+    val probes = Executors.newFixedThreadPool(2)
+    var sink: EventChannel.EventSink? = null
+    var pending: JSONObject? = null
+    var tile: VpnTile? = null
+    @Volatile var snapshot: Map<String, Any?> = mapOf("phase" to "disconnected")
+    val active get() = snapshot["phase"] in listOf("connecting", "connected", "disconnecting")
+    fun emit(phase: String, request: JSONObject? = null, error: String? = null,
+             seconds: Long = 0, up: Long = 0, down: Long = 0) {
+        val value = mapOf("phase" to phase, "node" to request?.optLong("node"),
+            "profile" to request?.optBoolean("profile"), "error" to error,
+            "seconds" to seconds, "up" to up, "down" to down)
+        snapshot = value
+        main.post {
+            sink?.success(value)
+            tile?.update()
+        }
+    }
+
+    private var ready = false
+    @Synchronized fun assets(context: Context) {
+        if (ready) return
+        val dir = File(context.noBackupFilesDir, "geo")
+        dir.mkdirs()
+        for (name in listOf("geoip.dat", "geosite.dat")) {
+            val file = File(dir, name)
+            context.assets.open(name).use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            }
+        }
+        Bridge.setAssets(dir.path)
+        ready = true
+    }
+
+    fun launch(context: Context, action: String) {
+        val i = Intent(context, PvpnVpnService::class.java).setAction(action)
+        if (Build.VERSION.SDK_INT >= 26 && action != "stop") context.startForegroundService(i)
+        else context.startService(i)
+    }
+}
+
+// Для запуска без Flutter сохраняется только последний успешно открытый профиль.
+// AndroidKeyStore не отдаёт приложению байты ключа.
+internal object LastSession {
+    fun prefs(c: Context) = c.getSharedPreferences("vpn", Context.MODE_PRIVATE)
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey("vpn", null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder("vpn", KeyProperties.PURPOSE_ENCRYPT or
+                KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM")
+                .setEncryptionPaddings("NoPadding").build())
+        }.generateKey()
+    }
+
+    private fun file(c: Context) = android.util.AtomicFile(File(c.noBackupFilesDir, "session"))
+    fun save(c: Context, r: JSONObject) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val bytes = cipher.iv + cipher.doFinal(r.toString().toByteArray())
+        val f = file(c)
+        val out = f.startWrite()
+        try {
+            out.write(bytes)
+            f.finishWrite(out)
+        } catch (e: Exception) {
+            f.failWrite(out)
+            throw e
+        }
+        prefs(c).edit().putLong("node", r.getLong("node")).putBoolean("active", true).apply()
+    }
+
+    fun clear(c: Context) {
+        file(c).delete()
+        prefs(c).edit().remove("node").remove("active").apply()
+    }
+
+    fun read(c: Context): JSONObject {
+        val data = file(c).readFully()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, 12))
+        return JSONObject(String(cipher.doFinal(data, 12, data.size - 12), Charsets.UTF_8))
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val prefs = LastSession.prefs(context)
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED && prefs.getBoolean("boot", false)
+            && prefs.getBoolean("active", false) && VpnService.prepare(context) == null) {
+            runCatching { VpnState.launch(context, "restore") }
+        }
+    }
+}
+
+class VpnTile : TileService() {
+    override fun onStartListening() { VpnState.tile = this; update() }
+    override fun onStopListening() { if (VpnState.tile === this) VpnState.tile = null }
+    fun update() {
+        qsTile?.apply {
+            state = if (VpnState.active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            updateTile()
+        }
+    }
+    override fun onClick() {
+        if (isLocked) unlockAndRun { toggle() } else toggle()
+    }
+    @Suppress("DEPRECATION")
+    private fun toggle() {
+        if (VpnState.active) VpnState.launch(this, "stop")
+        else if (LastSession.prefs(this).contains("node") && VpnService.prepare(this) == null) {
+            VpnState.launch(this, "restore")
+        } else {
+            val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(
+                PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+            else startActivityAndCollapse(intent)
+        }
+    }
+}

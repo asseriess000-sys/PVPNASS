@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/app/desktop_shell.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
+import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
@@ -13,6 +14,7 @@ import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/appearance_settings.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/settings/about_panel.dart';
+import 'package:pvpnass/features/settings/android_apps.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
@@ -128,6 +130,15 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     Future<void> save(String key, String v) async {
       try {
         final db = ref.read(appDatabaseProvider);
+        if (Platform.isAndroid &&
+            (key.startsWith('dns.') ||
+                key == 'vpn.useProfileRules' ||
+                key == 'vpn.routing')) {
+          await AndroidVpnEngine.channel.invokeMethod<void>('clearProfile');
+        }
+        if (key == 'android.boot') {
+          await AndroidVpnEngine.channel.invokeMethod<void>('boot', v == 'on');
+        }
         if (ProbeSettings.keys.contains(key)) {
           await ProbeSettings.save(db, key, v);
         } else {
@@ -221,16 +232,19 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     final fresh = value(ProbeSettings.mode) == 'fresh';
     final interval = value('subs.interval');
     final hours = int.tryParse(interval ?? '');
-    final mode = switch (value('vpn.mode')) {
-      'tun' => l.tunMode,
-      'ports' => l.portsMode,
-      _ => l.systemProxyMode,
-    };
+    final mode = Platform.isAndroid
+        ? l.androidMode
+        : switch (value('vpn.mode')) {
+            'tun' => l.tunMode,
+            'ports' => l.portsMode,
+            _ => l.systemProxyMode,
+          };
     final details = {
       l.connectionSettings: (
         mode,
         [
           l.autoConnect,
+          if (Platform.isAndroid) l.androidBoot,
           l.startupLabel,
           l.trayLabel,
           l.registerLinks,
@@ -245,7 +259,13 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       ),
       l.routingSettings: (
         value('vpn.useProfileRules') == 'off' ? l.routeApp : l.routeProfile,
-        [l.useProfileRules, l.directProcesses, l.bypassRoute, l.globalRoute],
+        [
+          l.useProfileRules,
+          if (Platform.isAndroid) l.androidApps,
+          l.directProcesses,
+          l.bypassRoute,
+          l.globalRoute,
+        ],
       ),
       l.dnsSettings: (
         [l.directDns, l.vpnDns].join(' · '),
@@ -270,7 +290,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         ],
       ),
       l.advancedSettings: (
-        [l.logLevel, 'SOCKS'].join(' · '),
+        Platform.isAndroid ? l.hwidLabel : [l.logLevel, 'SOCKS'].join(' · '),
         [l.portLabel, l.agentLabel, l.hwidLabel, l.logDebug],
       ),
       l.aboutApp: (
@@ -342,13 +362,17 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     final sections = <Widget>[
       ?section(l.connectionSettings, Icons.power_settings_new, [
         Text(l.networkPrefsHint),
-        choice('vpn.mode', l.connectionMode, {
-          'proxy': l.systemProxyMode,
-          'tun': l.tunMode,
-          if (value('vpn.mode') == 'ports') 'ports': l.portsMode,
-        }),
+        if (Platform.isAndroid)
+          Text(l.androidHint)
+        else
+          choice('vpn.mode', l.connectionMode, {
+            'proxy': l.systemProxyMode,
+            'tun': l.tunMode,
+            if (value('vpn.mode') == 'ports') 'ports': l.portsMode,
+          }),
         if (desktop != null) const _TunServiceTile(),
         toggle('vpn.autoConnect', l.autoConnect),
+        if (Platform.isAndroid) toggle('android.boot', l.androidBoot),
         if (desktop != null) ...[
           SwitchListTile(
             title: Text(l.startupLabel),
@@ -434,6 +458,8 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                           RegExp(r'^[\w .-]{1,120}$').hasMatch(name.trim()),
                     ),
           )
+        else if (Platform.isAndroid)
+          const AndroidApps()
         else
           Text(l.perAppLater),
       ]),
@@ -449,7 +475,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         ),
       ]),
       ?section(l.updateSettings, Icons.sync, [
-        Text(l.refreshHint),
+        Text(Platform.isAndroid ? l.androidRefresh : l.refreshHint),
         choice('subs.interval', l.intervalLabel, {
           'auto': l.providerDefault,
           'off': l.refreshOff,
@@ -469,28 +495,35 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       ?section(l.advancedSettings, Icons.tune, [
         Text(l.providerSettingsHint),
 
-        field(
-          'vpn.port',
-          l.portLabel,
-          '0',
-          valid: (s) {
-            final p = int.tryParse(s);
-            return p != null && p >= 0 && p <= 65535;
-          },
-        ),
-        choice('vpn.logLevel', l.logLevel, {
-          'warning': l.logWarn,
-          'error': l.logError,
-          'info': l.logInfo,
-          'debug': l.logDebug,
-        }),
+        if (!Platform.isAndroid)
+          field(
+            'vpn.port',
+            l.portLabel,
+            '0',
+            valid: (s) {
+              final p = int.tryParse(s);
+              return p != null && p >= 0 && p <= 65535;
+            },
+          ),
+        if (!Platform.isAndroid)
+          choice('vpn.logLevel', l.logLevel, {
+            'warning': l.logWarn,
+            'error': l.logError,
+            'info': l.logInfo,
+            'debug': l.logDebug,
+          }),
 
         Text(l.geoHint),
       ]),
       ?section(l.aboutApp, Icons.info_outline, [const AboutPanel()]),
     ];
     return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 36),
+      padding: EdgeInsets.fromLTRB(
+        18,
+        18,
+        18,
+        36 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         Text(l.settingsTab, style: theme.textTheme.headlineMedium),
         const SizedBox(height: 14),

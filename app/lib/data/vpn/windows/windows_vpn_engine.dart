@@ -5,6 +5,7 @@ import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/subscription/subscription_client.dart';
+import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/data/vpn/windows/windows_xray_sidecar.dart';
 import 'package:pvpnass/data/xray/xray_config_builder.dart';
@@ -12,7 +13,7 @@ import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 
-class WindowsVpnEngine implements VpnEngine {
+class WindowsVpnEngine implements SessionEngine {
   WindowsVpnEngine(
     this.db, {
     this.open = WindowsBroker.open,
@@ -51,8 +52,10 @@ class WindowsVpnEngine implements VpnEngine {
   bool _system = false;
   bool _startSent = false;
   bool? _profileRules;
+  @override
   bool? get profileRules => _profileRules;
   String? _sessionMode;
+  @override
   String? get sessionMode => _sessionMode;
   void _emit(VpnSession session) {
     if (current.phase != session.phase) onTransition?.call(session);
@@ -323,6 +326,7 @@ class WindowsVpnEngine implements VpnEngine {
     );
   }
 
+  @override
   void cancelMeasurements() {
     _measuring.clear();
     for (final session in _probes) {
@@ -331,6 +335,7 @@ class WindowsVpnEngine implements VpnEngine {
     }
   }
 
+  @override
   Future<int?> measure(ServerNodeRow row) {
     final generation = db.serverNodesDao.generation(row.subscriptionId);
     final key = (row.id, row.rawSource, row.providerJson, generation);

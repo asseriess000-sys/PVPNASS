@@ -82,6 +82,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String get xrayApi => 'Xray API · bundled with core';
 
   @override
+  String get androidMode => 'Android VPN';
+
+  @override
+  String get androidDenied =>
+      'Allow VPN access in the system prompt and try again.';
+
+  @override
+  String get androidMissing =>
+      'An app was removed. Update your VPN app selection.';
+
+  @override
+  String get androidApps => 'VPN apps';
+
+  @override
+  String get androidAll => 'All';
+
+  @override
+  String get androidOnly => 'Selected only';
+
+  @override
+  String get androidExcept => 'All except selected';
+
+  @override
+  String get androidSearch => 'Name or package';
+
+  @override
+  String get androidSystem => 'Show system apps';
+
+  @override
+  String get androidBoot => 'Restore active VPN after reboot';
+
+  @override
+  String get androidHint =>
+      'Android asks for VPN access on first connection. Allow notifications to disconnect from the notification shade.';
+
+  @override
+  String get androidRefresh =>
+      'Subscriptions refresh while the app is open and the VPN is off.';
+
+  @override
+  String get androidEmpty => 'Select at least one app.';
+
+  @override
+  String get androidFailure =>
+      'Could not start VPN. Check the profile, permission and selected apps.';
+
+  @override
   String get helperProtocol => 'Windows helper protocol';
 
   @override

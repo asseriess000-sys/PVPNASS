@@ -1,6 +1,8 @@
 enum VpnPhase { disconnected, connecting, connected, disconnecting, error }
 
 enum VpnError {
+  permissionDenied,
+  appMissing,
   connectionFailed,
   connectionLost,
   helperUnavailable,

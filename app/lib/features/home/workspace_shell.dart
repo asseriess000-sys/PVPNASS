@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/app/desktop_shell.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
+import 'package:pvpnass/features/home/floating_navigation.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/import/import_dialog.dart';
 import 'package:pvpnass/features/settings/settings_view.dart';
@@ -29,10 +31,10 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
   @override
   void initState() {
     super.initState();
-    if (ref.read(desktopProvider) != null) {
+    if (Platform.isAndroid || ref.read(desktopProvider) != null) {
       WidgetsBinding.instance.addObserver(this);
       links = AppLinks().uriLinkStream.listen((uri) {
-        if (uri.scheme != 'pvpnass') return;
+        if (uri.scheme != 'pvpnass' || uri.host != 'add') return;
         queue = queue.then((_) async {
           if (!mounted) return;
           ref.read(desktopProvider)?.show();
@@ -130,6 +132,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
       (Icons.settings_outlined, l.settingsTab),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 900;
+    final floating =
+        !wide && Theme.of(context).platform == TargetPlatform.android;
     final view = switch (index) {
       1 => SubscriptionsView(onImport: widget.onImport),
       2 => const SettingsView(),
@@ -194,6 +198,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
         ),
         if (index != 0)
           SafeArea(
+            bottom: !floating,
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 920),
@@ -204,6 +209,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
       ],
     );
     return Scaffold(
+      extendBody: floating,
       body: wide
           ? Row(
               children: [
@@ -223,8 +229,15 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
               ],
             )
           : content,
-      bottomNavigationBar: wide
+      bottomNavigationBar:
+          wide || (floating && MediaQuery.viewInsetsOf(context).bottom > 0)
           ? null
+          : floating
+          ? FloatingNavigation(
+              destinations: destinations,
+              selected: index,
+              onSelected: (i) => setState(() => index = i),
+            )
           : Material(
               color: colors.surface,
               child: SafeArea(

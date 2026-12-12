@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
-import 'package:pvpnass/data/vpn/windows/windows_vpn_engine.dart';
+import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
@@ -40,15 +40,16 @@ class ConnectionCard extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final phase = session.phase;
-    final mode = engine is WindowsVpnEngine
+    final mode = engine is SessionEngine
         ? engine.sessionMode ?? ref.watch(optionProvider('vpn.mode')).value
         : null;
     final modeLabel = switch (mode) {
+      'android' => l.androidMode,
       'tun' => l.tunMode,
       'ports' => l.portsMode,
       _ => l.systemProxyMode,
     };
-    final fromJson = engine is WindowsVpnEngine && node != null
+    final fromJson = engine is SessionEngine && node != null
         ? engine.profileRules ??
               ((node!.providerJson != null ||
                       node!.rawSource.trimLeft().startsWith('{')) &&
@@ -62,6 +63,9 @@ class ConnectionCard extends ConsumerWidget {
       VpnPhase.connected => l.statusOn,
       VpnPhase.disconnecting => l.statusStopping,
       VpnPhase.error => switch (session.error) {
+        VpnError.connectionFailed when mode == 'android' => l.androidFailure,
+        VpnError.permissionDenied => l.androidDenied,
+        VpnError.appMissing => l.androidMissing,
         VpnError.helperUnavailable => l.helperUnavailable,
         VpnError.helperOutdated => l.helperOutdated,
         VpnError.coreUnavailable => l.coreUnavailable,
@@ -97,7 +101,7 @@ class ConnectionCard extends ConsumerWidget {
     final controls = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (engine is! WindowsVpnEngine)
+        if (engine is! SessionEngine)
           Text(
             l.demoHint,
             textAlign: TextAlign.center,
@@ -111,7 +115,9 @@ class ConnectionCard extends ConsumerWidget {
             runSpacing: PvSpace.xs,
             children: [
               Icon(
-                mode == 'tun' ? Icons.shield_outlined : Icons.lan_outlined,
+                mode == 'tun' || mode == 'android'
+                    ? Icons.shield_outlined
+                    : Icons.lan_outlined,
                 size: 18,
                 color: theme.colorScheme.secondary,
               ),

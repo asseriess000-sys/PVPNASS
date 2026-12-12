@@ -13,9 +13,11 @@ import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/core/logging/app_logger.dart';
 import 'package:pvpnass/core/logging/rotating_file_output.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/hwid/device_identity.dart';
 import 'package:pvpnass/data/secure/secure_store.dart';
 import 'package:pvpnass/data/settings/settings_repository.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
+import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/data/vpn/windows/windows_vpn_engine.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
@@ -49,8 +51,9 @@ Future<void> bootstrap({bool manualStart = false}) async {
     for (final (name, file) in [
       ('PVPNASS', 'GPL.txt'),
       ('Xray-core', 'LICENSE-Xray-core.txt'),
-      ('Wintun', 'LICENSE-Wintun.txt'),
-      ('go-winio', 'LICENSE-go-winio.txt'),
+      if (Platform.isAndroid) ('libXray', 'LICENSE-libXray.txt'),
+      if (Platform.isWindows) ('Wintun', 'LICENSE-Wintun.txt'),
+      if (Platform.isWindows) ('go-winio', 'LICENSE-go-winio.txt'),
       ('Go and golang.org/x/sys', 'LICENSE-Go.txt'),
       ('Inter', 'OFL.txt'),
     ]) {
@@ -71,7 +74,16 @@ Future<void> bootstrap({bool manualStart = false}) async {
 
   final database = AppDatabase.open();
   final preferences = await _loadPreferences(database, logger);
-  final engine = Platform.isWindows
+  final android = Platform.isAndroid
+      ? await AndroidVpnEngine.create(
+          database,
+          onTransition: (session) => logger.info(
+            [session.phase.name, ?session.error?.name].join(' '),
+            tag: 'Android VPN',
+          ),
+        )
+      : null;
+  final windows = Platform.isWindows
       ? WindowsVpnEngine(
           database,
           showRates: () {
@@ -84,9 +96,10 @@ Future<void> bootstrap({bool manualStart = false}) async {
           ),
         )
       : null;
+  final engine = android ?? windows;
   if (engine != null && !manualStart) {
     try {
-      await WindowsBroker.recover();
+      if (windows != null) await WindowsBroker.recover();
       if (await database.settingsDao.get('vpn.autoConnect') == 'on') {
         final id = int.tryParse(
           await database.settingsDao.get(
@@ -97,10 +110,7 @@ Future<void> bootstrap({bool manualStart = false}) async {
         if (id != null) engine.connect(id);
       }
     } on Object {
-      logger.warning(
-        'Не удалось проверить восстановление прокси',
-        tag: 'WinINet',
-      );
+      logger.warning('Не удалось восстановить сеанс', tag: 'VPN');
     }
   }
 
@@ -114,10 +124,13 @@ Future<void> bootstrap({bool manualStart = false}) async {
   runApp(
     ProviderScope(
       overrides: [
-        if (engine != null) ...[
-          vpnEngineProvider.overrideWithValue(engine),
-          localProxyProvider.overrideWithValue(() => engine.proxy),
-        ],
+        if (engine != null) vpnEngineProvider.overrideWithValue(engine),
+        if (windows != null)
+          localProxyProvider.overrideWithValue(() => windows.proxy),
+        if (android != null)
+          deviceInfoSourceProvider.overrideWithValue(
+            AndroidDeviceInfoSource(android.device),
+          ),
         desktopProvider.overrideWithValue(desktop),
         appLoggerProvider.overrideWithValue(logger),
         appDatabaseProvider.overrideWithValue(database),

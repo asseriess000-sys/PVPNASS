@@ -236,6 +236,90 @@ abstract class AppLocalizations {
   /// **'Xray API · bundled with core'**
   String get xrayApi;
 
+  /// Android VPN
+  ///
+  /// In en, this message translates to:
+  /// **'Android VPN'**
+  String get androidMode;
+
+  /// Allow VPN access in the system prompt and try again.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow VPN access in the system prompt and try again.'**
+  String get androidDenied;
+
+  /// An app was removed. Update your VPN app selection.
+  ///
+  /// In en, this message translates to:
+  /// **'An app was removed. Update your VPN app selection.'**
+  String get androidMissing;
+
+  /// VPN apps
+  ///
+  /// In en, this message translates to:
+  /// **'VPN apps'**
+  String get androidApps;
+
+  /// All
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get androidAll;
+
+  /// Selected only
+  ///
+  /// In en, this message translates to:
+  /// **'Selected only'**
+  String get androidOnly;
+
+  /// All except selected
+  ///
+  /// In en, this message translates to:
+  /// **'All except selected'**
+  String get androidExcept;
+
+  /// Name or package
+  ///
+  /// In en, this message translates to:
+  /// **'Name or package'**
+  String get androidSearch;
+
+  /// Show system apps
+  ///
+  /// In en, this message translates to:
+  /// **'Show system apps'**
+  String get androidSystem;
+
+  /// Restore active VPN after reboot
+  ///
+  /// In en, this message translates to:
+  /// **'Restore active VPN after reboot'**
+  String get androidBoot;
+
+  /// Android asks for VPN access on first connection. Allow notifications to disconnect from the notification shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Android asks for VPN access on first connection. Allow notifications to disconnect from the notification shade.'**
+  String get androidHint;
+
+  /// Subscriptions refresh while the app is open and the VPN is off.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscriptions refresh while the app is open and the VPN is off.'**
+  String get androidRefresh;
+
+  /// Select at least one app.
+  ///
+  /// In en, this message translates to:
+  /// **'Select at least one app.'**
+  String get androidEmpty;
+
+  /// Could not start VPN. Check the profile, permission and selected apps.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start VPN. Check the profile, permission and selected apps.'**
+  String get androidFailure;
+
   /// Windows helper protocol
   ///
   /// In en, this message translates to:

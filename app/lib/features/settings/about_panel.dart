@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,8 +31,9 @@ class AboutPanel extends ConsumerWidget {
     final versions = [
       (l.appBuild, build.isEmpty ? version : '$version+$build'),
       (l.coreVersion, core.isEmpty ? l.unknownVersion : core),
-      (l.xrayApi, 'StatsService · gRPC'),
-      (l.helperProtocol, WindowsBroker.protocol.toString()),
+      (l.xrayApi, Platform.isAndroid ? 'Go Mobile' : 'StatsService · gRPC'),
+      if (!Platform.isAndroid)
+        (l.helperProtocol, WindowsBroker.protocol.toString()),
       (l.localSchema, ref.watch(appDatabaseProvider).schemaVersion.toString()),
     ];
     Future<void> copy(String text) async {

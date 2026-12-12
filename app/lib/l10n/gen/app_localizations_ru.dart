@@ -82,6 +82,53 @@ class AppLocalizationsRu extends AppLocalizations {
   String get xrayApi => 'API Xray · в составе ядра';
 
   @override
+  String get androidMode => 'VPN на Android';
+
+  @override
+  String get androidDenied =>
+      'Разреши VPN в системном окне и повтори подключение.';
+
+  @override
+  String get androidMissing =>
+      'Обнови список приложений для VPN. Одно из них удалено.';
+
+  @override
+  String get androidApps => 'Приложения для VPN';
+
+  @override
+  String get androidAll => 'Все';
+
+  @override
+  String get androidOnly => 'Только выбранные';
+
+  @override
+  String get androidExcept => 'Все, кроме выбранных';
+
+  @override
+  String get androidSearch => 'Название или пакет';
+
+  @override
+  String get androidSystem => 'Показать системные';
+
+  @override
+  String get androidBoot => 'Восстанавливать активный VPN после перезагрузки';
+
+  @override
+  String get androidHint =>
+      'При первом подключении Android запросит разрешение на VPN. Для кнопки отключения в шторке разреши уведомления.';
+
+  @override
+  String get androidRefresh =>
+      'Подписки обновляются, пока приложение открыто и VPN отключён.';
+
+  @override
+  String get androidEmpty => 'Выбери хотя бы одно приложение.';
+
+  @override
+  String get androidFailure =>
+      'Не удалось запустить VPN. Проверь профиль, разрешение и выбранные приложения.';
+
+  @override
   String get helperProtocol => 'Протокол помощника Windows';
 
   @override

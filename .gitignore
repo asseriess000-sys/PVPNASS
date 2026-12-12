@@ -27,6 +27,7 @@ app/test/**/failures/
 
 # === Android ===
 **/android/.gradle/
+**/android/.kotlin/
 **/android/local.properties
 **/android/captures/
 **/android/app/debug
@@ -35,6 +36,7 @@ app/test/**/failures/
 *.apk
 *.aab
 *.aar
+app/android/app/libs/bridge-sources.jar
 *.so
 
 # === Windows / C++ / Go ===

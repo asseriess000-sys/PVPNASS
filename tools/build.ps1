@@ -2,7 +2,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tools\build.ps1                 # Windows, release
 #   powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Mode debug
-#   powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Platform android   # ⏸ после Windows (D22)
+#   powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Platform android
 #
 # Windows: собирает Flutter-приложение и кладёт рядом ядро в подпапку core\
 # (xray.exe, wintun.dll, geoip.dat, geosite.dat из закреплённого релиза — ADR 0001).
@@ -26,18 +26,57 @@ function Run([string]$exe, [string[]]$arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$exe $($arguments -join ' ') завершился с кодом $LASTEXITCODE" }
 }
 
-if ($Platform -eq 'android') {
-    # Android-сборка отложена до Android-этапа (D22): не приняты лицензии SDK.
-    # Когда дойдём: flutter doctor --android-licenses, затем flutter build apk --split-per-abi.
-    Write-Host 'Android-сборка отложена до Android-этапа (решение D22).' -ForegroundColor Yellow
-    exit 2
-}
-
 # 1) Ядро: скачать (если ещё нет) и проверить SHA-256.
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'fetch-xray.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'fetch-xray.ps1 не прошёл проверку' }
 $pin = Get-Content (Join-Path $PSScriptRoot 'xray-pin.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $coreSrc = Join-Path $root "native\third_party\xray\$($pin.tag)\bin"
+
+if ($Platform -eq 'android') {
+    $dev = Join-Path $env:USERPROFILE '.pvpnass-dev'
+    if ($Mode -eq 'release' -and (!(Test-Path "$dev\android-release.p12") -or !(Test-Path "$dev\android-release.pass"))) {
+        throw 'Нет ключа подписи вне проекта. См. docs/learn/stage-4.md. Не заменяйте существующий ключ.'
+    }
+    $env:ANDROID_NDK_HOME = Join-Path $env:ANDROID_HOME 'ndk\28.2.13676358'
+    $env:Path = "$env:JAVA_HOME\bin;" + $env:Path
+    $libs = Join-Path $app 'android\app\libs'
+    $assets = Join-Path $app 'android\app\src\main\assets'
+    New-Item -ItemType Directory -Force $assets, $libs | Out-Null
+    foreach ($name in 'geoip.dat','geosite.dat') {
+        Copy-Item (Join-Path $coreSrc $name) $assets -Force
+        if ((Get-FileHash (Join-Path $assets $name)).Hash -ne $pin.assets.'windows-64'.contents.$name) {
+            throw "SHA-256 $name"
+        }
+    }
+    Push-Location (Join-Path $root 'native\xray-bridge')
+    try {
+        $revision = go list -m github.com/xtls/xray-core
+        if (!$revision.Contains($pin.commit)) { throw "Android Xray pin: $revision" }
+        Run go @('mod','verify')
+        $env:GOBIN = Join-Path $PWD 'bin'
+        $env:Path = "$env:GOBIN;" + $env:Path
+        Run go @('install','golang.org/x/mobile/cmd/gomobile','golang.org/x/mobile/cmd/gobind')
+        # Параметры из build/app/android.py закреплённого libXray (anet, страницы 16 КиБ).
+        Run gomobile @('bind','-target=android/arm64,android/arm,android/amd64','-androidapi','24',
+            '-trimpath','-ldflags=-checklinkname=0 -s -w -buildid= -extldflags=-Wl,-z,max-page-size=16384',
+            '-o',(Join-Path $libs 'bridge.aar'),'.')
+    } finally { Pop-Location }
+    Push-Location $app
+    try {
+        $params = @('build','apk',"--$Mode","--dart-define=PVPNASS_XRAY_VERSION=$($pin.version)",
+            "--dart-define=PVPNASS_XRAY_COMMIT=$($pin.commit)")
+        if ($Mode -eq 'release') { $params += '--split-per-abi' }
+        Run flutter $params
+        if ($Mode -eq 'release') {
+            foreach ($abi in 'arm64-v8a','armeabi-v7a','x86_64') {
+                $apk = "build\app\outputs\flutter-apk\app-$abi-release.apk"
+                Run (Join-Path $env:ANDROID_HOME 'build-tools\36.1.0\apksigner.bat') @('verify',$apk)
+                Get-FileHash $apk
+            }
+        }
+    } finally { Pop-Location }
+    return
+}
 
 # 2) Приложение.
 Push-Location $app

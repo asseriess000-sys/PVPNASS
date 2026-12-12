@@ -173,7 +173,20 @@ class WindowsDeviceInfoSource implements DeviceInfoSource {
   }
 }
 
-/// Пока нет нативной части (Android — Этап 4): системного ID нет,
+class AndroidDeviceInfoSource implements DeviceInfoSource {
+  const AndroidDeviceInfoSource(this.device);
+  final Map<String, String> device;
+  @override
+  Future<String?> machineId() async => device['id'];
+  @override
+  Future<String?> model() async => device['model'];
+  @override
+  String get osName => 'Android';
+  @override
+  String get osVersion => device['version'] ?? '0';
+}
+
+/// Если у платформы нет нативной части,
 /// HwidService создаст и сохранит случайный.
 class GenericDeviceInfoSource implements DeviceInfoSource {
   const GenericDeviceInfoSource();

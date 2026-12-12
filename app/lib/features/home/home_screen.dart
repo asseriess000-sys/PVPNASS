@@ -1,10 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
-import 'package:pvpnass/data/vpn/windows/windows_vpn_engine.dart';
+import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/nodes/node_name.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
@@ -44,6 +46,10 @@ class HomeScreen extends ConsumerWidget {
       onImport: openImport,
       home: GlowBackground(
         child: SafeArea(
+          bottom:
+              !servers.hasValue ||
+              servers.requireValue.isEmpty ||
+              MediaQuery.sizeOf(context).width >= 900,
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1280),
@@ -250,7 +256,11 @@ class _Welcome extends ConsumerWidget {
                             Icons.add_link_rounded,
                             l.importTitle,
                           ),
-                          (ImportSource.qr, Icons.qr_code_rounded, l.qrImage),
+                          (
+                            ImportSource.qr,
+                            Icons.qr_code_rounded,
+                            Platform.isAndroid ? l.qrAction : l.qrImage,
+                          ),
                           (
                             ImportSource.file,
                             Icons.folder_open_rounded,
@@ -351,12 +361,12 @@ class _DashboardState extends ConsumerState<_Dashboard> {
 
   @override
   void dispose() {
-    _windows?.cancelMeasurements();
+    _probes?.cancelMeasurements();
     _search.dispose();
     super.dispose();
   }
 
-  WindowsVpnEngine? _windows;
+  SessionEngine? _probes;
   final _testing = <int>{};
   bool _refreshing = false;
 
@@ -417,7 +427,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
   }
 
   void _cancel() {
-    _windows?.cancelMeasurements();
+    _probes?.cancelMeasurements();
     setState(() {
       _batch++;
       _testing.clear();
@@ -469,7 +479,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
 
     try {
       await Future.wait(
-        List.generate(WindowsVpnEngine.probeLimit, (_) => worker()),
+        List.generate(SessionEngine.probeLimit, (_) => worker()),
         eagerError: true,
       );
       if (mounted && batch == _batch) {
@@ -506,7 +516,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     final l = AppLocalizations.of(context);
     final selected = ref.watch(selectedServerProvider).value;
     final engine = ref.watch(vpnEngineProvider);
-    _windows = engine is WindowsVpnEngine ? engine : null;
+    _probes = engine is SessionEngine ? engine : null;
     for (final key in ProbeSettings.keys) {
       ref.listen(optionProvider(key), (previous, next) {
         if (!_measuring || previous?.hasValue != true || !next.hasValue) return;
@@ -520,9 +530,9 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       });
     }
     int? delay(ServerNodeRow? row) =>
-        engine is WindowsVpnEngine ? row?.lastDelayMs : _demoDelays[row?.id];
+        engine is SessionEngine ? row?.lastDelayMs : _demoDelays[row?.id];
     Future<int?> measure(ServerNodeRow row) async {
-      if (engine is WindowsVpnEngine) return await engine.measure(row);
+      if (engine is SessionEngine) return await engine.measure(row);
       final ms = 18 + row.id * 37 % 160;
       if (mounted) setState(() => _demoDelays[row.id] = ms);
       return ms;
@@ -587,7 +597,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                 matches.first;
       targets.addAll(
         matches.where(
-          (v) => v.address != 'demo.invalid' || engine is! WindowsVpnEngine,
+          (v) => v.address != 'demo.invalid' || engine is! SessionEngine,
         ),
       );
       candidates.add(row);
@@ -652,7 +662,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         Semantics(
           hint: _measuring
               ? l.pingStop
-              : engine is WindowsVpnEngine
+              : engine is SessionEngine
               ? l.pingScope(targets.length)
               : l.demoPing,
           child: IconButton(
@@ -920,6 +930,10 @@ class _DashboardState extends ConsumerState<_Dashboard> {
               const SliverToBoxAdapter(child: SizedBox(height: 6)),
             ],
           ),
+        ),
+        // extendBody сообщает высоту меню вместе с областью системных жестов.
+        SliverToBoxAdapter(
+          child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
         ),
       ],
     );
