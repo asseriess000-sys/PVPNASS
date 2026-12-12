@@ -1,0 +1,1958 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations_en.dart';
+import 'app_localizations_ru.dart';
+
+// ignore_for_file: type=lint
+
+/// Callers can lookup localized strings with an instance of AppLocalizations
+/// returned by `AppLocalizations.of(context)`.
+///
+/// Applications need to include `AppLocalizations.delegate()` in their app's
+/// `localizationDelegates` list, and the locales they support in the app's
+/// `supportedLocales` list. For example:
+///
+/// ```dart
+/// import 'gen/app_localizations.dart';
+///
+/// return MaterialApp(
+///   localizationsDelegates: AppLocalizations.localizationsDelegates,
+///   supportedLocales: AppLocalizations.supportedLocales,
+///   home: MyApplicationHome(),
+/// );
+/// ```
+///
+/// ## Update pubspec.yaml
+///
+/// Please make sure to update your pubspec.yaml to include the following
+/// packages:
+///
+/// ```yaml
+/// dependencies:
+///   # Internationalization support.
+///   flutter_localizations:
+///     sdk: flutter
+///   intl: any # Use the pinned version from flutter_localizations
+///
+///   # Rest of dependencies
+/// ```
+///
+/// ## iOS Applications
+///
+/// iOS applications define key application metadata, including supported
+/// locales, in an Info.plist file that is built into the application bundle.
+/// To configure the locales supported by your app, you’ll need to edit this
+/// file.
+///
+/// First, open your project’s ios/Runner.xcworkspace Xcode workspace file.
+/// Then, in the Project Navigator, open the Info.plist file under the Runner
+/// project’s Runner folder.
+///
+/// Next, select the Information Property List item, select Add Item from the
+/// Editor menu, then select Localizations from the pop-up menu.
+///
+/// Select and expand the newly-created Localizations item then, for each
+/// locale your application supports, add a new item and select the locale
+/// you wish to add from the pop-up menu in the Value field. This list should
+/// be consistent with the languages listed in the AppLocalizations.supportedLocales
+/// property.
+abstract class AppLocalizations {
+  AppLocalizations(String locale)
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+
+  final String localeName;
+
+  static AppLocalizations of(BuildContext context) {
+    return Localizations.of<AppLocalizations>(context, AppLocalizations)!;
+  }
+
+  static const LocalizationsDelegate<AppLocalizations> delegate =
+      _AppLocalizationsDelegate();
+
+  /// A list of this localizations delegate along with the default localizations
+  /// delegates.
+  ///
+  /// Returns a list of localizations delegates containing this delegate along with
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
+  ///
+  /// Additional delegates can be added by appending to this list in
+  /// MaterialApp. This list does not have to be used at all if a custom list
+  /// of delegates is preferred or required.
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
+
+  /// A list of this localizations delegate's supported locales.
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('ru'),
+  ];
+
+  /// GPL-3.0-or-later · MPL-2.0
+  ///
+  /// In en, this message translates to:
+  /// **'App · GPL-3.0-or-later / Xray · MPL-2.0'**
+  String get licensesSummary;
+
+  /// Copy JSON
+  ///
+  /// In en, this message translates to:
+  /// **'Copy JSON'**
+  String get copyJson;
+
+  /// Session
+  ///
+  /// In en, this message translates to:
+  /// **'Session'**
+  String get sessionTime;
+
+  /// Download
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get rateDown;
+
+  /// Upload
+  ///
+  /// In en, this message translates to:
+  /// **'Upload'**
+  String get rateUp;
+
+  /// KiB/s
+  ///
+  /// In en, this message translates to:
+  /// **'KiB/s'**
+  String get speedUnit;
+
+  /// The configuration contains access keys. Only share it with people you trust.
+  ///
+  /// In en, this message translates to:
+  /// **'The configuration contains access keys. Only share it with people you trust.'**
+  String get linkPrivate;
+
+  /// version build support email contact
+  ///
+  /// In en, this message translates to:
+  /// **'version build support email contact'**
+  String get versionSearch;
+
+  /// Text input is limited to 5 MiB.
+  ///
+  /// In en, this message translates to:
+  /// **'Text input is limited to 5 MiB.'**
+  String get inputTooLarge;
+
+  /// Keep your link private. It grants access to your subscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your link private. It grants access to your subscription.'**
+  String get privateLink;
+
+  /// Paste link
+  ///
+  /// In en, this message translates to:
+  /// **'Paste link'**
+  String get pasteLink;
+
+  /// QR from image
+  ///
+  /// In en, this message translates to:
+  /// **'QR from image'**
+  String get qrImage;
+
+  /// Search settings
+  ///
+  /// In en, this message translates to:
+  /// **'Search settings'**
+  String get settingsSearch;
+
+  /// No matching settings. Try another word.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching settings. Try another word.'**
+  String get settingNone;
+
+  /// Connection mode
+  ///
+  /// In en, this message translates to:
+  /// **'Connection mode'**
+  String get connectionMode;
+
+  /// Default route
+  ///
+  /// In en, this message translates to:
+  /// **'Default route'**
+  String get routeDefault;
+
+  /// One address per line. A profile with its own DNS takes priority when JSON rules are enabled.
+  ///
+  /// In en, this message translates to:
+  /// **'One address per line. A profile with its own DNS takes priority when JSON rules are enabled.'**
+  String get dnsHint;
+
+  /// Use default
+  ///
+  /// In en, this message translates to:
+  /// **'Use default'**
+  String get resetValue;
+
+  /// No exceptions
+  ///
+  /// In en, this message translates to:
+  /// **'No exceptions'**
+  String get noneSet;
+
+  /// Developer email
+  ///
+  /// In en, this message translates to:
+  /// **'Developer email'**
+  String get developerEmail;
+
+  /// Copy version details
+  ///
+  /// In en, this message translates to:
+  /// **'Copy version details'**
+  String get copyVersions;
+
+  /// Application build
+  ///
+  /// In en, this message translates to:
+  /// **'Application build'**
+  String get appBuild;
+
+  /// Xray API · bundled with core
+  ///
+  /// In en, this message translates to:
+  /// **'Xray API · bundled with core'**
+  String get xrayApi;
+
+  /// Windows helper protocol
+  ///
+  /// In en, this message translates to:
+  /// **'Windows helper protocol'**
+  String get helperProtocol;
+
+  /// Local database schema
+  ///
+  /// In en, this message translates to:
+  /// **'Local database schema'**
+  String get localSchema;
+
+  /// Updates
+  ///
+  /// In en, this message translates to:
+  /// **'Updates'**
+  String get distribution;
+
+  /// No build data
+  ///
+  /// In en, this message translates to:
+  /// **'No build data'**
+  String get unknownVersion;
+
+  /// Could not open the link. Check your default browser.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the link. Check your default browser.'**
+  String get linkFailed;
+
+  /// Could not read the clipboard. Paste your link in the field.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the clipboard. Paste your link in the field.'**
+  String get clipboardError;
+
+  /// Some subscriptions were saved. Only the remaining links are shown.
+  ///
+  /// In en, this message translates to:
+  /// **'Some subscriptions were saved. Only the remaining links are shown.'**
+  String get partialImport;
+
+  /// Uploaded
+  ///
+  /// In en, this message translates to:
+  /// **'Uploaded'**
+  String get uploadLabel;
+
+  /// Downloaded
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded'**
+  String get downloadLabel;
+
+  /// Remaining
+  ///
+  /// In en, this message translates to:
+  /// **'Remaining'**
+  String get remainingLabel;
+
+  /// Traffic details
+  ///
+  /// In en, this message translates to:
+  /// **'Traffic details'**
+  String get usageDetails;
+
+  /// Use the star next to a server to add it here.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the star next to a server to add it here.'**
+  String get emptyFavorites;
+
+  /// Clear filters
+  ///
+  /// In en, this message translates to:
+  /// **'Clear filters'**
+  String get resetFilters;
+
+  /// File saved
+  ///
+  /// In en, this message translates to:
+  /// **'File saved'**
+  String get fileSaved;
+
+  /// Cancel remaining tests
+  ///
+  /// In en, this message translates to:
+  /// **'Stop · {done}/{total}'**
+  String pingProgress(int done, int total);
+
+  /// Server latency
+  ///
+  /// In en, this message translates to:
+  /// **'Server latency'**
+  String get pingSettings;
+
+  /// GET via proxy
+  ///
+  /// In en, this message translates to:
+  /// **'GET via proxy'**
+  String get pingMode;
+
+  /// Keepalive
+  ///
+  /// In en, this message translates to:
+  /// **'Keepalive'**
+  String get pingKeep;
+
+  /// New connection
+  ///
+  /// In en, this message translates to:
+  /// **'New connection'**
+  String get pingFresh;
+
+  /// One warm-up GET, then timed requests on the same connection. The warm-up is excluded.
+  ///
+  /// In en, this message translates to:
+  /// **'One warm-up GET, then timed requests on the same connection. The warm-up is excluded.'**
+  String get pingWarmHint;
+
+  /// Each GET includes opening a new connection through the server.
+  ///
+  /// In en, this message translates to:
+  /// **'Each GET includes opening a new connection through the server.'**
+  String get pingFreshHint;
+
+  /// We use the median response time to www.gstatic.com/generate_204 over HTTPS. Changing these settings clears saved results.
+  ///
+  /// In en, this message translates to:
+  /// **'We use the median response time to www.gstatic.com/generate_204 over HTTPS. Changing these settings clears saved results.'**
+  String get pingHint;
+
+  /// Timed requests per server
+  ///
+  /// In en, this message translates to:
+  /// **'Timed requests per server'**
+  String get pingSamples;
+
+  /// Time limit for the whole series
+  ///
+  /// In en, this message translates to:
+  /// **'Time limit for the whole series'**
+  String get pingTimeout;
+
+  /// {count} s
+  ///
+  /// In en, this message translates to:
+  /// **'{count} s'**
+  String pingSeconds(int count);
+
+  /// Test latency
+  ///
+  /// In en, this message translates to:
+  /// **'Test latency'**
+  String get pingButton;
+
+  /// Test profiles in this list · {count}
+  ///
+  /// In en, this message translates to:
+  /// **'Test profiles in this list · {count}'**
+  String pingScope(int count);
+
+  /// Stop
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get pingStop;
+
+  /// Profiles responding · {ok} of {total}
+  ///
+  /// In en, this message translates to:
+  /// **'Profiles responding · {ok} of {total}'**
+  String pingSummary(int ok, int total);
+
+  /// Testing…
+  ///
+  /// In en, this message translates to:
+  /// **'Testing…'**
+  String get pingRunning;
+
+  /// No measurements. Check your connection or increase the time limit in Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'No measurements. Check your connection or increase the time limit in Settings.'**
+  String get pingNone;
+
+  /// Refresh subscription
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh subscription'**
+  String get refreshSubscription;
+
+  /// Refresh subscription “{name}”
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh subscription “{name}”'**
+  String refreshNamed(String name);
+
+  /// Subscription updated · {name}
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription updated · {name}'**
+  String refreshDone(String name);
+
+  /// Updating…
+  ///
+  /// In en, this message translates to:
+  /// **'Updating…'**
+  String get refreshBusy;
+
+  /// Last update failed. Showing saved data.
+  ///
+  /// In en, this message translates to:
+  /// **'Last update failed. Showing saved data.'**
+  String get refreshWarning;
+
+  /// Auto · {hours} h
+  ///
+  /// In en, this message translates to:
+  /// **'Auto · {hours} h'**
+  String autoInterval(int hours);
+
+  /// Resets {date}
+  ///
+  /// In en, this message translates to:
+  /// **'Resets {date}'**
+  String trafficReset(String date);
+
+  /// Used {amount}
+  ///
+  /// In en, this message translates to:
+  /// **'Used {amount}'**
+  String trafficSpent(String amount);
+
+  /// Limit · {amount}
+  ///
+  /// In en, this message translates to:
+  /// **'Limit · {amount}'**
+  String trafficLimit(String amount);
+
+  /// Traffic limit reached
+  ///
+  /// In en, this message translates to:
+  /// **'Traffic limit reached'**
+  String get trafficExhausted;
+
+  /// {used} / {limit}
+  ///
+  /// In en, this message translates to:
+  /// **'Used {used} of {limit}'**
+  String trafficMeter(String used, String limit);
+
+  /// B KiB MiB GiB TiB PiB EiB
+  ///
+  /// In en, this message translates to:
+  /// **'B KiB MiB GiB TiB PiB EiB'**
+  String get trafficUnits;
+
+  /// Usage reported by the provider at the last update
+  ///
+  /// In en, this message translates to:
+  /// **'Usage reported by the provider at the last update'**
+  String get trafficSource;
+
+  /// Sort servers
+  ///
+  /// In en, this message translates to:
+  /// **'Sort servers'**
+  String get sortTooltip;
+
+  /// Filter by subscription
+  ///
+  /// In en, this message translates to:
+  /// **'Filter by subscription'**
+  String get sourceTooltip;
+
+  /// Copied
+  ///
+  /// In en, this message translates to:
+  /// **'Copied'**
+  String get copiedNotice;
+
+  /// Disconnect to switch servers.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect to switch servers.'**
+  String get selectWhenIdle;
+
+  /// Provider message
+  ///
+  /// In en, this message translates to:
+  /// **'Provider message'**
+  String get announcementTitle;
+
+  /// Expired {date}
+  ///
+  /// In en, this message translates to:
+  /// **'Expired {date}'**
+  String expiredOn(String date);
+
+  /// Best measured connections
+  ///
+  /// In en, this message translates to:
+  /// **'Recommended'**
+  String get recommendedTab;
+
+  /// Empty recommendations
+  ///
+  /// In en, this message translates to:
+  /// **'Test latency to see the fastest servers.'**
+  String get noMeasurements;
+
+  /// Choose a link or a separate balanced JSON profile
+  ///
+  /// In en, this message translates to:
+  /// **'Connection options'**
+  String get variantMenu;
+
+  /// Load-balanced profile
+  ///
+  /// In en, this message translates to:
+  /// **'Auto · JSON'**
+  String get balancedProfile;
+
+  /// Saved connections
+  ///
+  /// In en, this message translates to:
+  /// **'Favorites'**
+  String get favoritesTab;
+
+  /// The built-in sample has no endpoint.
+  ///
+  /// In en, this message translates to:
+  /// **'This sample is for preview. Import a working server to connect.'**
+  String get sampleOffline;
+
+  /// Test latency
+  ///
+  /// In en, this message translates to:
+  /// **'Test latency'**
+  String get measureLatency;
+
+  /// Server did not respond
+  ///
+  /// In en, this message translates to:
+  /// **'Test failed'**
+  String get probeFailed;
+
+  /// TUN service status and setup
+  ///
+  /// In en, this message translates to:
+  /// **'Checking TUN service…'**
+  String get helperChecking;
+
+  /// TUN service status and setup
+  ///
+  /// In en, this message translates to:
+  /// **'TUN service ready'**
+  String get helperReady;
+
+  /// TUN service status and setup
+  ///
+  /// In en, this message translates to:
+  /// **'Update the TUN service in Connection settings. The installer is included.'**
+  String get helperOutdated;
+
+  /// TUN service status and setup
+  ///
+  /// In en, this message translates to:
+  /// **'The installer is included. Windows will ask for administrator permission.'**
+  String get helperSetupHint;
+
+  /// TUN service status and setup
+  ///
+  /// In en, this message translates to:
+  /// **'Installing TUN service…'**
+  String get helperWorking;
+
+  /// TUN service status and setup
+  ///
+  /// In en, this message translates to:
+  /// **'Setup did not finish. Try again and approve the Windows prompt.'**
+  String get helperFailed;
+
+  /// TUN service status and setup
+  ///
+  /// In en, this message translates to:
+  /// **'Repair TUN service'**
+  String get helperStopped;
+
+  /// TUN service status and setup
+  ///
+  /// In en, this message translates to:
+  /// **'Check TUN service again'**
+  String get helperRetry;
+
+  /// TUN service unavailable. Install or update it in Connection settings.
+  ///
+  /// In en, this message translates to:
+  /// **'TUN service unavailable. Check its status in Connection settings.'**
+  String get helperUnavailable;
+
+  /// This profile contains settings the TUN service cannot use. Choose System Proxy or another server.
+  ///
+  /// In en, this message translates to:
+  /// **'This profile contains unsupported settings. Choose another server or switch connection mode.'**
+  String get tunProfileUnsupported;
+
+  /// Install TUN service
+  ///
+  /// In en, this message translates to:
+  /// **'Install TUN service'**
+  String get installHelper;
+
+  /// Update TUN service
+  ///
+  /// In en, this message translates to:
+  /// **'Update TUN service'**
+  String get updateHelper;
+
+  /// Bypass TUN · one process name per line
+  ///
+  /// In en, this message translates to:
+  /// **'Bypass TUN · one process name per line'**
+  String get directProcesses;
+
+  /// Mux and fragmentation profiles are planned for the advanced features stage.
+  ///
+  /// In en, this message translates to:
+  /// **'Mux and fragmentation profiles are planned for the advanced features stage.'**
+  String get advancedLater;
+
+  /// Stage 3 interface: Demo mode · Traffic stays on your current connection
+  ///
+  /// In en, this message translates to:
+  /// **'Demo mode · Traffic stays on your current connection'**
+  String get demoHint;
+
+  /// Stage 3 interface: Import servers
+  ///
+  /// In en, this message translates to:
+  /// **'Import servers'**
+  String get importTitle;
+
+  /// Stage 3 interface: Subscription or server links
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription or server links'**
+  String get inputLabel;
+
+  /// Stage 3 interface: Paste
+  ///
+  /// In en, this message translates to:
+  /// **'Paste'**
+  String get pasteAction;
+
+  /// Stage 3 interface: Try a sample
+  ///
+  /// In en, this message translates to:
+  /// **'Try a sample'**
+  String get sampleAction;
+
+  /// Stage 3 interface: Preview
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get previewAction;
+
+  /// Stage 3 interface: Add
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get addAction;
+
+  /// Stage 3 interface: Servers found: {count}
+  ///
+  /// In en, this message translates to:
+  /// **'Servers found: {count}'**
+  String serverCount(int count);
+
+  /// Stage 3 interface: Subscriptions to download: {count}
+  ///
+  /// In en, this message translates to:
+  /// **'Subscriptions to download: {count}'**
+  String linkCount(int count);
+
+  /// Stage 3 interface: Servers
+  ///
+  /// In en, this message translates to:
+  /// **'Servers'**
+  String get serverList;
+
+  /// Stage 3 interface: Select a server
+  ///
+  /// In en, this message translates to:
+  /// **'Select a server'**
+  String get chooseServer;
+
+  /// Stage 3 interface: Disconnected
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnected'**
+  String get statusOff;
+
+  /// Stage 3 interface: Connecting…
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting…'**
+  String get statusBusy;
+
+  /// Stage 3 interface: Connected
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get statusOn;
+
+  /// Stage 3 interface: Disconnecting…
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnecting…'**
+  String get statusStopping;
+
+  /// Stage 3 interface: Connection failed
+  ///
+  /// In en, this message translates to:
+  /// **'Connection failed'**
+  String get statusFailed;
+
+  /// Stage 3 interface: Connection interrupted
+  ///
+  /// In en, this message translates to:
+  /// **'Connection interrupted'**
+  String get statusLost;
+
+  /// Stage 3 interface: Connect
+  ///
+  /// In en, this message translates to:
+  /// **'Connect'**
+  String get connectAction;
+
+  /// Stage 3 interface: Disconnect
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect'**
+  String get disconnectAction;
+
+  /// Elapsed time and current traffic rates
+  ///
+  /// In en, this message translates to:
+  /// **'{elapsed}   ↓ {down} KiB/s   ↑ {up} KiB/s'**
+  String trafficStats(String elapsed, int down, int up);
+
+  /// Local proxy without system settings
+  ///
+  /// In en, this message translates to:
+  /// **'Local ports'**
+  String get portsMode;
+
+  /// Stage 3 interface: Appearance
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance'**
+  String get appearance;
+
+  /// Stage 3 interface: This server configuration is unsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This server configuration is unsupported.'**
+  String get unsupportedServer;
+
+  /// Stage 3 interface: Could not access local data. Please try again.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not access local data. Please try again.'**
+  String get storageFailed;
+
+  /// Stage 3 interface: Search servers
+  ///
+  /// In en, this message translates to:
+  /// **'Search servers'**
+  String get searchServers;
+
+  /// Stage 3 interface: No matching servers
+  ///
+  /// In en, this message translates to:
+  /// **'No matching servers'**
+  String get noResults;
+
+  /// Stage 3 interface: Favorite
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite'**
+  String get favoriteAction;
+
+  /// Stage 3 interface: Demo server
+  ///
+  /// In en, this message translates to:
+  /// **'Demo server'**
+  String get sampleName;
+
+  /// Home
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get homeTab;
+
+  /// Subscriptions
+  ///
+  /// In en, this message translates to:
+  /// **'Subscriptions'**
+  String get subsTab;
+
+  /// Settings
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get settingsTab;
+
+  /// Open file
+  ///
+  /// In en, this message translates to:
+  /// **'Open file'**
+  String get filesAction;
+
+  /// Scan QR code
+  ///
+  /// In en, this message translates to:
+  /// **'Scan QR code'**
+  String get qrAction;
+
+  /// Could not read a QR code. Choose a clear image with one code.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read a QR code. Choose a clear image with one code.'**
+  String get qrError;
+
+  /// Could not read the file. Choose a UTF-8 file up to 5 MiB.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the file. Choose a UTF-8 file up to 5 MiB.'**
+  String get fileError;
+
+  /// Import link from clipboard
+  ///
+  /// In en, this message translates to:
+  /// **'Import link from clipboard'**
+  String get clipboardFound;
+
+  /// All
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get allGroups;
+
+  /// Manual
+  ///
+  /// In en, this message translates to:
+  /// **'Manual'**
+  String get manualGroup;
+
+  /// Provider order
+  ///
+  /// In en, this message translates to:
+  /// **'Provider order'**
+  String get sortOrder;
+
+  /// By name
+  ///
+  /// In en, this message translates to:
+  /// **'By name'**
+  String get sortName;
+
+  /// By latency
+  ///
+  /// In en, this message translates to:
+  /// **'By latency'**
+  String get sortPing;
+
+  /// Test latency (demo)
+  ///
+  /// In en, this message translates to:
+  /// **'Test latency (demo)'**
+  String get demoPing;
+
+  /// {ms} ms
+  ///
+  /// In en, this message translates to:
+  /// **'{ms} ms'**
+  String delayValue(int ms);
+
+  /// Server details
+  ///
+  /// In en, this message translates to:
+  /// **'Server details'**
+  String get detailsAction;
+
+  /// Edit
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get editAction;
+
+  /// Delete
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get deleteAction;
+
+  /// Delete this item?
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this item?'**
+  String get deletePrompt;
+
+  /// Refresh
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh'**
+  String get refreshAction;
+
+  /// Rename
+  ///
+  /// In en, this message translates to:
+  /// **'Rename'**
+  String get renameAction;
+
+  /// Support
+  ///
+  /// In en, this message translates to:
+  /// **'Support'**
+  String get supportAction;
+
+  /// Provider website
+  ///
+  /// In en, this message translates to:
+  /// **'Provider website'**
+  String get pageAction;
+
+  /// No expiry date
+  ///
+  /// In en, this message translates to:
+  /// **'No expiry date'**
+  String get neverExpires;
+
+  /// Unlimited traffic
+  ///
+  /// In en, this message translates to:
+  /// **'Unlimited traffic'**
+  String get unlimitedData;
+
+  /// Valid until {date}
+  ///
+  /// In en, this message translates to:
+  /// **'Valid until {date}'**
+  String expiryDate(String date);
+
+  /// Updated {date}
+  ///
+  /// In en, this message translates to:
+  /// **'Updated {date}'**
+  String updatedDate(String date);
+
+  /// {used} of {total} MiB
+  ///
+  /// In en, this message translates to:
+  /// **'{used} of {total} MiB'**
+  String trafficUsage(String used, String total);
+
+  /// Share
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get shareAction;
+
+  /// Copy
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get copyAction;
+
+  /// Show QR code
+  ///
+  /// In en, this message translates to:
+  /// **'Show QR code'**
+  String get showQr;
+
+  /// Configuration
+  ///
+  /// In en, this message translates to:
+  /// **'Configuration'**
+  String get sourceLabel;
+
+  /// Original share link in profile details
+  ///
+  /// In en, this message translates to:
+  /// **'Connection link'**
+  String get profileLink;
+
+  /// Expandable provider profile in its original form
+  ///
+  /// In en, this message translates to:
+  /// **'Original profile JSON'**
+  String get profileJson;
+
+  /// Routing source for a link without a provider profile
+  ///
+  /// In en, this message translates to:
+  /// **'Only the link is saved. Connections use the app’s routing settings.'**
+  String get profileLinkOnly;
+
+  /// Save
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get saveAction;
+
+  /// Glass effects
+  ///
+  /// In en, this message translates to:
+  /// **'Glass effects'**
+  String get qualityLabel;
+
+  /// Automatic
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get qualityAuto;
+
+  /// High
+  ///
+  /// In en, this message translates to:
+  /// **'High'**
+  String get qualityHigh;
+
+  /// Balanced
+  ///
+  /// In en, this message translates to:
+  /// **'Balanced'**
+  String get qualityBalanced;
+
+  /// Low
+  ///
+  /// In en, this message translates to:
+  /// **'Low'**
+  String get qualityLow;
+
+  /// Animations
+  ///
+  /// In en, this message translates to:
+  /// **'Animations'**
+  String get animationsLabel;
+
+  /// Connection
+  ///
+  /// In en, this message translates to:
+  /// **'Connection'**
+  String get connectionSettings;
+
+  /// Routing
+  ///
+  /// In en, this message translates to:
+  /// **'Routing'**
+  String get routingSettings;
+
+  /// DNS servers
+  ///
+  /// In en, this message translates to:
+  /// **'DNS servers'**
+  String get dnsSettings;
+
+  /// Subscription updates
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription updates'**
+  String get updateSettings;
+
+  /// Advanced
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get advancedSettings;
+
+  /// About
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get aboutApp;
+
+  /// Application log
+  ///
+  /// In en, this message translates to:
+  /// **'Application log'**
+  String get logsTitle;
+
+  /// Export log
+  ///
+  /// In en, this message translates to:
+  /// **'Export log'**
+  String get logsExport;
+
+  /// No matching entries
+  ///
+  /// In en, this message translates to:
+  /// **'No matching entries'**
+  String get logsEmpty;
+
+  /// Search log
+  ///
+  /// In en, this message translates to:
+  /// **'Search log'**
+  String get logsSearch;
+
+  /// Licenses
+  ///
+  /// In en, this message translates to:
+  /// **'Licenses'**
+  String get licensesAction;
+
+  /// Subscriptions and logs stay on this device. No telemetry is sent.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscriptions and logs stay on this device. No telemetry is sent.'**
+  String get privacyText;
+
+  /// Launch at Windows sign-in
+  ///
+  /// In en, this message translates to:
+  /// **'Launch at Windows sign-in'**
+  String get startupLabel;
+
+  /// Minimize to tray
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize to tray'**
+  String get trayLabel;
+
+  /// Open PVPNASS
+  ///
+  /// In en, this message translates to:
+  /// **'Open PVPNASS'**
+  String get showWindow;
+
+  /// Quit
+  ///
+  /// In en, this message translates to:
+  /// **'Quit'**
+  String get quitApp;
+
+  /// All traffic
+  ///
+  /// In en, this message translates to:
+  /// **'All traffic'**
+  String get globalRoute;
+
+  /// Bypass local and Russian domains
+  ///
+  /// In en, this message translates to:
+  /// **'Bypass local and Russian domains'**
+  String get bypassRoute;
+
+  /// System proxy
+  ///
+  /// In en, this message translates to:
+  /// **'System proxy'**
+  String get systemProxyMode;
+
+  /// TUN adapter
+  ///
+  /// In en, this message translates to:
+  /// **'TUN adapter'**
+  String get tunMode;
+
+  /// Direct DNS
+  ///
+  /// In en, this message translates to:
+  /// **'Direct DNS'**
+  String get directDns;
+
+  /// DNS through VPN
+  ///
+  /// In en, this message translates to:
+  /// **'DNS through VPN'**
+  String get vpnDns;
+
+  /// Refresh interval
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh interval'**
+  String get intervalLabel;
+
+  /// Provider default
+  ///
+  /// In en, this message translates to:
+  /// **'Provider default'**
+  String get providerDefault;
+
+  /// {hours} hours
+  ///
+  /// In en, this message translates to:
+  /// **'{hours} hours'**
+  String intervalHours(int hours);
+
+  /// Send device identifier (HWID)
+  ///
+  /// In en, this message translates to:
+  /// **'Send device identifier (HWID)'**
+  String get hwidLabel;
+
+  /// Your provider may reject requests without HWID.
+  ///
+  /// In en, this message translates to:
+  /// **'Your provider may reject requests without HWID.'**
+  String get hwidHint;
+
+  /// User-Agent override
+  ///
+  /// In en, this message translates to:
+  /// **'User-Agent override'**
+  String get agentLabel;
+
+  /// When connection settings take effect
+  ///
+  /// In en, this message translates to:
+  /// **'Changes apply to the next connection.'**
+  String get networkPrefsHint;
+
+  /// How the app handles full JSON profiles
+  ///
+  /// In en, this message translates to:
+  /// **'Full profiles use their JSON routing and DNS by default. Turn this off to use only the primary server with the app rules below.'**
+  String get routingHint;
+
+  /// Prefer routing and DNS from full profiles
+  ///
+  /// In en, this message translates to:
+  /// **'Use rules from JSON'**
+  String get useProfileRules;
+
+  /// Routing source on the connection card
+  ///
+  /// In en, this message translates to:
+  /// **'Routing from JSON'**
+  String get routeProfile;
+
+  /// Routing source for a link or an overridden JSON profile
+  ///
+  /// In en, this message translates to:
+  /// **'App routing'**
+  String get routeApp;
+
+  /// Disable periodic refresh
+  ///
+  /// In en, this message translates to:
+  /// **'Manual only'**
+  String get refreshOff;
+
+  /// When automatic subscription refresh runs
+  ///
+  /// In en, this message translates to:
+  /// **'While PVPNASS is open, including in the tray, subscriptions refresh between connections.'**
+  String get refreshHint;
+
+  /// Refresh would drop existing provider rules
+  ///
+  /// In en, this message translates to:
+  /// **'The provider did not return the expected JSON profiles. The previous subscription was kept.'**
+  String get failSubProfileTitle;
+
+  /// Action after incomplete provider response
+  ///
+  /// In en, this message translates to:
+  /// **'Try again later or ask the provider if the subscription format changed.'**
+  String get failSubProfileAction;
+
+  /// Failed to reserve a custom SOCKS port
+  ///
+  /// In en, this message translates to:
+  /// **'SOCKS port unavailable. Choose another port in Advanced settings or set it to 0.'**
+  String get portUnavailable;
+
+  /// Failed to confirm helper shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Could not confirm shutdown. Check Windows proxy settings and TUN status.'**
+  String get cleanupFailed;
+
+  /// User-mode helper unavailable
+  ///
+  /// In en, this message translates to:
+  /// **'Windows helper missing or incompatible. Check that the PVPNASS installation is complete.'**
+  String get coreUnavailable;
+
+  /// Connect on launch
+  ///
+  /// In en, this message translates to:
+  /// **'Connect on launch'**
+  String get autoConnect;
+
+  /// Xray version
+  ///
+  /// In en, this message translates to:
+  /// **'Xray-core version'**
+  String get coreVersion;
+
+  /// Check for updates
+  ///
+  /// In en, this message translates to:
+  /// **'Check for updates'**
+  String get updateAction;
+
+  /// Welcome to PVPNASS
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome to PVPNASS'**
+  String get introTitle;
+
+  /// This configuration is too large for a QR code. Copy it instead.
+  ///
+  /// In en, this message translates to:
+  /// **'This configuration is too large for a QR code. Copy it instead.'**
+  String get qrTooLong;
+
+  /// Take a screenshot with Win + Shift + S, then paste the image here.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a screenshot with Win + Shift + S, then paste the image here.'**
+  String get qrScreenHint;
+
+  /// Paste QR image
+  ///
+  /// In en, this message translates to:
+  /// **'Paste QR image'**
+  String get clipboardQr;
+
+  /// All levels
+  ///
+  /// In en, this message translates to:
+  /// **'All levels'**
+  String get logAll;
+
+  /// Warnings
+  ///
+  /// In en, this message translates to:
+  /// **'Warnings'**
+  String get logWarn;
+
+  /// Errors
+  ///
+  /// In en, this message translates to:
+  /// **'Errors'**
+  String get logError;
+
+  /// Information
+  ///
+  /// In en, this message translates to:
+  /// **'Information'**
+  String get logInfo;
+
+  /// Debug
+  ///
+  /// In en, this message translates to:
+  /// **'Debug'**
+  String get logDebug;
+
+  /// No subscriptions yet
+  ///
+  /// In en, this message translates to:
+  /// **'No subscriptions yet'**
+  String get noSubscription;
+
+  /// Servers: {count}
+  ///
+  /// In en, this message translates to:
+  /// **'Servers: {count}'**
+  String rowCount(int count);
+
+  /// An identical server already exists.
+  ///
+  /// In en, this message translates to:
+  /// **'An identical server already exists.'**
+  String get dupNode;
+
+  /// Save as a manual server
+  ///
+  /// In en, this message translates to:
+  /// **'Save as a manual server'**
+  String get saveCopy;
+
+  /// Enter a valid value and try again.
+  ///
+  /// In en, this message translates to:
+  /// **'Check this value and try again.'**
+  String get invalidSetting;
+
+  /// Open pvpnass links with this copy of the app
+  ///
+  /// In en, this message translates to:
+  /// **'Open pvpnass links with this copy of the app'**
+  String get registerLinks;
+
+  /// Link handler registered
+  ///
+  /// In en, this message translates to:
+  /// **'Link handler registered'**
+  String get linksReady;
+
+  /// Per-app routing will be available on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Per-app routing will be available on Android.'**
+  String get perAppLater;
+
+  /// Edit HWID and User-Agent in the subscription card.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit HWID and User-Agent in the subscription card.'**
+  String get providerSettingsHint;
+
+  /// Multiplex streams (mux)
+  ///
+  /// In en, this message translates to:
+  /// **'Multiplex streams (mux)'**
+  String get muxLabel;
+
+  /// Fragment outgoing packets
+  ///
+  /// In en, this message translates to:
+  /// **'Fragment outgoing packets'**
+  String get fragmentLabel;
+
+  /// Local proxy port (0 for automatic)
+  ///
+  /// In en, this message translates to:
+  /// **'SOCKS port outside TUN (0 for automatic)'**
+  String get portLabel;
+
+  /// Core log level
+  ///
+  /// In en, this message translates to:
+  /// **'Core log level'**
+  String get logLevel;
+
+  /// Bundled geoip.dat and geosite.dat follow the core release.
+  ///
+  /// In en, this message translates to:
+  /// **'Bundled geoip.dat and geosite.dat follow the core release.'**
+  String get geoHint;
+
+  /// The release repository will be linked after the first publication.
+  ///
+  /// In en, this message translates to:
+  /// **'The release repository will be linked after the first publication.'**
+  String get releaseHint;
+
+  /// Brand name. Not translated.
+  ///
+  /// In en, this message translates to:
+  /// **'PVPNASS'**
+  String get appTitle;
+
+  /// Short tagline under the brand name.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy client'**
+  String get appSubtitle;
+
+  /// Home screen empty state title (no subscriptions yet).
+  ///
+  /// In en, this message translates to:
+  /// **'Add a subscription'**
+  String get homeEmptyTitle;
+
+  /// Home screen empty state explanation.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy a subscription link from your provider. You can also add a single server.'**
+  String get homeEmptyBody;
+
+  /// Settings: interface language selector label.
+  ///
+  /// In en, this message translates to:
+  /// **'Language'**
+  String get settingsLanguage;
+
+  /// Language option: follow the device language.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get languageSystem;
+
+  /// Language option: Russian. Always written in Russian.
+  ///
+  /// In en, this message translates to:
+  /// **'Русский'**
+  String get languageRussian;
+
+  /// Language option: English. Always written in English.
+  ///
+  /// In en, this message translates to:
+  /// **'English'**
+  String get languageEnglish;
+
+  /// Settings: theme selector label.
+  ///
+  /// In en, this message translates to:
+  /// **'Theme'**
+  String get settingsTheme;
+
+  /// Theme option: dark (default).
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get themeDark;
+
+  /// Theme option: light.
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get themeLight;
+
+  /// Theme option: follow the system setting.
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get themeSystem;
+
+  /// Title of the fallback screen shown when a part of the UI crashed.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong'**
+  String get errorUnexpectedTitle;
+
+  /// Body of the fallback error screen.
+  ///
+  /// In en, this message translates to:
+  /// **'The error has been written to the log. Restart the app; if it repeats, send the log to support.'**
+  String get errorUnexpectedBody;
+
+  /// Shown when navigation goes to an unknown route.
+  ///
+  /// In en, this message translates to:
+  /// **'Page not found'**
+  String get errorPageNotFound;
+
+  /// App version shown in the footer.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version}'**
+  String versionLabel(String version);
+
+  /// Subscription error title: the text is not an http(s) subscription URL.
+  ///
+  /// In en, this message translates to:
+  /// **'This doesn\'t look like a subscription link'**
+  String get failSubInvalidUrlTitle;
+
+  /// Subscription error hint for invalid URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the whole link from your provider\'s personal account — it starts with https://'**
+  String get failSubInvalidUrlAction;
+
+  /// Subscription error title: network unreachable / connection refused.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection to the subscription server'**
+  String get failSubNoConnectionTitle;
+
+  /// Subscription error hint: no connection.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your internet connection and try again.'**
+  String get failSubNoConnectionAction;
+
+  /// Subscription error title: DNS lookup of the subscription host failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t find the subscription server'**
+  String get failSubDnsFailureTitle;
+
+  /// Subscription error hint: DNS failure.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the link for typos. If it is correct, your network may be blocking the site — try another network.'**
+  String get failSubDnsFailureAction;
+
+  /// Subscription error title: request timed out.
+  ///
+  /// In en, this message translates to:
+  /// **'The subscription server didn\'t respond in time'**
+  String get failSubTimeoutTitle;
+
+  /// Subscription error hint: timeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again a bit later or switch to another network.'**
+  String get failSubTimeoutAction;
+
+  /// Subscription error title: TLS handshake or certificate error.
+  ///
+  /// In en, this message translates to:
+  /// **'Secure connection failed'**
+  String get failSubTlsErrorTitle;
+
+  /// Subscription error hint: TLS error.
+  ///
+  /// In en, this message translates to:
+  /// **'Your network may be intercepting the connection. Try another network, for example mobile data.'**
+  String get failSubTlsErrorAction;
+
+  /// Subscription error title: HTTP 404/410.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription not found'**
+  String get failSubNotFoundTitle;
+
+  /// Subscription error hint: not found.
+  ///
+  /// In en, this message translates to:
+  /// **'The link may be outdated or deleted. Copy a fresh link from your provider.'**
+  String get failSubNotFoundAction;
+
+  /// Subscription error title: HTTP 401/403.
+  ///
+  /// In en, this message translates to:
+  /// **'Access to the subscription is denied'**
+  String get failSubForbiddenTitle;
+
+  /// Subscription error hint: forbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'The subscription may be disabled. Contact your provider\'s support.'**
+  String get failSubForbiddenAction;
+
+  /// Subscription error title: HTTP 429.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many requests'**
+  String get failSubRateLimitedTitle;
+
+  /// Subscription error hint: rate limited.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait a few minutes and try again.'**
+  String get failSubRateLimitedAction;
+
+  /// Subscription error title: HTTP 5xx.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider\'s server is having problems'**
+  String get failSubServerErrorTitle;
+
+  /// Subscription error hint: server error.
+  ///
+  /// In en, this message translates to:
+  /// **'This is on the provider\'s side. Try again later.'**
+  String get failSubServerErrorAction;
+
+  /// Subscription error title: other HTTP status codes.
+  ///
+  /// In en, this message translates to:
+  /// **'Unexpected server response (code {code})'**
+  String failSubHttpErrorTitle(int code);
+
+  /// Subscription error hint: other HTTP status.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again later. If it repeats, contact your provider\'s support.'**
+  String get failSubHttpErrorAction;
+
+  /// Subscription error title: response exceeds the size limit.
+  ///
+  /// In en, this message translates to:
+  /// **'The response is too large'**
+  String get failSubTooLargeTitle;
+
+  /// Subscription error hint: too large.
+  ///
+  /// In en, this message translates to:
+  /// **'This doesn\'t look like a subscription. Check the link.'**
+  String get failSubTooLargeAction;
+
+  /// Subscription error title: empty response body.
+  ///
+  /// In en, this message translates to:
+  /// **'The subscription is empty'**
+  String get failSubEmptyResponseTitle;
+
+  /// Subscription error hint: empty response.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider returned nothing. Contact support.'**
+  String get failSubEmptyResponseAction;
+
+  /// Subscription error title: HTML was returned.
+  ///
+  /// In en, this message translates to:
+  /// **'A web page came instead of a subscription'**
+  String get failSubHtmlPageTitle;
+
+  /// Subscription error hint: HTML page.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the subscription link itself (for VPN apps), not the address of the page.'**
+  String get failSubHtmlPageAction;
+
+  /// Subscription error title: response not recognized.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown subscription format'**
+  String get failSubUnknownFormatTitle;
+
+  /// Subscription error hint: unknown format.
+  ///
+  /// In en, this message translates to:
+  /// **'Make sure this is a subscription link for Xray/V2Ray apps.'**
+  String get failSubUnknownFormatAction;
+
+  /// Subscription error title: parsed but contains no servers.
+  ///
+  /// In en, this message translates to:
+  /// **'No servers in the subscription'**
+  String get failSubNoServersTitle;
+
+  /// Subscription error hint: no servers.
+  ///
+  /// In en, this message translates to:
+  /// **'Contact your provider\'s support.'**
+  String get failSubNoServersAction;
+
+  /// Subscription error title: subscription expired.
+  ///
+  /// In en, this message translates to:
+  /// **'The subscription has expired'**
+  String get failSubExpiredTitle;
+
+  /// Subscription error hint: expired.
+  ///
+  /// In en, this message translates to:
+  /// **'Renew it with your provider, then refresh the subscription.'**
+  String get failSubExpiredAction;
+
+  /// Subscription error title: panel requires HWID (stub 'app not supported').
+  ///
+  /// In en, this message translates to:
+  /// **'The provider didn\'t accept the device ID'**
+  String get failSubHwidNotSupportedTitle;
+
+  /// Subscription error hint: HWID not supported.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on “Send device ID (HWID)” in the subscription settings and refresh.'**
+  String get failSubHwidNotSupportedAction;
+
+  /// Subscription error title: HWID device limit reached.
+  ///
+  /// In en, this message translates to:
+  /// **'Device limit reached'**
+  String get failSubHwidLimitReachedTitle;
+
+  /// Subscription error hint: device limit.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove an unused device in your provider\'s personal account or ask support to raise the limit.'**
+  String get failSubHwidLimitReachedAction;
+
+  /// Subscription error title: request cancelled by the user.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get failSubCancelledTitle;
+
+  /// Subscription error hint: cancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'The request was cancelled.'**
+  String get failSubCancelledAction;
+
+  /// Node warning: removed transport (blocking).
+  ///
+  /// In en, this message translates to:
+  /// **'This server uses HTTP/2 or QUIC, which the Xray core no longer supports. Ask your provider to switch it to XHTTP.'**
+  String get nodeIssueRemovedTransport;
+
+  /// Node warning: legacy XTLS (blocking).
+  ///
+  /// In en, this message translates to:
+  /// **'This server uses outdated XTLS, which the core no longer supports.'**
+  String get nodeIssueLegacyXtls;
+
+  /// Node warning: Shadowsocks plugin (blocking).
+  ///
+  /// In en, this message translates to:
+  /// **'Shadowsocks plugins aren\'t supported by Xray.'**
+  String get nodeIssueShadowsocksPlugin;
+
+  /// Node warning: VLESS/Trojan without TLS to a public address (blocking).
+  ///
+  /// In en, this message translates to:
+  /// **'This server has no encryption (no TLS or REALITY). Xray refuses such connections to protect your data.'**
+  String get nodeIssuePlaintextProhibited;
+
+  /// Node warning: allowInsecure ignored (non-blocking).
+  ///
+  /// In en, this message translates to:
+  /// **'The link asks to skip certificate checks. This is no longer supported: the server works only if its certificate is valid.'**
+  String get nodeIssueInsecureIgnored;
+
+  /// Node warning: VMess alterId > 0 (non-blocking).
+  ///
+  /// In en, this message translates to:
+  /// **'Outdated VMess settings (alterId). The server may not work.'**
+  String get nodeIssueVmessLegacyAlterId;
+
+  /// Import error title: empty input.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to import'**
+  String get failImportEmptyTitle;
+
+  /// Import error hint: empty input.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy a subscription link or a server link and try again.'**
+  String get failImportEmptyAction;
+
+  /// Import error title: link of an unsupported protocol (tuic, ssr…).
+  ///
+  /// In en, this message translates to:
+  /// **'This protocol isn\'t supported'**
+  String get failImportUnsupportedLinkTitle;
+
+  /// Import error hint: unsupported protocol. Protocol names are not translated.
+  ///
+  /// In en, this message translates to:
+  /// **'Supported: VLESS, VMess, Trojan, Shadowsocks, Hysteria2, WireGuard, SOCKS.'**
+  String get failImportUnsupportedLinkAction;
+
+  /// Import error title: encrypted deep link of another client (e.g. Happ crypt).
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypted link of another app'**
+  String get failImportEncryptedLinkTitle;
+
+  /// Import error hint: encrypted link.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the app it was made for can open it. Ask your provider for a regular subscription link.'**
+  String get failImportEncryptedLinkAction;
+
+  /// Import error title: app deep link without a subscription URL.
+  ///
+  /// In en, this message translates to:
+  /// **'The link contains no subscription address'**
+  String get failImportInvalidDeepLinkTitle;
+
+  /// Import error hint: invalid deep link.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the subscription link directly from your provider.'**
+  String get failImportInvalidDeepLinkAction;
+
+  /// Import error title: data contains only separators/notices.
+  ///
+  /// In en, this message translates to:
+  /// **'No servers found'**
+  String get failImportNoServersTitle;
+
+  /// Import error hint: no servers.
+  ///
+  /// In en, this message translates to:
+  /// **'The data contains no servers. Check what you copied.'**
+  String get failImportNoServersAction;
+
+  /// Import error title: input not recognized.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t recognize the data'**
+  String get failImportUnknownFormatTitle;
+
+  /// Import error hint: unknown format.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a subscription link (https://…), a server link (vless://…) or a configuration file.'**
+  String get failImportUnknownFormatAction;
+}
+
+class _AppLocalizationsDelegate
+    extends LocalizationsDelegate<AppLocalizations> {
+  const _AppLocalizationsDelegate();
+
+  @override
+  Future<AppLocalizations> load(Locale locale) {
+    return SynchronousFuture<AppLocalizations>(lookupAppLocalizations(locale));
+  }
+
+  @override
+  bool isSupported(Locale locale) =>
+      <String>['en', 'ru'].contains(locale.languageCode);
+
+  @override
+  bool shouldReload(_AppLocalizationsDelegate old) => false;
+}
+
+AppLocalizations lookupAppLocalizations(Locale locale) {
+  // Lookup logic when only language code is specified.
+  switch (locale.languageCode) {
+    case 'en':
+      return AppLocalizationsEn();
+    case 'ru':
+      return AppLocalizationsRu();
+  }
+
+  throw FlutterError(
+    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
+}

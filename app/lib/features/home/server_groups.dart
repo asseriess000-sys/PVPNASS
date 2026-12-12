@@ -1,0 +1,51 @@
+import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/parsers/json_utils.dart';
+import 'package:pvpnass/data/subscription/node_rows.dart';
+
+/// Панель может дополнить ссылку одноимённым набором выходов. Это два
+/// разных подключения. Объединяем только их представление в списке.
+class ServerGroup {
+  const ServerGroup(this.first, [this.balancer]);
+
+  final ServerNodeRow first;
+  final ServerNodeRow? balancer;
+
+  Iterable<ServerNodeRow> get variants => [first, ?balancer];
+
+  static List<ServerGroup> collect(List<ServerNodeRow> rows) {
+    final byName = <(int, String), List<ServerNodeRow>>{};
+    for (final row in rows) {
+      final id = row.subscriptionId;
+      if (id == null ||
+          row.kind != NodeRows.kindServer ||
+          row.name.trim().isEmpty) {
+        continue;
+      }
+      (byName[(id, row.name.trim())] ??= []).add(row);
+    }
+    final pairs = <int, ServerNodeRow>{};
+    final nested = <int>{};
+    for (final group in byName.values) {
+      if (group.length != 2) continue;
+      // Некоторые панели возвращают профиль с балансировкой перед ссылкой.
+      final [a, b] = group;
+      final (link, profile) = a.rawSource.trimLeft().startsWith('{')
+          ? (b, a)
+          : (a, b);
+      if (link.providerJson != null ||
+          link.rawSource.trimLeft().startsWith('{') ||
+          !profile.rawSource.trimLeft().startsWith('{')) {
+        continue;
+      }
+      final config = Json.map(Json.tryDecode(profile.rawSource));
+      final routing = Json.map(config?['routing']);
+      if (Json.list(routing?['balancers'])?.isNotEmpty != true) continue;
+      pairs[link.id] = profile;
+      nested.add(profile.id);
+    }
+    return [
+      for (final row in rows)
+        if (!nested.contains(row.id)) ServerGroup(row, pairs[row.id]),
+    ];
+  }
+}

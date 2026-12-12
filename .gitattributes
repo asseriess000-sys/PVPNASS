@@ -1,0 +1,11 @@
+# Образцы ответов панели храним байт-в-байт (переводы строк LF, как отдаёт сервер):
+# иначе Git на Windows заменит их на CRLF и тесты парсера будут проверять не то.
+fixtures/**/*.txt -text
+
+# Сгенерированный код (Drift, gen-l10n) — помечаем, чтобы GitHub не учитывал его в статистике и ревью.
+app/lib/**/*.g.dart linguist-generated=true
+app/lib/l10n/gen/** linguist-generated=true
+
+# Файлы, которые Flutter пересоздаёт при каждой сборке (всегда с LF): без этого
+# правила Git на Windows считал бы их изменёнными после любой сборки.
+app/windows/flutter/generated_* text eol=lf

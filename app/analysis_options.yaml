@@ -1,0 +1,31 @@
+# Строгий линтер (план 1.2): very_good_analysis включает почти все полезные правила Dart.
+include: package:very_good_analysis/analysis_options.yaml
+
+analyzer:
+  exclude:
+    # Сгенерированный код не правим руками — и не проверяем.
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+    - "lib/l10n/gen/**"
+    - "test/drift/**/generated/**"
+    - build/**
+    - android/**
+    - windows/**
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+
+linter:
+  rules:
+    # Документацию к каждому публичному члену требовать не будем: это приложение, а не библиотека.
+    public_member_api_docs: false
+    # Длинные строки допустимы в тестах с образцами ссылок; форматтер следит за кодом.
+    lines_longer_than_80_chars: false
+    # Dart 3.14 разрешает писать конструктор как `new(...)` вместо имени класса.
+    # Оставляем классическую запись `HomeScreen(...)`: так выглядят почти все
+    # примеры и документация — проще учиться.
+    unnecessary_type_name_in_constructor: false
+    # Зависимости в pubspec.yaml сгруппированы по назначению с пояснениями —
+    # это понятнее, чем алфавит.
+    sort_pub_dependencies: false

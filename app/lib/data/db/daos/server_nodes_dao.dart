@@ -1,0 +1,181 @@
+import 'package:drift/drift.dart';
+import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/db/tables.dart';
+
+part 'server_nodes_dao.g.dart';
+
+@DriftAccessor(tables: [ServerNodes])
+class ServerNodesDao extends DatabaseAccessor<AppDatabase>
+    with _$ServerNodesDaoMixin {
+  ServerNodesDao(super.attachedDatabase);
+
+  // Запросы существуют только в этом экземпляре приложения. Смена поколения
+  // защищает даже от ответа после обновления с полностью идентичным JSON.
+  final _generations = <int, int>{};
+  int generation(int? subscriptionId) => _generations[subscriptionId] ?? 0;
+
+  Future<int> insert(ServerNodesCompanion entry) =>
+      into(serverNodes).insert(entry);
+
+  Future<ServerNodeRow?> byId(int id) =>
+      (select(serverNodes)..where((n) => n.id.equals(id))).getSingleOrNull();
+
+  Stream<List<ServerNodeRow>> watchBySubscription(int? subscriptionId) =>
+      _bySubscription(subscriptionId).watch();
+
+  Stream<List<ServerNodeRow>> watchAll() =>
+      (select(serverNodes)..orderBy([
+            (n) => OrderingTerm.asc(n.subscriptionId),
+            (n) => OrderingTerm.asc(n.sortOrder),
+            (n) => OrderingTerm.asc(n.id),
+          ]))
+          .watch();
+
+  Future<List<ServerNodeRow>> bySubscription(int? subscriptionId) =>
+      _bySubscription(subscriptionId).get();
+
+  SimpleSelectStatement<$ServerNodesTable, ServerNodeRow> _bySubscription(
+    int? subscriptionId,
+  ) {
+    final q = select(serverNodes)
+      ..orderBy([
+        (n) => OrderingTerm.asc(n.sortOrder),
+        (n) => OrderingTerm.asc(n.id),
+      ]);
+    // null = серверы, добавленные вручную (без подписки).
+    return subscriptionId == null
+        ? (q..where((n) => n.subscriptionId.isNull()))
+        : (q..where((n) => n.subscriptionId.equals(subscriptionId)));
+  }
+
+  /// Заменить все серверы подписки одним действием (транзакцией): либо
+  /// записалось всё, либо ничего — список не останется «наполовину обновлённым».
+  /// Умный diff с сохранением избранного — Этап 2.6, здесь только основа.
+  Future<void> replaceForSubscription(
+    int subscriptionId,
+    List<ServerNodesCompanion> nodes,
+  ) => transaction(() async {
+    await (delete(
+      serverNodes,
+    )..where((n) => n.subscriptionId.equals(subscriptionId))).go();
+    await batch((b) => b.insertAll(serverNodes, nodes));
+  });
+
+  /// Обновить список серверов подписки «умно» (план 2.6): записи сравниваются
+  /// по стабильному ключу. Совпавшие — обновляются НА МЕСТЕ (тот же id →
+  /// сохраняются избранное и выбранный сервер), новые — добавляются,
+  /// пропавшие — удаляются. Порядок — как в новом списке. Всё в транзакции.
+  ///
+  /// В [nodes] у каждого элемента обязаны быть заданы stableKey и kind.
+  Future<NodeSyncResult> syncSubscription(
+    int subscriptionId,
+    List<ServerNodesCompanion> nodes,
+  ) => transaction(() async {
+    final existing = {
+      for (final row in await bySubscription(subscriptionId))
+        row.stableKey: row,
+    };
+    final seen = <String>{};
+    var added = 0;
+    var updated = 0;
+    for (var i = 0; i < nodes.length; i++) {
+      final key = nodes[i].stableKey.value;
+      if (!seen.add(key)) continue; // дубликат ключа — берём первый
+      final entry = nodes[i].copyWith(
+        subscriptionId: Value(subscriptionId),
+        sortOrder: Value(i),
+      );
+      final old = existing[key];
+      if (old == null) {
+        await into(serverNodes).insert(entry);
+        added++;
+      } else {
+        await (update(serverNodes)..where((n) => n.id.equals(old.id))).write(
+          entry.copyWith(
+            id: const Value.absent(),
+            isFavorite: const Value.absent(),
+            lastDelayMs: const Value(null),
+            lastDelayAt: const Value(null),
+          ),
+        );
+        updated++;
+      }
+    }
+    final removedIds = [
+      for (final row in existing.values)
+        if (!seen.contains(row.stableKey)) row.id,
+    ];
+    if (removedIds.isNotEmpty) {
+      await (delete(serverNodes)..where((n) => n.id.isIn(removedIds))).go();
+    }
+    _generations[subscriptionId] = generation(subscriptionId) + 1;
+    return NodeSyncResult(
+      added: added,
+      updated: updated,
+      removedIds: removedIds,
+    );
+  });
+
+  /// Серверы без подписки (добавленные вручную) с данным ключом.
+  Future<ServerNodeRow?> manualByKey(String stableKey) =>
+      (select(serverNodes)..where(
+            (n) => n.subscriptionId.isNull() & n.stableKey.equals(stableKey),
+          ))
+          .getSingleOrNull();
+
+  Future<void> setFavorite(int id, {required bool favorite}) =>
+      (update(serverNodes)..where((n) => n.id.equals(id))).write(
+        ServerNodesCompanion(isFavorite: Value(favorite)),
+      );
+
+  Future<void> clearDelays() => update(serverNodes).write(
+    const ServerNodesCompanion(
+      lastDelayMs: Value(null),
+      lastDelayAt: Value(null),
+    ),
+  );
+
+  Future<int> saveMeasuredDelay(ServerNodeRow node, int? ms, DateTime at) =>
+      (update(serverNodes)..where(
+            (n) =>
+                n.id.equals(node.id) &
+                n.rawSource.equals(node.rawSource) &
+                n.providerJson.equalsNullable(node.providerJson),
+          ))
+          .write(
+            ServerNodesCompanion(
+              lastDelayMs: Value(ms),
+              lastDelayAt: Value(at),
+            ),
+          );
+
+  Future<void> saveDelay(int id, int? delayMs, DateTime at) =>
+      (update(serverNodes)..where((n) => n.id.equals(id))).write(
+        ServerNodesCompanion(
+          lastDelayMs: Value(delayMs),
+          lastDelayAt: Value(at),
+        ),
+      );
+
+  Future<void> updateManual(int id, ServerNodesCompanion entry) => (update(
+    serverNodes,
+  )..where((n) => n.id.equals(id) & n.subscriptionId.isNull())).write(entry);
+
+  Future<bool> remove(int id) async =>
+      await (delete(serverNodes)..where((n) => n.id.equals(id))).go() > 0;
+}
+
+/// Что изменилось при синхронизации списка серверов.
+class NodeSyncResult {
+  const NodeSyncResult({
+    required this.added,
+    required this.updated,
+    required this.removedIds,
+  });
+
+  final int added;
+  final int updated;
+
+  /// id удалённых записей — например, чтобы сбросить выбор сервера.
+  final List<int> removedIds;
+}

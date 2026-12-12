@@ -1,0 +1,250 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:pvpnass/app/app.dart';
+import 'package:pvpnass/app/desktop_shell.dart';
+import 'package:pvpnass/core/di/providers.dart';
+import 'package:pvpnass/core/logging/app_logger.dart';
+import 'package:pvpnass/core/logging/rotating_file_output.dart';
+import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/secure/secure_store.dart';
+import 'package:pvpnass/data/settings/settings_repository.dart';
+import 'package:pvpnass/data/subscription/subscription_repository.dart';
+import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
+import 'package:pvpnass/data/vpn/windows/windows_vpn_engine.dart';
+import 'package:pvpnass/domain/settings/app_preferences.dart';
+import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:window_manager/window_manager.dart';
+
+/// Запуск приложения: журнал → перехват ошибок → окно → база → первый кадр.
+Future<void> bootstrap({bool manualStart = false}) async {
+  final binding = WidgetsFlutterBinding.ensureInitialized();
+  final pixelRatio = binding.platformDispatcher.views.first.devicePixelRatio;
+
+  runApp(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: ColoredBox(
+        color: PvColors.background,
+        child: Center(
+          child: Image.asset(
+            'assets/images/logo.png',
+            cacheWidth: (96 * pixelRatio).ceil(),
+            width: 96,
+            height: 96,
+          ),
+        ),
+      ),
+    ),
+  );
+  LicenseRegistry.addLicense(() async* {
+    for (final (name, file) in [
+      ('PVPNASS', 'GPL.txt'),
+      ('Xray-core', 'LICENSE-Xray-core.txt'),
+      ('Wintun', 'LICENSE-Wintun.txt'),
+      ('go-winio', 'LICENSE-go-winio.txt'),
+      ('Go and golang.org/x/sys', 'LICENSE-Go.txt'),
+      ('Inter', 'OFL.txt'),
+    ]) {
+      yield LicenseEntryWithLineBreaks([
+        name,
+      ], await rootBundle.loadString('assets/licenses/$file'));
+    }
+  });
+  final logger = await _createLogger();
+  _installErrorHandlers(logger);
+
+  DesktopShell? desktop;
+  if (Platform.isWindows) {
+    final window = await DesktopShell.runnerWindow();
+    _setUpWindow(window, logger);
+    if (window != null) desktop = DesktopShell(window)..setup();
+  }
+
+  final database = AppDatabase.open();
+  final preferences = await _loadPreferences(database, logger);
+  final engine = Platform.isWindows
+      ? WindowsVpnEngine(
+          database,
+          showRates: () {
+            final window = desktop?.window;
+            return window == null || (window.isVisible && !window.isMinimized);
+          },
+          onTransition: (session) => logger.info(
+            [session.phase.name, ?session.error?.name].join(' '),
+            tag: 'Windows VPN',
+          ),
+        )
+      : null;
+  if (engine != null && !manualStart) {
+    try {
+      await WindowsBroker.recover();
+      if (await database.settingsDao.get('vpn.autoConnect') == 'on') {
+        final id = int.tryParse(
+          await database.settingsDao.get(
+                SubscriptionRepository.selectedNodeKey,
+              ) ??
+              '',
+        );
+        if (id != null) engine.connect(id);
+      }
+    } on Object {
+      logger.warning(
+        'Не удалось проверить восстановление прокси',
+        tag: 'WinINet',
+      );
+    }
+  }
+
+  final info = await PackageInfo.fromPlatform();
+  logger.info(
+    'старт ${info.version}+${info.buildNumber} '
+    'на ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    tag: 'app',
+  );
+
+  runApp(
+    ProviderScope(
+      overrides: [
+        if (engine != null) ...[
+          vpnEngineProvider.overrideWithValue(engine),
+          localProxyProvider.overrideWithValue(() => engine.proxy),
+        ],
+        desktopProvider.overrideWithValue(desktop),
+        appLoggerProvider.overrideWithValue(logger),
+        appDatabaseProvider.overrideWithValue(database),
+        secureStoreProvider.overrideWithValue(PlatformSecureStore()),
+        initialPreferencesProvider.overrideWithValue(preferences),
+        appVersionProvider.overrideWithValue(info.version),
+        appBuildProvider.overrideWithValue(info.buildNumber),
+      ],
+      child: PvpnassApp(autoRefresh: engine != null && !manualStart),
+    ),
+  );
+}
+
+Future<AppLogger> _createLogger() async {
+  final support = await getApplicationSupportDirectory();
+  return AppLogger(
+    outputs: [
+      DebugConsoleOutput(),
+      RotatingFileOutput(directory: Directory(p.join(support.path, 'logs'))),
+    ],
+  );
+}
+
+/// Глобальная обработка ошибок (план 1.4): любая непойманная ошибка попадает
+/// в журнал (с маскировкой секретов), а не теряется молча.
+void _installErrorHandlers(AppLogger logger) {
+  // Ошибки фреймворка: построение виджетов, отрисовка, жесты.
+  FlutterError.onError = (details) {
+    logger.error(
+      'ошибка Flutter: ${details.context}',
+      tag: 'crash',
+      error: details.exception,
+      stackTrace: details.stack,
+    );
+    if (kDebugMode) FlutterError.presentError(details);
+  };
+
+  // Всё остальное: ошибки в async-коде, таймерах, платформенных вызовах.
+  PlatformDispatcher.instance.onError = (error, stack) {
+    logger.error(
+      'непойманная ошибка',
+      tag: 'crash',
+      error: error,
+      stackTrace: stack,
+    );
+    return true; // «обработано» — приложение продолжает работу.
+  };
+
+  // Вместо красного экрана с технической ошибкой пользователь в release
+  // видит спокойную заглушку; подробности — в журнале.
+  if (kReleaseMode) {
+    ErrorWidget.builder = (details) => const _CrashPlaceholder();
+  }
+}
+
+/// Размер и заголовок окна Windows. window_manager 0.7 управляет окном
+/// напрямую через нативный API (вызовы синхронные, без await).
+void _setUpWindow(Window? window, AppLogger logger) {
+  if (window == null) {
+    logger.warning(
+      'окно не найдено — оставляем размеры по умолчанию',
+      tag: 'app',
+    );
+    return;
+  }
+  window
+    ..title =
+        'PVPNASS' // i18n-ignore: имя бренда не переводится
+    // Минимум — «телефонная» ширина: компактный макет (§6.4, §7.3).
+    ..minimumSize = const Size(380, 640).toNative()
+    ..setSize(const Size(1100, 720).toNative(), false)
+    ..center();
+}
+
+Future<AppPreferences> _loadPreferences(
+  AppDatabase database,
+  AppLogger logger,
+) async {
+  try {
+    return await SettingsRepository(database.settingsDao).load();
+  } on Object catch (e, st) {
+    // База не открылась — запускаемся с настройками по умолчанию,
+    // а не падаем на старте.
+    logger.error(
+      'не удалось прочитать настройки',
+      tag: 'db',
+      error: e,
+      stackTrace: st,
+    );
+    return const AppPreferences();
+  }
+}
+
+class _CrashPlaceholder extends StatelessWidget {
+  const _CrashPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    // Локализация может быть недоступна (ошибка случилась очень рано) —
+    // тогда показываем только иконку.
+    final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
+    return ColoredBox(
+      color: PvColors.background,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.warning_amber_rounded,
+              color: PvColors.warning,
+              size: 40,
+            ),
+            if (l10n != null) ...[
+              const SizedBox(height: PvSpace.sm),
+              Text(
+                l10n.errorUnexpectedTitle,
+                style: const TextStyle(color: PvColors.textPrimary),
+              ),
+              Text(
+                l10n.errorUnexpectedBody,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: PvColors.textSecondary),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

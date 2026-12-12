@@ -1,0 +1,450 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/subscription/update_schedule.dart';
+import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:pvpnass/ui/widgets/glass_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+Uri? providerLink(String? raw) {
+  final uri = Uri.tryParse(raw ?? '');
+  return uri != null &&
+          {'https', 'http'}.contains(uri.scheme) &&
+          uri.host.isNotEmpty &&
+          uri.userInfo.isEmpty
+      ? uri
+      : null;
+}
+
+Future<void> openProviderLink(BuildContext context, Uri uri) async {
+  try {
+    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+  } on Object {
+    // Ошибка браузера не должна выглядеть как сбой сохранения подписки.
+  }
+  if (context.mounted) {
+    notice(
+      context,
+      AppLocalizations.of(context).linkFailed,
+      kind: NoticeKind.error,
+    );
+  }
+}
+
+class SubscriptionSummary extends ConsumerWidget {
+  const SubscriptionSummary(
+    this.row, {
+    this.home = false,
+    this.count,
+    this.actions,
+    super.key,
+  });
+  final SubscriptionRow row;
+  final bool home;
+  final int? count;
+  final Widget? actions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context);
+    final mat = MaterialLocalizations.of(context);
+    final style = theme.textTheme.bodySmall;
+    final interval = ref.watch(optionProvider('subs.interval')).value;
+    final hours = int.tryParse(interval ?? '');
+    final period = UpdateSchedule.intervalFor(
+      row,
+      userOverride: hours == null ? null : Duration(hours: hours),
+    );
+    final updated = row.lastUpdatedAt?.toLocal();
+    final expiry = row.expiresAt?.toLocal();
+    final expired = expiry?.isBefore(DateTime.now()) ?? false;
+    final announce = row.announce?.trim() ?? '';
+    final usage = TrafficUsage.of(context, row);
+    final support = providerLink(row.supportUrl);
+    final schedule = interval == 'off'
+        ? l.refreshOff
+        : l.autoInterval(period.inHours);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          row.name,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                          maxLines: home ? 2 : null,
+                          overflow: home ? TextOverflow.ellipsis : null,
+                        ),
+                      ),
+                      if (count case final n?) ...[
+                        const SizedBox(width: 10),
+                        Flexible(child: Text(l.rowCount(n), style: style)),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 3,
+                    children: [
+                      if (updated != null)
+                        Text(
+                          [
+                            mat.formatCompactDate(updated),
+                            mat.formatTimeOfDay(
+                              TimeOfDay.fromDateTime(updated),
+                              alwaysUse24HourFormat: true,
+                            ),
+                          ].join('  '),
+                          style: style,
+                        ),
+                      Semantics(
+                        hint: l.refreshHint,
+                        child: Text(schedule, style: style),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            ?actions,
+          ],
+        ),
+        if (home && row.lastError != null)
+          Text(
+            l.refreshWarning,
+            style: style?.copyWith(color: theme.colorScheme.error),
+          ),
+
+        if (usage.label != null || support != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              children: [
+                if (usage.label != null) ...[
+                  IconButton(
+                    onPressed: () => usage.show(context),
+                    icon: Icon(
+                      Icons.info_outline_rounded,
+                      semanticLabel: l.usageDetails,
+                      color: theme.colorScheme.secondary,
+                    ),
+                  ),
+                  Expanded(child: _TrafficMeter(usage)),
+                ] else
+                  const Spacer(),
+                if (support != null)
+                  IconButton(
+                    onPressed: () => openProviderLink(context, support),
+                    icon: Icon(
+                      {'t.me', 'telegram.me'}.contains(support.host)
+                          ? Icons.send_rounded
+                          : Icons.support_agent_rounded,
+                      semanticLabel: l.supportAction,
+                      color: theme.colorScheme.secondary,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if (usage.full)
+          Text(
+            l.trafficExhausted,
+            style: style?.copyWith(color: theme.colorScheme.error),
+          ),
+
+        if (row.neverExpires || expiry != null || row.refillAt != null) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              if (row.neverExpires)
+                Text(l.neverExpires, style: style)
+              else if (expiry != null)
+                Text(
+                  expired
+                      ? l.expiredOn(mat.formatCompactDate(expiry))
+                      : l.expiryDate(mat.formatCompactDate(expiry)),
+                  style: expired
+                      ? style?.copyWith(color: theme.colorScheme.error)
+                      : style,
+                ),
+              if (row.refillAt case final refill?)
+                Text(
+                  l.trafficReset(mat.formatCompactDate(refill.toLocal())),
+                  style: style,
+                ),
+            ],
+          ),
+        ],
+        if (announce.isNotEmpty) ...[
+          const Divider(height: 16),
+          Center(
+            child: home
+                ? _Announcement(key: ValueKey(row.id), text: announce)
+                : SelectableText(
+                    announce,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _Announcement extends StatefulWidget {
+  const _Announcement({required this.text, super.key});
+  final String text;
+  @override
+  State<_Announcement> createState() => _AnnouncementState();
+}
+
+class _AnnouncementState extends State<_Announcement> {
+  bool expanded = false;
+  @override
+  Widget build(BuildContext context) {
+    final text = widget.text;
+    final style = Theme.of(context).textTheme.bodySmall;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 2,
+        )..layout(maxWidth: box.maxWidth);
+        final clipped = painter.didExceedMaxLines;
+        painter.dispose();
+        if (!clipped) {
+          return Text(text, style: style, textAlign: TextAlign.center);
+        }
+        return Semantics(
+          button: true,
+          expanded: expanded,
+          label: AppLocalizations.of(context).announcementTitle,
+          child: InkWell(
+            onTap: () => setState(() => expanded = !expanded),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    text,
+                    style: style,
+                    maxLines: expanded ? null : 2,
+                    overflow: expanded ? null : TextOverflow.ellipsis,
+                  ),
+                ),
+                Icon(expanded ? Icons.expand_less : Icons.expand_more),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Одна и та же последняя сводка провайдера для окна и трея.
+/// Отсутствие счётчика не означает нулевой расход.
+class TrafficUsage {
+  const TrafficUsage(
+    this.label,
+    this.ratio,
+    this.download,
+    this.upload,
+    this.remaining,
+    this.spokenLabel,
+  );
+  factory TrafficUsage.of(BuildContext context, SubscriptionRow row) {
+    final l = AppLocalizations.of(context);
+    final units = l.trafficUnits.split(' ');
+    final format = NumberFormat(
+      '0.##',
+      Localizations.localeOf(context).toLanguageTag(),
+    );
+    String size(int bytes) {
+      var n = bytes.toDouble();
+      var i = 0;
+      while (n >= 1024 && i < units.length - 1) {
+        n /= 1024;
+        i++;
+      }
+      return '${format.format(n)} ${units[i]}';
+    }
+
+    final known = row.downloadBytes != null || row.uploadBytes != null;
+    final used = (row.downloadBytes ?? 0) + (row.uploadBytes ?? 0);
+    final total = row.totalBytes;
+    final limited = total != null && total > 0;
+    final ratio = limited && known ? (used / total).clamp(0.0, 1.0) : null;
+    final label = known
+        ? (total == null
+              ? l.trafficSpent(size(used))
+              : [size(used), if (limited) size(total) else '∞'].join(' / '))
+        : limited
+        ? l.trafficLimit(size(total))
+        : total == 0
+        ? l.unlimitedData
+        : null;
+    return TrafficUsage(
+      label,
+      ratio,
+      row.downloadBytes == null ? null : size(row.downloadBytes!),
+      row.uploadBytes == null ? null : size(row.uploadBytes!),
+      limited && known ? size(used >= total ? 0 : total - used) : null,
+      known && total != null
+          ? l.trafficMeter(size(used), limited ? size(total) : l.unlimitedData)
+          : null,
+    );
+  }
+  final String? label;
+  final String? download;
+  final String? upload;
+  final String? remaining;
+  final String? spokenLabel;
+  final double? ratio;
+  bool get full => ratio == 1;
+  Future<void> show(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (ctx) {
+      final l = AppLocalizations.of(ctx);
+      return AlertDialog(
+        scrollable: true,
+        title: Text(l.usageDetails),
+        content: SizedBox(
+          width: 340,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(l.trafficSource),
+              const SizedBox(height: 12),
+              for (final (icon, title, value) in [
+                (Icons.data_usage_rounded, l.usageDetails, label),
+                (Icons.south_rounded, l.downloadLabel, download),
+                (Icons.north_rounded, l.uploadLabel, upload),
+                (Icons.hourglass_bottom_rounded, l.remainingLabel, remaining),
+              ])
+                if (value != null)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(icon),
+                    title: Text(title),
+                    subtitle: Text(value),
+                  ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(MaterialLocalizations.of(ctx).closeButtonLabel),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+class _TrafficMeter extends StatelessWidget {
+  const _TrafficMeter(this.usage);
+  final TrafficUsage usage;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final tint = usage.full ? colors.error : colors.secondary;
+    final ratio = usage.ratio;
+    final percentage = ratio == null
+        ? null
+        : NumberFormat.percentPattern(
+            Localizations.localeOf(context).toLanguageTag(),
+            // Например, 29/100 в double может оказаться чуть меньше 0,29.
+          ).format(
+            usage.full ? 1 : (ratio * 100 + 1e-10).floor().clamp(0, 99) / 100,
+          );
+    final radius = BorderRadius.circular(PvRadii.md);
+
+    return Semantics(
+      hint: AppLocalizations.of(context).trafficSource,
+      child: Container(
+        key: const Key('traffic-meter'),
+        decoration: BoxDecoration(
+          color: theme.scaffoldBackgroundColor,
+          borderRadius: radius,
+          border: Border.all(color: usage.full ? tint : colors.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            if (ratio != null)
+              Positioned.fill(
+                child: FractionallySizedBox(
+                  widthFactor: ratio,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ColoredBox(color: tint.withValues(alpha: .14)),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    usage.label!,
+                    semanticsLabel: usage.spokenLabel,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (percentage != null)
+                    Text(
+                      percentage,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: tint,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (ratio != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 4,
+                child: FractionallySizedBox(
+                  key: const Key('traffic-fill'),
+                  widthFactor: ratio,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ColoredBox(color: tint),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

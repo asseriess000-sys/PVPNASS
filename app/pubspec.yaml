@@ -1,0 +1,97 @@
+name: pvpnass
+description: "PVPNASS (Proxy client) - universal Xray-core client"
+# Приложение не публикуется на pub.dev — это не библиотека.
+publish_to: 'none'
+
+# MAJOR.MINOR.PATCH+build (план §8.6). На Windows build-номер идёт в FileVersion,
+# на Android — в versionCode.
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+# Версии подобраны 2026-11-19 под Flutter 3.50.0 / Dart 3.14.0 (см. docs/env.md).
+# ⚠ Плагины Windows сейчас разделены на два «лагеря» библиотеки win32 (5.x и 6.x):
+# launch_at_startup тянет win32 5, поэтому file_picker / flutter_secure_storage /
+# package_info_plus / share_plus держим на последних версиях, совместимых с win32 5.
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # --- архитектура (D8) ---
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.1.4
+  drift: ^2.35.4
+  drift_flutter: ^0.3.1
+  freezed_annotation: ^3.1.0
+  json_annotation: ^4.12.0
+
+  # --- данные, сеть, хранение ---
+  flutter_secure_storage: ^10.3.4
+  dio: ^5.11.1
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  intl: ^0.20.2
+  logger: ^2.8.0
+  # SHA-256: стабильный ключ узла и HWID (хэш, а не сырой ID железа — §6.7).
+  crypto: ^3.0.8
+  # Чтение MachineGuid из реестра Windows для HWID (только чтение, сеть не трогает).
+  # Уже был в проекте транзитивно (через launch_at_startup) — та же версия.
+  win32_registry: ^2.1.0
+
+  # --- оболочка платформ (используются с Этапа 3) ---
+  window_manager: ^0.7.0
+  tray_manager: ^0.9.0
+  launch_at_startup: ^0.5.1
+  app_links: ^7.2.2
+  mobile_scanner: ^7.5.0
+  permission_handler: ^13.0.2
+  package_info_plus: ^9.0.1
+  url_launcher: ^6.3.3
+  share_plus: ^12.0.2
+  file_picker: ^11.0.3
+  material_ui: ^1.11.1
+  zxing2: ^0.2.4
+  image: ^4.13.1
+  country_flags: ^4.1.2
+  pasteboard: ^0.6.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  build_runner: ^2.15.1
+  freezed: ^4.0.3
+  json_serializable: ^6.15.2
+  drift_dev: ^2.35.3
+  # Строгий набор правил линтера (план 1.2).
+  very_good_analysis: ^11.0.0
+
+flutter:
+  uses-material-design: true
+  # Строки интерфейса генерируются из lib/l10n/*.arb (см. l10n.yaml).
+  generate: true
+
+  shaders:
+    - shaders/liquid.frag
+
+  assets:
+    - assets/images/
+    - assets/licenses/
+
+  # Шрифт кладём в приложение, а не качаем из сети: работает оффлайн
+  # и не делает скрытых запросов (§6.7). Inter — с кириллицей, лицензия OFL.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/inter/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/inter/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/inter/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/inter/Inter-Bold.ttf
+          weight: 700

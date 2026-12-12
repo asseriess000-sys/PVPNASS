@@ -1,0 +1,246 @@
+import 'package:pvpnass/data/parsers/json_utils.dart';
+import 'package:pvpnass/data/parsers/link_parser.dart';
+import 'package:pvpnass/data/parsers/text_codecs.dart';
+import 'package:pvpnass/data/subscription/stable_key.dart';
+import 'package:pvpnass/data/subscription/xray_json_node.dart';
+import 'package:pvpnass/domain/nodes/proxy_outbound.dart';
+import 'package:pvpnass/domain/nodes/server_node.dart';
+import 'package:pvpnass/domain/subscription/subscription_entry.dart';
+import 'package:pvpnass/domain/subscription/subscription_failure.dart';
+
+/// Правила распознавания «особых» записей (план 2.3b). Настраиваемые:
+/// у разных панелей свои привычки, а значения по умолчанию взяты
+/// из реальной подписки владельца.
+class EntryRules {
+  const EntryRules({
+    this.separatorMarkers = const ['⬇'], // ⬇ (с FE0F или без — ⬇️)
+    this.autoSelectPatterns = const [
+      'автовыбор', // i18n-ignore: шаблон поиска в имени узла, не текст интерфейса
+      'auto select',
+      'auto-select',
+      'autoselect',
+    ],
+  });
+
+  /// Если имя содержит любой из маркеров — это заголовок секции.
+  final List<String> separatorMarkers;
+
+  /// Если имя содержит шаблон (без учёта регистра) — бейдж «Автовыбор».
+  final List<String> autoSelectPatterns;
+
+  bool isSeparator(String name) => separatorMarkers.any(name.contains);
+
+  bool isAutoSelect(String name) {
+    final lower = name.toLowerCase();
+    return autoSelectPatterns.any((p) => lower.contains(p.toLowerCase()));
+  }
+}
+
+/// Разбор тела ответа подписки (план 2.3): автоопределение формата,
+/// разделители, дедупликация, стабильные ключи.
+abstract final class SubscriptionParser {
+  static const _zeroUuid = '00000000-0000-0000-0000-000000000000';
+
+  /// Бросает [SubscriptionFailure] (emptyResponse / htmlPage / unknownFormat),
+  /// если тело вообще не похоже на подписку. Отдельные плохие строки
+  /// ошибкой не считаются — они попадают в [ParsedSubscription.failures].
+  static ParsedSubscription parse(
+    String body, {
+    EntryRules rules = const EntryRules(),
+  }) {
+    final text = body.replaceFirst('﻿', '').trim();
+    if (text.isEmpty) {
+      throw const SubscriptionFailure(SubscriptionFailureCode.emptyResponse);
+    }
+
+    final json = _jsonFormat(text, rules);
+    if (json != null) return json;
+
+    // Веб-страница панели часто содержит ссылки на приложения и поддержку.
+    // Их нельзя принимать за список серверов.
+    if (_isHtml(text)) {
+      throw const SubscriptionFailure(SubscriptionFailureCode.htmlPage);
+    }
+    if (text.contains('://')) {
+      return _links(text, SubscriptionFormat.plainLinks, rules);
+    }
+
+    final decoded = TextCodecs.base64Text(text);
+    if (decoded != null) {
+      final inner = decoded.replaceFirst('﻿', '').trim();
+      // В самом JSON тоже бывают URL, например адрес DoH.
+      final innerJson = _jsonFormat(inner, rules);
+      if (innerJson != null) return innerJson;
+      if (_isHtml(inner)) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.htmlPage);
+      }
+      if (inner.contains('://')) {
+        return _links(inner, SubscriptionFormat.base64Links, rules);
+      }
+    }
+
+    throw const SubscriptionFailure(SubscriptionFailureCode.unknownFormat);
+  }
+
+  static bool _isHtml(String text) =>
+      text.startsWith('<') &&
+      RegExp('<(!doctype|html|body)', caseSensitive: false).hasMatch(text);
+
+  /// Признак узла-«пустышки»: так панели пишут разделители и сообщения.
+  static bool isPlaceholder(LinkNode node) =>
+      node.outbound.address == '0.0.0.0' ||
+      node.outbound.settings.credential == _zeroUuid;
+
+  static ParsedSubscription _links(
+    String text,
+    SubscriptionFormat format,
+    EntryRules rules,
+  ) {
+    final builder = _Builder(rules);
+    final lines = text.split(RegExp(r'\r?\n'));
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i].trim();
+      if (line.isEmpty || line.startsWith('#') || line.startsWith('//')) {
+        continue;
+      }
+      switch (LinkParser.parse(line)) {
+        case LinkParsed(:final node):
+          builder.addLink(node);
+        case LinkRejected(:final reason, :final scheme):
+          builder.failures.add(
+            EntryFailure(position: i + 1, reason: reason, scheme: scheme),
+          );
+      }
+    }
+    return builder.build(format);
+  }
+
+  static ParsedSubscription? _jsonFormat(String text, EntryRules rules) {
+    if (!text.startsWith('[') && !text.startsWith('{')) return null;
+    final decoded = Json.tryDecode(text);
+    if (decoded == null) return null;
+    final builder = _Builder(rules);
+    if (Json.map(decoded) case final config?) {
+      final node = XrayJsonNodes.fromConfig(config, text);
+      if (node == null) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.unknownFormat);
+      }
+      builder.addNode(node);
+      return builder.build(SubscriptionFormat.xrayJsonObject);
+    }
+    final items = Json.list(decoded) ?? const [];
+    for (var i = 0; i < items.length; i++) {
+      final config = Json.map(items[i]);
+      final node = config == null
+          ? null
+          : XrayJsonNodes.fromConfig(config, Json.compact(config));
+      if (node == null) {
+        builder.failures.add(
+          EntryFailure(
+            position: i + 1,
+            reason: EntryFailureReason.invalidJsonConfig,
+          ),
+        );
+      } else {
+        builder.addNode(node);
+      }
+    }
+    return builder.build(SubscriptionFormat.xrayJsonArray);
+  }
+}
+
+class _Builder {
+  _Builder(this.rules);
+
+  final EntryRules rules;
+  final failures = <EntryFailure>[];
+
+  /// Записи по порядку: готовые разделители и узлы, ключ которых
+  /// определяется в [build] (нужно знать, есть ли у узла «тёзки»).
+  final _items = <Object>[];
+  var _separatorIndex = 0;
+
+  void addLink(LinkNode node) {
+    if (rules.isSeparator(node.name)) {
+      _separator(node.name, SeparatorKind.section);
+    } else if (SubscriptionParser.isPlaceholder(node)) {
+      _separator(node.name, SeparatorKind.notice);
+    } else {
+      addNode(node);
+    }
+  }
+
+  void addNode(ServerNode node) {
+    if (node is XrayJsonNode && rules.isSeparator(node.name)) {
+      _separator(node.name, SeparatorKind.section);
+    } else if (node is XrayJsonNode && node.summary.address == '0.0.0.0') {
+      _separator(node.name, SeparatorKind.notice);
+    } else {
+      _items.add((node, StableKey.of(node)));
+    }
+  }
+
+  void _separator(String name, SeparatorKind kind) {
+    final title = name.trim();
+    _items.add(
+      SubscriptionEntry.separator(
+        title: title,
+        kind: kind,
+        stableKey: StableKey.separator(_separatorIndex++, title),
+      ),
+    );
+  }
+
+  ParsedSubscription build(SubscriptionFormat format) {
+    // Сколько раз встречается каждое подключение.
+    final names = <String, Set<String>>{};
+    for (final item in _items) {
+      if (item is (ServerNode, String)) {
+        (names[item.$2] ??= {}).add(item.$1.name.trim());
+      }
+    }
+    final entries = <SubscriptionEntry>[];
+    final keys = <String>{};
+    var duplicates = 0;
+    for (final item in _items) {
+      switch (item) {
+        case final SubscriptionSeparator s:
+          entries.add(s);
+        case (final ServerNode node, final String base):
+          // Одно подключение под разными именами — разные записи (не дубли).
+          final key = names[base]!.length > 1
+              ? StableKey.withName(base, node.name)
+              : base;
+          // Полный повтор (то же подключение и то же имя) — отбрасываем.
+          if (!keys.add(key)) {
+            duplicates++;
+            continue;
+          }
+          entries.add(
+            SubscriptionEntry.node(
+              node: node,
+              stableKey: key,
+              isAutoSelect: rules.isAutoSelect(node.name),
+            ),
+          );
+      }
+    }
+    return ParsedSubscription(
+      format: format,
+      entries: List.unmodifiable(entries),
+      failures: List.unmodifiable(failures),
+      duplicatesRemoved: duplicates,
+    );
+  }
+}
+
+/// Удобства для проверок в тестах и UI.
+extension ParsedSubscriptionStats on ParsedSubscription {
+  int countOf(ProxyProtocol protocol) => nodes
+      .where(
+        (e) =>
+            e.node is LinkNode &&
+            (e.node as LinkNode).outbound.protocol == protocol,
+      )
+      .length;
+}
