@@ -1,31 +1,43 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
-import 'package:pvpnass/data/vpn/windows/windows_vpn_engine.dart';
+import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/home/node_details.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
-import 'package:pvpnass/ui/widgets/glass_card.dart';
+import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/power_effect.dart';
+
+part 'aura_connection.dart';
 
 class ConnectionCard extends ConsumerWidget {
   const ConnectionCard({
     required this.node,
     required this.actions,
+    this.hasPendingAction = false,
     this.subscription,
+    this.openServers,
+    this.pingCurrent,
     this.delay,
     this.balanced = false,
     super.key,
   });
   final Widget actions;
+  final bool hasPendingAction;
+  final VoidCallback? openServers;
+  final VoidCallback? pingCurrent;
   final SubscriptionRow? subscription;
   final int? delay;
   final bool balanced;
@@ -40,15 +52,16 @@ class ConnectionCard extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final phase = session.phase;
-    final mode = engine is WindowsVpnEngine
+    final mode = engine is SessionEngine
         ? engine.sessionMode ?? ref.watch(optionProvider('vpn.mode')).value
         : null;
     final modeLabel = switch (mode) {
+      'android' => l.androidMode,
       'tun' => l.tunMode,
       'ports' => l.portsMode,
       _ => l.systemProxyMode,
     };
-    final fromJson = engine is WindowsVpnEngine && node != null
+    final fromJson = engine is SessionEngine && node != null
         ? engine.profileRules ??
               ((node!.providerJson != null ||
                       node!.rawSource.trimLeft().startsWith('{')) &&
@@ -62,6 +75,9 @@ class ConnectionCard extends ConsumerWidget {
       VpnPhase.connected => l.statusOn,
       VpnPhase.disconnecting => l.statusStopping,
       VpnPhase.error => switch (session.error) {
+        VpnError.connectionFailed when mode == 'android' => l.androidFailure,
+        VpnError.permissionDenied => l.androidDenied,
+        VpnError.appMissing => l.androidMissing,
         VpnError.helperUnavailable => l.helperUnavailable,
         VpnError.helperOutdated => l.helperOutdated,
         VpnError.coreUnavailable => l.coreUnavailable,
@@ -94,226 +110,311 @@ class ConnectionCard extends ConsumerWidget {
     final sub = subscription;
     final compact = MediaQuery.sizeOf(context).width < 900;
     final connected = phase == VpnPhase.connected;
+    final colors = theme.colorScheme;
+    final small = compact && MediaQuery.sizeOf(context).height < 760;
+    final signal = theme.brightness == Brightness.dark
+        ? PvColors.signal
+        : PvLightColors.signal;
+    final size = compact ? (small ? 116.0 : 156.0) : 158.0;
+    if (ref.watch(auraProvider) && (!compact || openServers != null)) {
+      return _AuraConnection(
+        card: this,
+        phase: phase,
+        label: label,
+        mode: engine is! SessionEngine
+            ? l.demoHint
+            : [
+                modeLabel,
+                if (fromJson == true) l.routeProfile,
+                if (fromJson == false) l.routeApp,
+              ].join(' · '),
+        toggle: phase == VpnPhase.disconnecting
+            ? null
+            : !running && node == null
+            ? openServers
+            : toggle,
+      );
+    }
     final controls = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (engine is! WindowsVpnEngine)
+        if (engine is! SessionEngine)
           Text(
             l.demoHint,
             textAlign: TextAlign.center,
-            style: theme.textTheme.labelLarge,
+            style: theme.textTheme.bodySmall,
           )
         else
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: PvSpace.sm,
-            runSpacing: PvSpace.xs,
-            children: [
-              Icon(
-                mode == 'tun' ? Icons.shield_outlined : Icons.lan_outlined,
-                size: 18,
-                color: theme.colorScheme.secondary,
-              ),
-              Text(
-                modeLabel,
-                style: theme.textTheme.labelLarge?.copyWith(fontSize: 13),
-              ),
-              if (fromJson != null) ...[
-                if (!compact) Text('·', style: theme.textTheme.bodySmall),
-                Text(
-                  fromJson ? l.routeProfile : l.routeApp,
-                  style: theme.textTheme.bodySmall,
+          Container(
+            decoration: compact
+                ? null
+                : BoxDecoration(
+                    color: colors.onSurface.withValues(alpha: .05),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color: colors.onSurface.withValues(alpha: .12),
+                    ),
+                  ),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 0 : 10,
+              vertical: compact ? 0 : 6,
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              children: [
+                Icon(
+                  mode == 'tun' || mode == 'android'
+                      ? Icons.shield_outlined
+                      : Icons.lan_outlined,
+                  size: 16,
+                  color: connected ? signal : colors.secondary,
                 ),
-              ],
-            ],
-          ),
-        SizedBox(height: compact ? 19 : 30),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(
-              colors: [
-                theme.colorScheme.primary.withValues(alpha: .21),
-                theme.colorScheme.primary.withValues(alpha: 0),
+                Text(modeLabel, style: theme.textTheme.bodySmall),
+                if (fromJson != null)
+                  Text('·', style: theme.textTheme.bodySmall),
+                if (fromJson != null)
+                  Text(
+                    fromJson ? l.routeProfile : l.routeApp,
+                    style: theme.textTheme.bodySmall,
+                  ),
               ],
             ),
-            border: Border.all(
-              color: theme.colorScheme.secondary.withValues(
-                alpha: node == null ? .04 : .15,
+          ),
+        const SizedBox(height: 10),
+        const _SessionClock(),
+        SizedBox(height: compact ? 12 : 16),
+        SizedBox.square(
+          dimension: size,
+          child: FittedBox(
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: (connected ? signal : colors.secondary).withValues(
+                    alpha: .18,
+                  ),
+                ),
               ),
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(9),
-            child: PowerEffect(
-              phase: phase,
-              label: running ? l.disconnectAction : l.connectAction,
-              onPressed:
-                  phase == VpnPhase.disconnecting || (!running && node == null)
-                  ? null
-                  : toggle,
+              child: PowerEffect(
+                phase: phase,
+                label: running ? l.disconnectAction : l.connectAction,
+                onPressed:
+                    phase == VpnPhase.disconnecting ||
+                        (!running && node == null)
+                    ? null
+                    : toggle,
+              ),
             ),
           ),
         ),
-        SizedBox(height: compact ? 12 : 18),
+        SizedBox(height: compact ? 5 : 15),
         Semantics(
           liveRegion: true,
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: phase == VpnPhase.error
-                ? theme.textTheme.titleMedium?.copyWith(
-                    color: theme.colorScheme.error,
-                  )
-                : theme.textTheme.headlineMedium,
-          ),
-        ),
-        const SizedBox(height: PvSpace.sm),
-        if (node case final row?)
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 7,
-            runSpacing: 4,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              DefaultTextStyle.merge(
-                style: theme.textTheme.titleMedium,
-                textAlign: TextAlign.center,
-                child: ServerName(row.name),
-              ),
-              Text('·', style: theme.textTheme.bodySmall),
-              Text(
-                [
-                  if (balanced)
-                    l.balancedProfile
-                  else ...[
-                    row.protocol.toUpperCase(),
-                    if (row.network != row.protocol) ?row.network,
-                  ],
-                  if (delay case final ms?) l.delayValue(ms),
-                ].join(' · '),
-                style: theme.textTheme.bodyMedium,
+              if (connected) ...[
+                Icon(Icons.circle, size: 12, color: signal),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: phase == VpnPhase.error
+                      ? theme.textTheme.titleMedium?.copyWith(
+                          color: colors.error,
+                        )
+                      : theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          fontSize: compact ? 25 : 29,
+                        ),
+                ),
               ),
             ],
-          )
-        else
-          Text(l.chooseServer),
+          ),
+        ),
+        SizedBox(height: compact ? 4 : 10),
+        if (connected) _LiveRates(compact: compact),
         if (sub == null) actions,
       ],
     );
-    final summary = connected || sub != null
-        ? Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    final selector = _CurrentServer(
+      row: node,
+      open: openServers,
+      delay: delay,
+      ping: pingCurrent,
+      balanced: balanced,
+    );
+    final summary = sub == null
+        ? const SizedBox.shrink()
+        : Container(
+            constraints: const BoxConstraints(maxWidth: 510),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 12 : 16,
+              vertical: compact ? 8 : 14,
+            ),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(PvRadii.md),
-              border: Border.all(color: theme.colorScheme.outlineVariant),
+              borderRadius: BorderRadius.circular(17),
+              border: Border.all(
+                color: colors.secondary.withValues(alpha: .32),
+              ),
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  theme.colorScheme.secondary.withValues(alpha: .062),
-                  theme.scaffoldBackgroundColor.withValues(alpha: .44),
+                  colors.secondary.withValues(alpha: .17),
+                  colors.onSurface.withValues(alpha: .045),
+                  colors.primary.withValues(alpha: .21),
                 ],
               ),
             ),
-            child: Column(
-              children: [
-                if (sub != null)
-                  SubscriptionSummary(sub, home: true, actions: actions),
-                if (sub != null && connected) const Divider(height: 22),
-                if (connected)
-                  Consumer(
-                    builder: (context, ref, _) {
-                      final session =
-                          ref.watch(sessionProvider).value ?? engine.current;
-                      return Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 22,
-                        runSpacing: 10,
-                        children: [
-                          for (final (icon, title, value) in [
-                            (
-                              Icons.timer_outlined,
-                              l.sessionTime,
-                              _elapsed(session.seconds),
-                            ),
-                            (
-                              Icons.south_rounded,
-                              l.rateDown,
-                              [session.downloadKiB, l.speedUnit].join(' '),
-                            ),
-                            (
-                              Icons.north_rounded,
-                              l.rateUp,
-                              [session.uploadKiB, l.speedUnit].join(' '),
-                            ),
-                          ])
-                            Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      icon,
-                                      size: 15,
-                                      color: theme.colorScheme.secondary,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                      child: Text(
-                                        title,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  value,
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.labelLarge?.copyWith(
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-              ],
-            ),
-          )
-        : null;
-    final horizontal =
-        compact &&
+            child: SubscriptionSummary(sub, home: true, actions: actions),
+          );
+    if (compact &&
         MediaQuery.sizeOf(context).width >= 680 &&
-        MediaQuery.textScalerOf(context).scale(14) <= 18;
-    return GlassCard(
-      padding: EdgeInsets.all(compact ? 15 : 22),
-      child: summary == null
-          ? controls
-          : horizontal
-          ? Row(
-              children: [
-                Expanded(child: controls),
-                const SizedBox(width: 16),
-                Expanded(child: summary),
-              ],
-            )
-          : Column(
+        MediaQuery.textScalerOf(context).scale(14) <= 18) {
+      return Row(
+        children: [
+          Expanded(child: controls),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: [
-                controls,
-                SizedBox(height: compact ? 16 : 22),
-                summary,
-              ],
+              children: [summary, const SizedBox(height: 10), selector],
             ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        controls,
+        if (sub != null) ...[SizedBox(height: compact ? 16 : 20), summary],
+        const SizedBox(height: 12),
+        selector,
+      ],
+    );
+  }
+}
+
+class _LiveRates extends ConsumerStatefulWidget {
+  const _LiveRates({required this.compact});
+  final bool compact;
+  @override
+  ConsumerState<_LiveRates> createState() => _LiveRatesState();
+}
+
+class _LiveRatesState extends ConsumerState<_LiveRates> {
+  final history = <VpnSession>[];
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final s =
+        ref.watch(sessionProvider).value ?? ref.read(vpnEngineProvider).current;
+    ref.listen(sessionProvider, (_, next) {
+      if (next.value case final sample?) {
+        history.add(sample);
+        if (history.length > 28) history.removeAt(0);
+      }
+    });
+    final format = NumberFormat('0.0', l.localeName);
+    final compact = widget.compact;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 4),
+        SizedBox(height: compact ? 5 : 12),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: compact ? 18 : 36,
+          children: [
+            for (final down in [true, false])
+              Builder(
+                builder: (context) {
+                  final tint = down
+                      ? (theme.brightness == Brightness.dark
+                            ? PvColors.signal
+                            : PvLightColors.signal)
+                      : theme.colorScheme.secondary;
+                  int rate(VpnSession entry) =>
+                      down ? entry.downloadKiB : entry.uploadKiB;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            down ? Icons.south_rounded : Icons.north_rounded,
+                            size: 17,
+                            color: tint,
+                            semanticLabel: down ? l.rateDown : l.rateUp,
+                          ),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(
+                              [
+                                format.format(rate(s) * .008192),
+                                l.mbps,
+                              ].join(' '),
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontSize: compact ? 13 : 16,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!compact)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: CustomPaint(
+                            size: const Size(124, 30),
+                            painter: _RateChart(
+                              history.map(rate).toList(),
+                              tint,
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SessionClock extends ConsumerWidget {
+  const _SessionClock();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(
+      sessionProvider.select((v) => (v.value?.phase, v.value?.seconds)),
+    );
+    final current = ref.read(vpnEngineProvider).current;
+    final seconds = (s.$1 ?? current.phase) == VpnPhase.connected
+        ? s.$2 ?? current.seconds
+        : 0;
+    final value = _elapsed(seconds);
+    return Text(
+      value,
+      semanticsLabel: [
+        AppLocalizations.of(context).sessionTime,
+        value,
+      ].join(' '),
+      style: clockStyle(
+        ref.watch(studioProvider),
+        Theme.of(context).textTheme.headlineMedium!,
+        33,
+      ),
     );
   }
 
@@ -322,4 +423,176 @@ class ConnectionCard extends ConsumerWidget {
     seconds ~/ 60 % 60,
     seconds % 60,
   ].map((v) => v.toString().padLeft(2, '0')).join(':');
+}
+
+class _RateChart extends CustomPainter {
+  const _RateChart(this.data, this.color);
+  final List<int> data;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (data.length < 2) return;
+    final peak = data.fold(1, (a, b) => a > b ? a : b);
+    final path = Path();
+    for (final (i, n) in data.indexed) {
+      final x = i * size.width / (data.length - 1);
+      final y = size.height * (1 - n / peak);
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        final dx = size.width / (data.length - 1);
+        final mid = x - dx / 2;
+        path.cubicTo(mid, size.height * (1 - data[i - 1] / peak), mid, y, x, y);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 1.6,
+    );
+    path
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withValues(alpha: .26), color.withValues(alpha: 0)],
+        ).createShader(Offset.zero & size),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RateChart old) => true;
+}
+
+class _CurrentServer extends ConsumerWidget {
+  const _CurrentServer({
+    required this.row,
+    required this.open,
+    required this.delay,
+    required this.ping,
+    required this.balanced,
+  });
+  final ServerNodeRow? row;
+  final VoidCallback? open;
+  final VoidCallback? ping;
+  final int? delay;
+  final bool balanced;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = row;
+    final theme = Theme.of(context);
+    final c = theme.colorScheme;
+    final l = AppLocalizations.of(context);
+    final radius = BorderRadius.circular(20);
+    final compact = MediaQuery.sizeOf(context).width < 380;
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 510),
+      decoration: BoxDecoration(
+        border: Border.all(color: c.outlineVariant),
+        borderRadius: radius,
+        color: c.surface.withValues(alpha: .82),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                key: const Key('server-picker'),
+                onTap: open,
+                borderRadius: radius,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
+                  child: Row(
+                    children: [
+                      if (current != null &&
+                          ServerName.singleFlag(current.name) != null)
+                        ServerFlag(ServerName.singleFlag(current.name)!)
+                      else
+                        Icon(Icons.public_rounded, color: c.secondary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (current == null)
+                              Text(l.chooseServer)
+                            else ...[
+                              DefaultTextStyle(
+                                style: theme.textTheme.titleSmall!,
+                                child: ServerName(
+                                  current.name,
+                                  maxLines: 2,
+                                  separateFlag: true,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                profileCaption(current, l, balanced: balanced),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (open != null)
+                        const Icon(Icons.chevron_right_rounded, size: 19),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (current != null) ...[
+              if (delay == null ||
+                  compact && MediaQuery.textScalerOf(context).scale(14) > 18)
+                IconButton(
+                  key: const Key('ping-current'),
+                  onPressed: ping,
+                  icon: Icon(Icons.bolt_rounded, semanticLabel: l.quickPing),
+                )
+              else
+                TextButton(
+                  key: const Key('ping-current'),
+                  onPressed: ping,
+                  child: Text(l.delayValue(delay!)),
+                ),
+              IconButton(
+                key: const Key('favorite-current'),
+                icon: Icon(
+                  current.isFavorite
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  color: current.isFavorite ? c.secondary : c.onSurfaceVariant,
+                  semanticLabel: l.favoriteAction,
+                ),
+                onPressed: () async {
+                  try {
+                    await ref
+                        .read(appDatabaseProvider)
+                        .serverNodesDao
+                        .setFavorite(current.id, favorite: !current.isFavorite);
+                  } on Object {
+                    if (context.mounted) {
+                      notice(context, l.storageFailed, kind: NoticeKind.error);
+                    }
+                  }
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

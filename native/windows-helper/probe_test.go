@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"online.pvpnass.client/windows-helper/probe"
+	"strings"
 	"testing"
 	"time"
 )
@@ -31,7 +34,7 @@ func TestProbeSamples(t *testing.T) {
 			calls := 0
 			conn := new(net.TCPConn)
 			trip := offlineTrip(func(req *http.Request) (*http.Response, error) {
-				if req.Method != "GET" || req.URL.String() != probeURL || req.Header.Get("Cache-Control") != "no-cache" {
+				if req.Method != "GET" || req.URL.String() != "https://www.gstatic.com/generate_204" || req.Header.Get("Cache-Control") != "no-cache" {
 					t.Fatal("request")
 				}
 				if tc.replace {
@@ -42,7 +45,7 @@ func TestProbeSamples(t *testing.T) {
 				calls++
 				return &http.Response{StatusCode: tc.status, Body: http.NoBody}, nil
 			})
-			got, err := measureRequests(context.Background(), trip, probeOptions{Mode: tc.mode, Samples: 3}, func() time.Time { return clock })
+			got, err := probe.Measure(context.Background(), trip, probeOptions{Mode: tc.mode, Samples: 3}, func() time.Time { return clock })
 			if got != tc.want || (err != nil) != (tc.want == 0) || calls != tc.calls {
 				t.Fatalf("ms=%d calls=%d err=%v", got, calls, err)
 			}
@@ -52,12 +55,12 @@ func TestProbeSamples(t *testing.T) {
 func TestProbeBoundsAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	for _, o := range []probeOptions{{"direct", 3, 10, false}, {"fresh", 2, 10, false}, {"fresh", 3, 60, false}} {
+	for _, o := range []probeOptions{{Mode: "direct", Samples: 3, Timeout: 10}, {Mode: "fresh", Samples: 2, Timeout: 10}, {Mode: "fresh", Samples: 3, Timeout: 60}} {
 		if _, err := probeLatency(ctx, startParams{}, o); err != invalid {
 			t.Fatal(err)
 		}
 	}
-	if _, err := measureRequests(ctx, nil, probeOptions{"fresh", 1, 5, false}, time.Now); err != context.Canceled {
+	if _, err := probe.Measure(ctx, nil, probeOptions{Mode: "fresh", Samples: 1, Timeout: 5}, time.Now); err != context.Canceled {
 		t.Fatal(err)
 	}
 }
@@ -75,7 +78,7 @@ func TestProbeReconnectDiscardsPartialSeries(t *testing.T) {
 		calls++
 		return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
 	})
-	got, err := measureRequests(context.Background(), trip, probeOptions{Mode: "keepAlive", Samples: 3}, func() time.Time { return clock })
+	got, err := probe.Measure(context.Background(), trip, probeOptions{Mode: "keepAlive", Samples: 3}, func() time.Time { return clock })
 	if err != nil || got != 44 || calls != 6 {
 		t.Fatalf("ms=%d calls=%d err=%v", got, calls, err)
 	}
@@ -91,10 +94,73 @@ func TestProbeRejectsReuseAndLateSuccess(t *testing.T) {
 			}
 			return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
 		})
-		got, err := measureRequests(ctx, trip, probeOptions{Mode: "fresh", Samples: 1}, time.Now)
+		got, err := probe.Measure(ctx, trip, probeOptions{Mode: "fresh", Samples: 1}, time.Now)
 		cancel()
 		if err == nil || got != 0 {
 			t.Fatalf("late=%v, got %d", late, got)
+		}
+	}
+}
+
+func TestProbeServicesAndPairs(t *testing.T) {
+	for _, service := range []string{"apple", "cloudflare"} {
+		var clock time.Time
+		var conn net.Conn
+		calls := 0
+		trip := offlineTrip(func(r *http.Request) (*http.Response, error) {
+			second := calls%2 == 1
+			if !second {
+				conn = new(net.TCPConn)
+			}
+			if r.Close != second || r.Method != "HEAD" {
+				t.Fatal("pair")
+			}
+			httptrace.ContextClientTrace(r.Context()).GotConn(httptrace.GotConnInfo{Conn: conn, Reused: second})
+			calls++
+			clock = clock.Add(time.Duration(calls) * time.Millisecond)
+			code := 204
+			if service == "apple" {
+				code = 200
+				if r.URL.Host != "captive.apple.com" {
+					t.Fatal("apple")
+				}
+			} else if r.URL.Host != "cp.cloudflare.com" {
+				t.Fatal("cloudflare")
+			}
+			return &http.Response{StatusCode: code, Body: http.NoBody}, nil
+		})
+		got, err := probe.Measure(context.Background(), trip, probeOptions{Method: "HEAD", Service: service, Mode: "double", Samples: 3}, func() time.Time { return clock })
+		if err != nil || got != 4 || calls != 6 {
+			t.Fatalf("%v %v %v", err, got, calls)
+		}
+	}
+}
+
+func TestAppleRequiresSuccessAndRestrictsTargets(t *testing.T) {
+	for _, tc := range []struct {
+		body  string
+		valid bool
+	}{
+		{"<HTML><BODY>Success</BODY></HTML>", true}, {"Wi-Fi login", false}, {strings.Repeat("x", 4096) + "Success", false},
+	} {
+		trip := offlineTrip(func(r *http.Request) (*http.Response, error) {
+			if r.Method != "GET" || r.URL.String() != "https://captive.apple.com/hotspot-detect.html" {
+				t.Fatal("target")
+			}
+			httptrace.ContextClientTrace(r.Context()).GotConn(httptrace.GotConnInfo{Conn: new(net.TCPConn)})
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+		})
+		_, err := probe.Measure(context.Background(), trip, probeOptions{Method: "GET", Service: "apple", Mode: "fresh", Samples: 1}, time.Now)
+		if (err == nil) != tc.valid {
+			t.Fatal("unexpected response acceptance")
+		}
+	}
+	for _, o := range []probeOptions{
+		{Mode: "keepAlive", Method: "POST", Samples: 3, Timeout: 10},
+		{Mode: "double", Service: "example.invalid", Samples: 3, Timeout: 10},
+	} {
+		if o.Valid() {
+			t.Fatal("invalid option was accepted")
 		}
 	}
 }

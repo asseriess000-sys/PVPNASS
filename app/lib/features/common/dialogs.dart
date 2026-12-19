@@ -28,6 +28,13 @@ void notice(
       SnackBar(
         behavior: SnackBarBehavior.floating,
         width: wide ? 420 : null,
+        margin:
+            !wide &&
+                MediaQuery.sizeOf(context).height -
+                        MediaQuery.viewInsetsOf(context).bottom >
+                    520
+            ? const EdgeInsets.fromLTRB(12, 6, 12, 86)
+            : null,
         elevation: 8,
         duration: Duration(seconds: kind == NoticeKind.error ? 6 : 3),
         backgroundColor: colors.surfaceContainerHighest,

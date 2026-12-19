@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 
@@ -9,22 +10,31 @@ class GlassCard extends ConsumerWidget {
   const GlassCard({
     required this.child,
     this.quality,
+    this.corner = PvRadii.md,
+    this.tint,
     this.padding = const EdgeInsets.all(20),
     super.key,
   });
   final Widget child;
   final EdgeInsetsGeometry padding;
   final GlassQuality? quality;
+  final double corner;
+  final Color? tint;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final level = quality ?? ref.watch(glassQualityProvider);
     final sigma = level == GlassQuality.high ? PvBlur.panel : PvBlur.balanced;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final radius = BorderRadius.circular(PvRadii.md);
+    final style = ref.watch(studioProvider);
+    final radius = BorderRadius.circular(studioRadius(style, corner));
     final content = DecoratedBox(
       decoration: BoxDecoration(
-        color: dark ? PvColors.glassFill : PvLightColors.glassFill,
+        color:
+            tint ??
+            (style.containsKey('card') || style.containsKey('transparency')
+                ? panelColor(style, Theme.of(context).colorScheme.surface, .53)
+                : (dark ? PvColors.glassFill : PvLightColors.glassFill)),
         borderRadius: radius,
         border: Border.all(
           color: dark
@@ -39,7 +49,7 @@ class GlassCard extends ConsumerWidget {
     );
     return ClipRRect(
       borderRadius: radius,
-      child: level == GlassQuality.low
+      child: level == GlassQuality.low || style['blur'] == 'off'
           ? content
           : BackdropFilter.grouped(
               filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),

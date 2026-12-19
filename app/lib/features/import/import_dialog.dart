@@ -98,12 +98,16 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
     _analyze();
   }
 
-  Future<void> _pick({required bool qr, bool clipboard = false}) async {
+  Future<void> _pick({
+    required bool qr,
+    bool clipboard = false,
+    bool gallery = false,
+  }) async {
     final l = AppLocalizations.of(context);
     setState(() => _saving = true);
     try {
       String? text;
-      if (qr && Platform.isAndroid && !clipboard) {
+      if (qr && Platform.isAndroid && !clipboard && !gallery) {
         text = await showDialog<String>(
           context: context,
           builder: (_) => const _CameraDialog(),
@@ -309,6 +313,14 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                     icon: const Icon(Icons.qr_code_scanner),
                     label: Text(l.qrAction),
                   ),
+                  if (Platform.isAndroid)
+                    TextButton.icon(
+                      onPressed: _saving
+                          ? null
+                          : () => _pick(qr: true, gallery: true),
+                      icon: const Icon(Icons.photo_outlined),
+                      label: Text(l.qrImage),
+                    ),
                   if (Platform.isWindows)
                     Semantics(
                       hint: l.qrScreenHint,

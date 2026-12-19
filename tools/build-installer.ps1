@@ -1,5 +1,5 @@
 # Package either the published Beta 1 ZIP or a fresh tools\build.ps1 release.
-param([string]$BetaZip, [string]$RuntimeDir, [string]$ReleaseSuffix = 'beta.1')
+param([string]$BetaZip, [string]$RuntimeDir, [string]$ReleaseSuffix = 'rc.2')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -60,7 +60,8 @@ foreach ($name in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
 
 $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
 $iscc = if ($compiler) { $compiler.Source } else { Join-Path $env:USERPROFILE 'AppData\Local\Programs\Inno Setup 6\ISCC.exe' }
-& $iscc /Q "/DPayload=$payload" "/DCRT=$RuntimeDir" "/DAppRelease=$release" "/DFileVersion=$fileVersion" "/O$out" "$root\native\windows-installer\setup.iss"
+$tunHash = (Get-FileHash -LiteralPath "$payload\pvpnass-tun-setup.exe" -Algorithm SHA256).Hash
+& $iscc /Q "/DPayload=$payload" "/DTunSHA256=$tunHash" "/DCRT=$RuntimeDir" "/DAppRelease=$release" "/DFileVersion=$fileVersion" "/O$out" "$root\native\windows-installer\setup.iss"
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
 $name = "PVPNASS-$release-windows-x64-setup.exe"
 $hash = (Get-FileHash -LiteralPath "$out\$name").Hash.ToLowerInvariant()

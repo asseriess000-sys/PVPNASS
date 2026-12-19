@@ -32,7 +32,7 @@ class WindowsBroker implements Broker {
           cancelOnError: true,
         );
   }
-  static const protocol = 3;
+  static const protocol = 4;
   static bool compatible(Object? version, String coreHash) =>
       version is Map<Object?, Object?> &&
       version['protocol'] == protocol &&

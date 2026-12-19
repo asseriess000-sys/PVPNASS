@@ -98,6 +98,1542 @@ abstract class AppLocalizations {
     Locale('ru'),
   ];
 
+  /// Font size relative to system scale
+  ///
+  /// In en, this message translates to:
+  /// **'Text size · {value}%'**
+  String scalePercent(int value);
+
+  /// Example rates for the Android notification preview
+  ///
+  /// In en, this message translates to:
+  /// **'Speed ↓ 2456  ↑ 310 {unit}'**
+  String sampleTransfer(String unit);
+
+  /// Server folders
+  ///
+  /// In en, this message translates to:
+  /// **'Server folders'**
+  String get folderVisibility;
+
+  /// Move up
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get moveTabUp;
+
+  /// Move down
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get moveTabDown;
+
+  /// Reorder
+  ///
+  /// In en, this message translates to:
+  /// **'Reorder'**
+  String get orderTabsAction;
+
+  /// Light from
+  ///
+  /// In en, this message translates to:
+  /// **'Light from'**
+  String get dayStartAt;
+
+  /// Dark from
+  ///
+  /// In en, this message translates to:
+  /// **'Dark from'**
+  String get nightStartAt;
+
+  /// Choose different times for light and dark mode
+  ///
+  /// In en, this message translates to:
+  /// **'Choose different times for light and dark mode'**
+  String get differentTime;
+
+  /// Text preview
+  ///
+  /// In en, this message translates to:
+  /// **'Text preview'**
+  String get sampleScale;
+
+  /// Decrease text size
+  ///
+  /// In en, this message translates to:
+  /// **'Decrease text size'**
+  String get smallerText;
+
+  /// Increase text size
+  ///
+  /// In en, this message translates to:
+  /// **'Increase text size'**
+  String get largerText;
+
+  /// Interface
+  ///
+  /// In en, this message translates to:
+  /// **'Interface'**
+  String get settingsStyleTitle;
+
+  /// System
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get settingsSystemTitle;
+
+  /// Show last measured latency
+  ///
+  /// In en, this message translates to:
+  /// **'Show last measured latency'**
+  String get alertLatency;
+
+  /// Show switch server button
+  ///
+  /// In en, this message translates to:
+  /// **'Show switch server button'**
+  String get alertSwitch;
+
+  /// When the widget is tapped
+  ///
+  /// In en, this message translates to:
+  /// **'When the widget is tapped'**
+  String get shortcutTarget;
+
+  /// PVPNASS widget
+  ///
+  /// In en, this message translates to:
+  /// **'PVPNASS widget'**
+  String get widgetName;
+
+  /// Notification preview
+  ///
+  /// In en, this message translates to:
+  /// **'Notification preview'**
+  String get alertSample;
+
+  /// Swipe right to check latency. Hold a server to open its menu.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe right to check latency. Hold a server to open its menu.'**
+  String get gestureLegend;
+
+  /// Wait for the current operation to finish
+  ///
+  /// In en, this message translates to:
+  /// **'Wait for the current operation to finish'**
+  String get swapBusy;
+
+  /// Switch server
+  ///
+  /// In en, this message translates to:
+  /// **'Switch server'**
+  String get swapNow;
+
+  /// Ask before switching servers
+  ///
+  /// In en, this message translates to:
+  /// **'Ask before switching servers'**
+  String get swapAsk;
+
+  /// Switching briefly disconnects the VPN. Traffic may use the direct connection during this interval.
+  ///
+  /// In en, this message translates to:
+  /// **'Switching briefly disconnects the VPN. Traffic may use the direct connection during this interval.'**
+  String get swapHint;
+
+  /// Return to the previous server if startup fails
+  ///
+  /// In en, this message translates to:
+  /// **'Return to the previous server if startup fails'**
+  String get swapRestore;
+
+  /// The new server failed to start. Your previous connection was restored.
+  ///
+  /// In en, this message translates to:
+  /// **'The new server failed to start. Your previous connection was restored.'**
+  String get swapReturned;
+
+  /// The switch did not finish. Check your connection status.
+  ///
+  /// In en, this message translates to:
+  /// **'The switch did not finish. Check your connection status.'**
+  String get swapError;
+
+  /// This profile is unavailable. Your current connection was kept.
+  ///
+  /// In en, this message translates to:
+  /// **'This profile is unavailable. Your current connection was kept.'**
+  String get swapBad;
+
+  /// Block ad domains with GeoSite
+  ///
+  /// In en, this message translates to:
+  /// **'Block ad domains with GeoSite'**
+  String get adFilter;
+
+  /// Resolve IP addresses for routing
+  ///
+  /// In en, this message translates to:
+  /// **'Resolve IP addresses for routing'**
+  String get resolverMode;
+
+  /// Automatic
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get resolverAuto;
+
+  /// Domain only
+  ///
+  /// In en, this message translates to:
+  /// **'Domain only'**
+  String get resolverNone;
+
+  /// If no match
+  ///
+  /// In en, this message translates to:
+  /// **'If no match'**
+  String get resolverMiss;
+
+  /// On demand
+  ///
+  /// In en, this message translates to:
+  /// **'On demand'**
+  String get resolverDemand;
+
+  /// Mark VPN as a metered network
+  ///
+  /// In en, this message translates to:
+  /// **'Mark VPN as a metered network'**
+  String get meteredVpn;
+
+  /// Tunnel packet size (MTU)
+  ///
+  /// In en, this message translates to:
+  /// **'Tunnel packet size (MTU)'**
+  String get mobileMtu;
+
+  /// Local rules apply on the next connection. The subscription JSON takes priority.
+  ///
+  /// In en, this message translates to:
+  /// **'Local rules apply on the next connection. The subscription JSON takes priority.'**
+  String get localOptionsHint;
+
+  /// Download and verify
+  ///
+  /// In en, this message translates to:
+  /// **'Download and verify'**
+  String get saveRelease;
+
+  /// The file could not be verified and was not saved.
+  ///
+  /// In en, this message translates to:
+  /// **'The file could not be verified and was not saved.'**
+  String get releaseMismatch;
+
+  /// Downloading update…
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading update…'**
+  String get releaseFetching;
+
+  /// SHA-256 verified. File saved.
+  ///
+  /// In en, this message translates to:
+  /// **'SHA-256 verified. File saved.'**
+  String get releaseVerified;
+
+  /// Import theme
+  ///
+  /// In en, this message translates to:
+  /// **'Import theme'**
+  String get themePackIn;
+
+  /// Export theme
+  ///
+  /// In en, this message translates to:
+  /// **'Export theme'**
+  String get themePackOut;
+
+  /// The PVPNASS file includes the current style and selected images. Imports open in preview.
+  ///
+  /// In en, this message translates to:
+  /// **'The PVPNASS file includes the current style and selected images. Imports open in preview.'**
+  String get themePackInfo;
+
+  /// Could not open this PVPNASS theme. Check its format and file size.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open this PVPNASS theme. Check its format and file size.'**
+  String get themePackError;
+
+  /// Day and night
+  ///
+  /// In en, this message translates to:
+  /// **'Day and night'**
+  String get themeDayCycle;
+
+  /// Examples include example.org, *.example.net, 192.0.2.0/24, geosite:youtube, geoip:ru
+  ///
+  /// In en, this message translates to:
+  /// **'Examples include example.org, *.example.net, 192.0.2.0/24, geosite:youtube, geoip:ru'**
+  String get selExamples;
+
+  /// Emerald
+  ///
+  /// In en, this message translates to:
+  /// **'Emerald'**
+  String get scEmerald;
+
+  /// Business
+  ///
+  /// In en, this message translates to:
+  /// **'Business'**
+  String get scBusiness;
+
+  /// Dawn
+  ///
+  /// In en, this message translates to:
+  /// **'Dawn'**
+  String get scDawn;
+
+  /// Titanium
+  ///
+  /// In en, this message translates to:
+  /// **'Titanium'**
+  String get scTitan;
+
+  /// Terminal
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal'**
+  String get scTerminal;
+
+  /// Obsidian
+  ///
+  /// In en, this message translates to:
+  /// **'Obsidian'**
+  String get scObsidian;
+
+  /// Liquid glass
+  ///
+  /// In en, this message translates to:
+  /// **'Liquid glass'**
+  String get scGlass;
+
+  /// Midnight silk
+  ///
+  /// In en, this message translates to:
+  /// **'Midnight silk'**
+  String get scSilk;
+
+  /// Golden silk
+  ///
+  /// In en, this message translates to:
+  /// **'Golden silk'**
+  String get scGold;
+
+  /// Sapphire silk
+  ///
+  /// In en, this message translates to:
+  /// **'Sapphire silk'**
+  String get scSapphire;
+
+  /// Teal aura
+  ///
+  /// In en, this message translates to:
+  /// **'Teal aura'**
+  String get scTeal;
+
+  /// Esports
+  ///
+  /// In en, this message translates to:
+  /// **'Esports'**
+  String get scEsports;
+
+  /// Alps
+  ///
+  /// In en, this message translates to:
+  /// **'Alps'**
+  String get scAlps;
+
+  /// Winter tale
+  ///
+  /// In en, this message translates to:
+  /// **'Winter tale'**
+  String get scFrost;
+
+  /// New Year
+  ///
+  /// In en, this message translates to:
+  /// **'New Year'**
+  String get scHoliday;
+
+  /// Forest lake
+  ///
+  /// In en, this message translates to:
+  /// **'Forest lake'**
+  String get scForestLake;
+
+  /// Fuji
+  ///
+  /// In en, this message translates to:
+  /// **'Fuji'**
+  String get scFuji;
+
+  /// Dolphins
+  ///
+  /// In en, this message translates to:
+  /// **'Dolphins'**
+  String get scDolphin;
+
+  /// Fluffy cat
+  ///
+  /// In en, this message translates to:
+  /// **'Fluffy cat'**
+  String get scKitten;
+
+  /// Puppy
+  ///
+  /// In en, this message translates to:
+  /// **'Puppy'**
+  String get scDog;
+
+  /// Owl
+  ///
+  /// In en, this message translates to:
+  /// **'Owl'**
+  String get scOwl;
+
+  /// Cat eyes
+  ///
+  /// In en, this message translates to:
+  /// **'Cat eyes'**
+  String get scEyes;
+
+  /// Light glass
+  ///
+  /// In en, this message translates to:
+  /// **'Light glass'**
+  String get scCloud;
+
+  /// Scene button
+  ///
+  /// In en, this message translates to:
+  /// **'Scene button'**
+  String get studioDynamic;
+
+  /// Day
+  ///
+  /// In en, this message translates to:
+  /// **'Day'**
+  String get studioDay;
+
+  /// Night
+  ///
+  /// In en, this message translates to:
+  /// **'Night'**
+  String get studioNight;
+
+  /// Custom files
+  ///
+  /// In en, this message translates to:
+  /// **'Custom files'**
+  String get studioCustom;
+
+  /// Full screen
+  ///
+  /// In en, this message translates to:
+  /// **'Full screen'**
+  String get studioView;
+
+  /// Change state
+  ///
+  /// In en, this message translates to:
+  /// **'Change state'**
+  String get studioPhase;
+
+  /// Selectors
+  ///
+  /// In en, this message translates to:
+  /// **'Selectors'**
+  String get selTitle;
+
+  /// Create selector
+  ///
+  /// In en, this message translates to:
+  /// **'Create selector'**
+  String get selNew;
+
+  /// Group name
+  ///
+  /// In en, this message translates to:
+  /// **'Group name'**
+  String get selName;
+
+  /// Choose a separate server for sites and IPs. Uses individual server links without balancing. JSON rules take priority. Changes take effect on the next connection.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a separate server for sites and IPs. Uses individual server links without balancing. JSON rules take priority. Changes take effect on the next connection.'**
+  String get selHint;
+
+  /// Group server
+  ///
+  /// In en, this message translates to:
+  /// **'Group server'**
+  String get selDest;
+
+  /// Sites, domains, IPs and subnets
+  ///
+  /// In en, this message translates to:
+  /// **'Sites, domains, IPs and subnets'**
+  String get selSites;
+
+  /// Server missing. Pick another or disable the group.
+  ///
+  /// In en, this message translates to:
+  /// **'Server missing. Pick another or disable the group.'**
+  String get selMissing;
+
+  /// First matching rule wins.
+  ///
+  /// In en, this message translates to:
+  /// **'First matching rule wins.'**
+  String get selOrder;
+
+  /// Check rules
+  ///
+  /// In en, this message translates to:
+  /// **'Check rules'**
+  String get selRuleTest;
+
+  /// Offline selector preview. Enter a domain or IP.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline selector preview. Enter a domain or IP.'**
+  String get selRuleHint;
+
+  /// The core evaluates geographic rules
+  ///
+  /// In en, this message translates to:
+  /// **'The core evaluates geographic rules'**
+  String get selCore;
+
+  /// No matching selectors
+  ///
+  /// In en, this message translates to:
+  /// **'No matching selectors'**
+  String get selNone;
+
+  /// Move up
+  ///
+  /// In en, this message translates to:
+  /// **'Move up'**
+  String get selUp;
+
+  /// Move down
+  ///
+  /// In en, this message translates to:
+  /// **'Move down'**
+  String get selDown;
+
+  /// Paste list
+  ///
+  /// In en, this message translates to:
+  /// **'Paste list'**
+  String get selPaste;
+
+  /// AI services
+  ///
+  /// In en, this message translates to:
+  /// **'AI services'**
+  String get selAi;
+
+  /// Video
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get selVideo;
+
+  /// Games
+  ///
+  /// In en, this message translates to:
+  /// **'Games'**
+  String get selGames;
+
+  /// Music
+  ///
+  /// In en, this message translates to:
+  /// **'Music'**
+  String get selMusic;
+
+  /// No individual server links available
+  ///
+  /// In en, this message translates to:
+  /// **'No individual server links available'**
+  String get selUnavailable;
+
+  /// Check
+  ///
+  /// In en, this message translates to:
+  /// **'Check'**
+  String get selCheck;
+
+  /// JSON rules are active for this server. Selectors will not apply.
+  ///
+  /// In en, this message translates to:
+  /// **'JSON rules are active for this server. Selectors will not apply.'**
+  String get selDormant;
+
+  /// Themes
+  ///
+  /// In en, this message translates to:
+  /// **'Themes'**
+  String get studioGallery;
+
+  /// Mine
+  ///
+  /// In en, this message translates to:
+  /// **'Mine'**
+  String get studioMine;
+
+  /// Style
+  ///
+  /// In en, this message translates to:
+  /// **'Style'**
+  String get studioStyle;
+
+  /// Screen
+  ///
+  /// In en, this message translates to:
+  /// **'Screen'**
+  String get studioScreen;
+
+  /// Colors
+  ///
+  /// In en, this message translates to:
+  /// **'Colors'**
+  String get studioPalette;
+
+  /// Find themes
+  ///
+  /// In en, this message translates to:
+  /// **'Find themes'**
+  String get studioSearch;
+
+  /// Buttons
+  ///
+  /// In en, this message translates to:
+  /// **'Buttons'**
+  String get studioButtons;
+
+  /// Preview
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get studioLive;
+
+  /// Glass
+  ///
+  /// In en, this message translates to:
+  /// **'Glass'**
+  String get studioGlass;
+
+  /// Minimal
+  ///
+  /// In en, this message translates to:
+  /// **'Minimal'**
+  String get studioMinimal;
+
+  /// Solid
+  ///
+  /// In en, this message translates to:
+  /// **'Solid'**
+  String get studioSolid;
+
+  /// VPN button size
+  ///
+  /// In en, this message translates to:
+  /// **'VPN button size'**
+  String get studioButtonSize;
+
+  /// Timer style
+  ///
+  /// In en, this message translates to:
+  /// **'Timer style'**
+  String get studioTimer;
+
+  /// Thin
+  ///
+  /// In en, this message translates to:
+  /// **'Thin'**
+  String get studioThin;
+
+  /// Digital
+  ///
+  /// In en, this message translates to:
+  /// **'Digital'**
+  String get studioDigital;
+
+  /// Heart
+  ///
+  /// In en, this message translates to:
+  /// **'Heart'**
+  String get studioHeart;
+
+  /// Lever
+  ///
+  /// In en, this message translates to:
+  /// **'Lever'**
+  String get studioSwitch;
+
+  /// Torch
+  ///
+  /// In en, this message translates to:
+  /// **'Torch'**
+  String get studioTorch;
+
+  /// Duck
+  ///
+  /// In en, this message translates to:
+  /// **'Duck'**
+  String get studioDuck;
+
+  /// Ghost
+  ///
+  /// In en, this message translates to:
+  /// **'Ghost'**
+  String get studioGhost;
+
+  /// Panda
+  ///
+  /// In en, this message translates to:
+  /// **'Panda'**
+  String get studioPanda;
+
+  /// Peach
+  ///
+  /// In en, this message translates to:
+  /// **'Peach'**
+  String get studioCat;
+
+  /// Connected color
+  ///
+  /// In en, this message translates to:
+  /// **'Connected color'**
+  String get studioSignal;
+
+  /// Status color
+  ///
+  /// In en, this message translates to:
+  /// **'Status color'**
+  String get studioStatus;
+
+  /// Card style
+  ///
+  /// In en, this message translates to:
+  /// **'Card style'**
+  String get studioPanel;
+
+  /// Corner radius
+  ///
+  /// In en, this message translates to:
+  /// **'Corner radius'**
+  String get studioRounding;
+
+  /// Glass transparency
+  ///
+  /// In en, this message translates to:
+  /// **'Glass transparency'**
+  String get studioOpacity;
+
+  /// Outline
+  ///
+  /// In en, this message translates to:
+  /// **'Outline'**
+  String get studioBorder;
+
+  /// Sharp
+  ///
+  /// In en, this message translates to:
+  /// **'Sharp'**
+  String get studioSquare;
+
+  /// Round
+  ///
+  /// In en, this message translates to:
+  /// **'Round'**
+  String get studioRound;
+
+  /// Reduced blur
+  ///
+  /// In en, this message translates to:
+  /// **'Reduced blur'**
+  String get studioBlur;
+
+  /// Connection status
+  ///
+  /// In en, this message translates to:
+  /// **'Connection status'**
+  String get studioHidden;
+
+  /// Backgrounds
+  ///
+  /// In en, this message translates to:
+  /// **'Backgrounds'**
+  String get studioScene;
+
+  /// Favorite themes
+  ///
+  /// In en, this message translates to:
+  /// **'Favorite themes'**
+  String get studioFav;
+
+  /// Gradient
+  ///
+  /// In en, this message translates to:
+  /// **'Gradient'**
+  String get scGradient;
+
+  /// Flowing mesh
+  ///
+  /// In en, this message translates to:
+  /// **'Flowing mesh'**
+  String get scMesh;
+
+  /// Cosmos
+  ///
+  /// In en, this message translates to:
+  /// **'Cosmos'**
+  String get scCosmos;
+
+  /// Sakura
+  ///
+  /// In en, this message translates to:
+  /// **'Sakura'**
+  String get scSakura;
+
+  /// Tide
+  ///
+  /// In en, this message translates to:
+  /// **'Tide'**
+  String get scTide;
+
+  /// Mountains
+  ///
+  /// In en, this message translates to:
+  /// **'Mountains'**
+  String get scMountain;
+
+  /// Lake
+  ///
+  /// In en, this message translates to:
+  /// **'Lake'**
+  String get scLake;
+
+  /// Sunset
+  ///
+  /// In en, this message translates to:
+  /// **'Sunset'**
+  String get scSunset;
+
+  /// Snowfall
+  ///
+  /// In en, this message translates to:
+  /// **'Snowfall'**
+  String get scSnow;
+
+  /// Matrix
+  ///
+  /// In en, this message translates to:
+  /// **'Matrix'**
+  String get scMatrix;
+
+  /// Misty forest
+  ///
+  /// In en, this message translates to:
+  /// **'Misty forest'**
+  String get scForest;
+
+  /// Mountain river
+  ///
+  /// In en, this message translates to:
+  /// **'Mountain river'**
+  String get scRiver;
+
+  /// Pine peaks
+  ///
+  /// In en, this message translates to:
+  /// **'Pine peaks'**
+  String get scPines;
+
+  /// Winter forest
+  ///
+  /// In en, this message translates to:
+  /// **'Winter forest'**
+  String get scWinter;
+
+  /// Neon city
+  ///
+  /// In en, this message translates to:
+  /// **'Neon city'**
+  String get scNeon;
+
+  /// Paris
+  ///
+  /// In en, this message translates to:
+  /// **'Paris'**
+  String get scParis;
+
+  /// Earth orbit
+  ///
+  /// In en, this message translates to:
+  /// **'Earth orbit'**
+  String get scOrbit;
+
+  /// Tokyo at night
+  ///
+  /// In en, this message translates to:
+  /// **'Tokyo at night'**
+  String get scTokyo;
+
+  /// Dubai
+  ///
+  /// In en, this message translates to:
+  /// **'Dubai'**
+  String get scDubai;
+
+  /// Manhattan
+  ///
+  /// In en, this message translates to:
+  /// **'Manhattan'**
+  String get scCity;
+
+  /// Night forest
+  ///
+  /// In en, this message translates to:
+  /// **'Night forest'**
+  String get scNight;
+
+  /// Starry sky
+  ///
+  /// In en, this message translates to:
+  /// **'Starry sky'**
+  String get scStars;
+
+  /// Retro
+  ///
+  /// In en, this message translates to:
+  /// **'Retro'**
+  String get scRetro;
+
+  /// Cyberpunk
+  ///
+  /// In en, this message translates to:
+  /// **'Cyberpunk'**
+  String get scCyber;
+
+  /// Digital rain
+  ///
+  /// In en, this message translates to:
+  /// **'Digital rain'**
+  String get scCyberRain;
+
+  /// Cozy evening
+  ///
+  /// In en, this message translates to:
+  /// **'Cozy evening'**
+  String get scLoFi;
+
+  /// Ocean
+  ///
+  /// In en, this message translates to:
+  /// **'Ocean'**
+  String get scOcean;
+
+  /// Lava
+  ///
+  /// In en, this message translates to:
+  /// **'Lava'**
+  String get scLava;
+
+  /// Altitude
+  ///
+  /// In en, this message translates to:
+  /// **'Altitude'**
+  String get scSky;
+
+  /// Cotton candy
+  ///
+  /// In en, this message translates to:
+  /// **'Cotton candy'**
+  String get scPink;
+
+  /// Portal
+  ///
+  /// In en, this message translates to:
+  /// **'Portal'**
+  String get scPortal;
+
+  /// Auto
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get autoFolder;
+
+  /// Mobile
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile'**
+  String get mobileFolder;
+
+  /// Row size
+  ///
+  /// In en, this message translates to:
+  /// **'Row size'**
+  String get listDensity;
+
+  /// Compact
+  ///
+  /// In en, this message translates to:
+  /// **'Compact'**
+  String get listCompact;
+
+  /// Medium
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get listMedium;
+
+  /// Standard
+  ///
+  /// In en, this message translates to:
+  /// **'Standard'**
+  String get listRegular;
+
+  /// Large
+  ///
+  /// In en, this message translates to:
+  /// **'Large'**
+  String get listLarge;
+
+  /// View and sorting
+  ///
+  /// In en, this message translates to:
+  /// **'View and sorting'**
+  String get sortLayout;
+
+  /// Use the heart to add servers
+  ///
+  /// In en, this message translates to:
+  /// **'Use the heart to add servers'**
+  String get selectFavorites;
+
+  /// Manage subscription
+  ///
+  /// In en, this message translates to:
+  /// **'Manage subscription'**
+  String get accountLink;
+
+  /// Bypass VPN for local networks
+  ///
+  /// In en, this message translates to:
+  /// **'Bypass VPN for local networks'**
+  String get lanRoute;
+
+  /// Battery optimization
+  ///
+  /// In en, this message translates to:
+  /// **'Battery optimization'**
+  String get batteryPage;
+
+  /// Open Android battery settings
+  ///
+  /// In en, this message translates to:
+  /// **'Open Android battery settings'**
+  String get batteryHelp;
+
+  /// Plain UDP does not encrypt queries to the resolver.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain UDP does not encrypt queries to the resolver.'**
+  String get dnsWarning;
+
+  /// Text size
+  ///
+  /// In en, this message translates to:
+  /// **'Text size'**
+  String get fontSizeLabel;
+
+  /// Haptic feedback
+  ///
+  /// In en, this message translates to:
+  /// **'Haptic feedback'**
+  String get hapticLabel;
+
+  /// Folder order and visibility
+  ///
+  /// In en, this message translates to:
+  /// **'Folder order and visibility'**
+  String get folderOrder;
+
+  /// Swipe between folders
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe between folders'**
+  String get swipeFolders;
+
+  /// Other
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get moreNodes;
+
+  /// Search
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get queryHint;
+
+  /// Notifications and startup
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications and startup'**
+  String get notifySettings;
+
+  /// Swipe the tabs to switch folders. Swipe a server for actions.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe the tabs to switch folders. Swipe a server for actions.'**
+  String get folderHint;
+
+  /// Aura home screen
+  ///
+  /// In en, this message translates to:
+  /// **'Aura home screen'**
+  String get auraLayout;
+
+  /// Aura
+  ///
+  /// In en, this message translates to:
+  /// **'Aura'**
+  String get auraStyle;
+
+  /// Tap to connect
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to connect'**
+  String get tapConnect;
+
+  /// Tap to disconnect
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to disconnect'**
+  String get tapStop;
+
+  /// Subscription
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription'**
+  String get subCaption;
+
+  /// Traffic
+  ///
+  /// In en, this message translates to:
+  /// **'Traffic'**
+  String get trafficCaption;
+
+  /// Fast
+  ///
+  /// In en, this message translates to:
+  /// **'Fast'**
+  String get fastTab;
+
+  /// Home screen style
+  ///
+  /// In en, this message translates to:
+  /// **'Home screen style'**
+  String get auraMode;
+
+  /// Panels
+  ///
+  /// In en, this message translates to:
+  /// **'Panels'**
+  String get flatLayout;
+
+  /// Add locations
+  ///
+  /// In en, this message translates to:
+  /// **'Add locations'**
+  String get addLocations;
+
+  /// Welcome to PVPNASS
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome to PVPNASS'**
+  String get getStarted;
+
+  /// Add your subscription link or scan a QR code from a compatible provider.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your subscription link or scan a QR code from a compatible provider.'**
+  String get startHint;
+
+  /// Interface
+  ///
+  /// In en, this message translates to:
+  /// **'Interface'**
+  String get editInterface;
+
+  /// System
+  ///
+  /// In en, this message translates to:
+  /// **'System'**
+  String get systemTitle;
+
+  /// Updates and data
+  ///
+  /// In en, this message translates to:
+  /// **'Updates and data'**
+  String get updateData;
+
+  /// Connection timer
+  ///
+  /// In en, this message translates to:
+  /// **'Connection timer'**
+  String get displayTimer;
+
+  /// Connection hint
+  ///
+  /// In en, this message translates to:
+  /// **'Connection hint'**
+  String get displayInfo;
+
+  /// Subscription card
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription card'**
+  String get displaySub;
+
+  /// Traffic usage
+  ///
+  /// In en, this message translates to:
+  /// **'Traffic usage'**
+  String get displayTraffic;
+
+  /// Logo and version
+  ///
+  /// In en, this message translates to:
+  /// **'Logo and version'**
+  String get displayLogo;
+
+  /// Connection and network
+  ///
+  /// In en, this message translates to:
+  /// **'Connection and network'**
+  String get connectionNetwork;
+
+  /// DNS address families
+  ///
+  /// In en, this message translates to:
+  /// **'DNS address families'**
+  String get dnsQuery;
+
+  /// IPv4 and IPv6
+  ///
+  /// In en, this message translates to:
+  /// **'IPv4 and IPv6'**
+  String get dnsBoth;
+
+  /// IPv4 only
+  ///
+  /// In en, this message translates to:
+  /// **'IPv4 only'**
+  String get dnsV4;
+
+  /// IPv6 only
+  ///
+  /// In en, this message translates to:
+  /// **'IPv6 only'**
+  String get dnsV6;
+
+  /// Applies to app rules. Profile DNS takes priority. DNS queries do not block IP traffic.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to app rules. Profile DNS takes priority. DNS queries do not block IP traffic.'**
+  String get dnsScope;
+
+  /// LTE
+  ///
+  /// In en, this message translates to:
+  /// **'LTE'**
+  String get folderLte;
+
+  /// All folders
+  ///
+  /// In en, this message translates to:
+  /// **'All folders'**
+  String get folderMenu;
+
+  /// Uses the last results in this folder. Press the power button to connect.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses the last results in this folder. Press the power button to connect.'**
+  String get measuredHint;
+
+  /// New folder
+  ///
+  /// In en, this message translates to:
+  /// **'New folder'**
+  String get newFolder;
+
+  /// Edit folder
+  ///
+  /// In en, this message translates to:
+  /// **'Edit folder'**
+  String get editFolder;
+
+  /// Folder name
+  ///
+  /// In en, this message translates to:
+  /// **'Folder name'**
+  String get folderName;
+
+  /// Delete folder only
+  ///
+  /// In en, this message translates to:
+  /// **'Delete folder only'**
+  String get removeFolder;
+
+  /// Gaming
+  ///
+  /// In en, this message translates to:
+  /// **'Gaming'**
+  String get gameNodes;
+
+  /// Torrents
+  ///
+  /// In en, this message translates to:
+  /// **'Torrents'**
+  String get torrentNodes;
+
+  /// Select lowest latency
+  ///
+  /// In en, this message translates to:
+  /// **'Select lowest latency'**
+  String get bestMeasured;
+
+  /// Quick menu
+  ///
+  /// In en, this message translates to:
+  /// **'Quick menu'**
+  String get quickMenu;
+
+  /// Themes and buttons
+  ///
+  /// In en, this message translates to:
+  /// **'Themes and buttons'**
+  String get themeStudio;
+
+  /// Accent colour
+  ///
+  /// In en, this message translates to:
+  /// **'Accent colour'**
+  String get themeAccent;
+
+  /// Background
+  ///
+  /// In en, this message translates to:
+  /// **'Background'**
+  String get themeBackground;
+
+  /// Power button
+  ///
+  /// In en, this message translates to:
+  /// **'Power button'**
+  String get themePower;
+
+  /// Waves
+  ///
+  /// In en, this message translates to:
+  /// **'Waves'**
+  String get themeWaves;
+
+  /// Orbits
+  ///
+  /// In en, this message translates to:
+  /// **'Orbits'**
+  String get themeOrbit;
+
+  /// Glow
+  ///
+  /// In en, this message translates to:
+  /// **'Glow'**
+  String get themeGlow;
+
+  /// Solid
+  ///
+  /// In en, this message translates to:
+  /// **'Solid'**
+  String get themeFlat;
+
+  /// Pure black (AMOLED)
+  ///
+  /// In en, this message translates to:
+  /// **'Pure black (AMOLED)'**
+  String get themeBlack;
+
+  /// Custom colour (#RRGGBB)
+  ///
+  /// In en, this message translates to:
+  /// **'Custom colour (#RRGGBB)'**
+  String get themeCustom;
+
+  /// Shield
+  ///
+  /// In en, this message translates to:
+  /// **'Shield'**
+  String get themeShield;
+
+  /// Bolt
+  ///
+  /// In en, this message translates to:
+  /// **'Bolt'**
+  String get themeBolt;
+
+  /// Classic
+  ///
+  /// In en, this message translates to:
+  /// **'Classic'**
+  String get themeClassic;
+
+  /// Custom image
+  ///
+  /// In en, this message translates to:
+  /// **'Custom image'**
+  String get themePhoto;
+
+  /// Choose a PNG, JPEG or WebP up to 10 MB and 16 megapixels.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a PNG, JPEG or WebP up to 10 MB and 16 megapixels.'**
+  String get themeImageError;
+
+  /// Berry
+  ///
+  /// In en, this message translates to:
+  /// **'Berry'**
+  String get themeRed;
+
+  /// Ocean
+  ///
+  /// In en, this message translates to:
+  /// **'Ocean'**
+  String get themeBlue;
+
+  /// Mint
+  ///
+  /// In en, this message translates to:
+  /// **'Mint'**
+  String get themeMint;
+
+  /// Amber
+  ///
+  /// In en, this message translates to:
+  /// **'Amber'**
+  String get themeGold;
+
+  /// Amethyst
+  ///
+  /// In en, this message translates to:
+  /// **'Amethyst'**
+  String get themePurple;
+
+  /// Sakura
+  ///
+  /// In en, this message translates to:
+  /// **'Sakura'**
+  String get themeRose;
+
+  /// Presets
+  ///
+  /// In en, this message translates to:
+  /// **'Presets'**
+  String get themePreset;
+
+  /// My themes
+  ///
+  /// In en, this message translates to:
+  /// **'My themes'**
+  String get themeSaved;
+
+  /// Theme name
+  ///
+  /// In en, this message translates to:
+  /// **'Theme name'**
+  String get themeName;
+
+  /// Save theme
+  ///
+  /// In en, this message translates to:
+  /// **'Save theme'**
+  String get themeSave;
+
+  /// Customize
+  ///
+  /// In en, this message translates to:
+  /// **'Customize'**
+  String get themeCustomize;
+
+  /// Theme preview
+  ///
+  /// In en, this message translates to:
+  /// **'Theme preview'**
+  String get themePreview;
+
+  /// Wallpaper
+  ///
+  /// In en, this message translates to:
+  /// **'Wallpaper'**
+  String get themeWallpaper;
+
+  /// System VPN settings
+  ///
+  /// In en, this message translates to:
+  /// **'System VPN settings'**
+  String get sysVpn;
+
+  /// Open Android to configure always-on VPN and block connections without VPN.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Android to configure always-on VPN and block connections without VPN.'**
+  String get sysVpnHint;
+
+  /// Quick selection for VPN DNS
+  ///
+  /// In en, this message translates to:
+  /// **'Quick selection for VPN DNS'**
+  String get dnsPresets;
+
+  /// VPN notification
+  ///
+  /// In en, this message translates to:
+  /// **'VPN notification'**
+  String get notificationTitle;
+
+  /// Show server
+  ///
+  /// In en, this message translates to:
+  /// **'Show server'**
+  String get showServer;
+
+  /// Show speed
+  ///
+  /// In en, this message translates to:
+  /// **'Show speed'**
+  String get showSpeed;
+
   /// GPL-3.0-or-later · MPL-2.0
   ///
   /// In en, this message translates to:
@@ -236,6 +1772,90 @@ abstract class AppLocalizations {
   /// **'Xray API · bundled with core'**
   String get xrayApi;
 
+  /// Android VPN
+  ///
+  /// In en, this message translates to:
+  /// **'Android VPN'**
+  String get androidMode;
+
+  /// Allow VPN access in the system prompt and try again.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow VPN access in the system prompt and try again.'**
+  String get androidDenied;
+
+  /// An app was removed. Update your VPN app selection.
+  ///
+  /// In en, this message translates to:
+  /// **'An app was removed. Update your VPN app selection.'**
+  String get androidMissing;
+
+  /// VPN apps
+  ///
+  /// In en, this message translates to:
+  /// **'VPN apps'**
+  String get androidApps;
+
+  /// All
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get androidAll;
+
+  /// Selected only
+  ///
+  /// In en, this message translates to:
+  /// **'Selected only'**
+  String get androidOnly;
+
+  /// All except selected
+  ///
+  /// In en, this message translates to:
+  /// **'All except selected'**
+  String get androidExcept;
+
+  /// Name or package
+  ///
+  /// In en, this message translates to:
+  /// **'Name or package'**
+  String get androidSearch;
+
+  /// Show system apps
+  ///
+  /// In en, this message translates to:
+  /// **'Show system apps'**
+  String get androidSystem;
+
+  /// Restore active VPN after reboot
+  ///
+  /// In en, this message translates to:
+  /// **'Restore active VPN after reboot'**
+  String get androidBoot;
+
+  /// Android asks for VPN access on first connection. Allow notifications to disconnect from the notification shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Android asks for VPN access on first connection. Allow notifications to disconnect from the notification shade.'**
+  String get androidHint;
+
+  /// Subscriptions refresh while the app is open and the VPN is off.
+  ///
+  /// In en, this message translates to:
+  /// **'Subscriptions refresh while the app is open and the VPN is off.'**
+  String get androidRefresh;
+
+  /// Select at least one app.
+  ///
+  /// In en, this message translates to:
+  /// **'Select at least one app.'**
+  String get androidEmpty;
+
+  /// Could not start VPN. Check the profile, permission and selected apps.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start VPN. Check the profile, permission and selected apps.'**
+  String get androidFailure;
+
   /// Windows helper protocol
   ///
   /// In en, this message translates to:
@@ -302,10 +1922,10 @@ abstract class AppLocalizations {
   /// **'Traffic details'**
   String get usageDetails;
 
-  /// Use the star next to a server to add it here.
+  /// Empty state for favorites.
   ///
   /// In en, this message translates to:
-  /// **'Use the star next to a server to add it here.'**
+  /// **'Servers you mark as favorites will appear here.'**
   String get emptyFavorites;
 
   /// Clear filters
@@ -332,10 +1952,166 @@ abstract class AppLocalizations {
   /// **'Server latency'**
   String get pingSettings;
 
-  /// GET via proxy
+  /// Method
   ///
   /// In en, this message translates to:
-  /// **'GET via proxy'**
+  /// **'Method'**
+  String get pingMethod;
+
+  /// HTTPS service
+  ///
+  /// In en, this message translates to:
+  /// **'HTTPS service'**
+  String get pingService;
+
+  /// Double
+  ///
+  /// In en, this message translates to:
+  /// **'Double'**
+  String get pingDouble;
+
+  /// Open a new proxy connection per pair and time only the second request.
+  ///
+  /// In en, this message translates to:
+  /// **'Open a new proxy connection per pair and time only the second request.'**
+  String get pingDoubleHint;
+
+  /// Tests the primary server address directly, without testing the proxy route. TCP checks the port. ICMP waits for an echo reply and may be blocked by the device or network. Use GET or HEAD for UDP-only servers.
+  ///
+  /// In en, this message translates to:
+  /// **'Tests the primary server address directly, without testing the proxy route. TCP checks the port. ICMP waits for an echo reply and may be blocked by the device or network. Use GET or HEAD for UDP-only servers.'**
+  String get pingDirectHint;
+
+  /// Ping
+  ///
+  /// In en, this message translates to:
+  /// **'Ping'**
+  String get quickPing;
+
+  /// View JSON
+  ///
+  /// In en, this message translates to:
+  /// **'View JSON'**
+  String get viewJson;
+
+  /// Copy config
+  ///
+  /// In en, this message translates to:
+  /// **'Copy config'**
+  String get copyConfig;
+
+  /// Link, QR and sharing
+  ///
+  /// In en, this message translates to:
+  /// **'Link, QR and sharing'**
+  String get nodeMore;
+
+  /// Mbps
+  ///
+  /// In en, this message translates to:
+  /// **'Mbps'**
+  String get mbps;
+
+  /// App updates
+  ///
+  /// In en, this message translates to:
+  /// **'App updates'**
+  String get appUpdates;
+
+  /// Release notification preference
+  ///
+  /// In en, this message translates to:
+  /// **'Notify me about new versions automatically'**
+  String get updateAuto;
+
+  /// Check for updates
+  ///
+  /// In en, this message translates to:
+  /// **'Check for updates'**
+  String get updateCheck;
+
+  /// Include beta versions
+  ///
+  /// In en, this message translates to:
+  /// **'Include beta versions'**
+  String get updateBeta;
+
+  /// Could not check GitHub. Try again later.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check GitHub. Try again later.'**
+  String get updateFailed;
+
+  /// You are up to date
+  ///
+  /// In en, this message translates to:
+  /// **'You are up to date'**
+  String get updateLatest;
+
+  /// Update available
+  ///
+  /// In en, this message translates to:
+  /// **'Update available'**
+  String get updateReady;
+
+  /// Download from GitHub
+  ///
+  /// In en, this message translates to:
+  /// **'Download from GitHub'**
+  String get updateDownload;
+
+  /// No compatible file with a SHA-256 digest was found.
+  ///
+  /// In en, this message translates to:
+  /// **'No compatible file with a SHA-256 digest was found.'**
+  String get updateInvalid;
+
+  /// Google
+  ///
+  /// In en, this message translates to:
+  /// **'Google'**
+  String get serviceGoogle;
+
+  /// Cloudflare
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare'**
+  String get serviceCloudflare;
+
+  /// Apple
+  ///
+  /// In en, this message translates to:
+  /// **'Apple'**
+  String get serviceApple;
+
+  /// GET
+  ///
+  /// In en, this message translates to:
+  /// **'GET'**
+  String get methodGet;
+
+  /// HEAD
+  ///
+  /// In en, this message translates to:
+  /// **'HEAD'**
+  String get methodHead;
+
+  /// TCP
+  ///
+  /// In en, this message translates to:
+  /// **'TCP'**
+  String get methodTcp;
+
+  /// ICMP
+  ///
+  /// In en, this message translates to:
+  /// **'ICMP'**
+  String get methodIcmp;
+
+  /// Mode
+  ///
+  /// In en, this message translates to:
+  /// **'Mode'**
   String get pingMode;
 
   /// Keepalive
@@ -344,28 +2120,28 @@ abstract class AppLocalizations {
   /// **'Keepalive'**
   String get pingKeep;
 
-  /// New connection
+  /// Default
   ///
   /// In en, this message translates to:
-  /// **'New connection'**
+  /// **'Default'**
   String get pingFresh;
 
-  /// One warm-up GET, then timed requests on the same connection. The warm-up is excluded.
+  /// Warm up once, then time requests on the same proxy connection.
   ///
   /// In en, this message translates to:
-  /// **'One warm-up GET, then timed requests on the same connection. The warm-up is excluded.'**
+  /// **'Warm up once, then time requests on the same proxy connection.'**
   String get pingWarmHint;
 
-  /// Each GET includes opening a new connection through the server.
+  /// Each measurement includes opening a new proxy connection.
   ///
   /// In en, this message translates to:
-  /// **'Each GET includes opening a new connection through the server.'**
+  /// **'Each measurement includes opening a new proxy connection.'**
   String get pingFreshHint;
 
-  /// We use the median response time to www.gstatic.com/generate_204 over HTTPS. Changing these settings clears saved results.
+  /// Results show the median. Changing these settings clears saved measurements.
   ///
   /// In en, this message translates to:
-  /// **'We use the median response time to www.gstatic.com/generate_204 over HTTPS. Changing these settings clears saved results.'**
+  /// **'Results show the median. Changing these settings clears saved measurements.'**
   String get pingHint;
 
   /// Timed requests per server
@@ -554,10 +2330,10 @@ abstract class AppLocalizations {
   /// **'Connection options'**
   String get variantMenu;
 
-  /// Load-balanced profile
+  /// Auto | JSON
   ///
   /// In en, this message translates to:
-  /// **'Auto · JSON'**
+  /// **'Auto | JSON'**
   String get balancedProfile;
 
   /// Saved connections
@@ -1484,10 +3260,10 @@ abstract class AppLocalizations {
   /// **'Bundled geoip.dat and geosite.dat follow the core release.'**
   String get geoHint;
 
-  /// The release repository will be linked after the first publication.
+  /// Install manually. Verify the SHA-256 of the downloaded file before opening it.
   ///
   /// In en, this message translates to:
-  /// **'The release repository will be linked after the first publication.'**
+  /// **'The app checks SHA-256 before saving. Open the saved file to install. If you use the browser, verify the checksum manually.'**
   String get releaseHint;
 
   /// Brand name. Not translated.

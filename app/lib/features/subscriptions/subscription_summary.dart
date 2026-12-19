@@ -85,7 +85,7 @@ class SubscriptionSummary extends ConsumerWidget {
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
-                          maxLines: home ? 2 : null,
+                          maxLines: home ? 1 : null,
                           overflow: home ? TextOverflow.ellipsis : null,
                         ),
                       ),
@@ -111,10 +111,11 @@ class SubscriptionSummary extends ConsumerWidget {
                           ].join('  '),
                           style: style,
                         ),
-                      Semantics(
-                        hint: l.refreshHint,
-                        child: Text(schedule, style: style),
-                      ),
+                      if (!home || updated == null)
+                        Semantics(
+                          hint: l.refreshHint,
+                          child: Text(schedule, style: style),
+                        ),
                     ],
                   ),
                 ],

@@ -253,7 +253,7 @@ func TestIdleRPCAndLeaseEOF(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); serve(context.Background(), in, out, true) }()
 	lines := bufio.NewReader(r)
-	for _, tc := range []struct{ method, want string }{{"version", `"protocol":3`}, {"status", `"result":"stopped"`}, {"start", `"code":-32602`}, {"probe", `"code":-32602`}, {"missing", `"error"`}} {
+	for _, tc := range []struct{ method, want string }{{"version", `"protocol":4`}, {"status", `"result":"stopped"`}, {"start", `"code":-32602`}, {"probe", `"code":-32602`}, {"missing", `"error"`}} {
 		_, err := io.WriteString(w, `{"jsonrpc":"2.0","id":7,"method":"`+tc.method+`"}`+"\n")
 		if err != nil {
 			t.Fatal(err)

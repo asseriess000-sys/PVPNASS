@@ -10,6 +10,798 @@ class AppLocalizationsRu extends AppLocalizations {
   AppLocalizationsRu([String locale = 'ru']) : super(locale);
 
   @override
+  String scalePercent(int value) {
+    return 'Размер текста · $value%';
+  }
+
+  @override
+  String sampleTransfer(String unit) {
+    return 'Скорость ↓ 2456  ↑ 310 $unit';
+  }
+
+  @override
+  String get folderVisibility => 'Папки серверов';
+
+  @override
+  String get moveTabUp => 'Выше';
+
+  @override
+  String get moveTabDown => 'Ниже';
+
+  @override
+  String get orderTabsAction => 'Порядок';
+
+  @override
+  String get dayStartAt => 'Светлая тема с';
+
+  @override
+  String get nightStartAt => 'Тёмная тема с';
+
+  @override
+  String get differentTime => 'Выберите разное время для светлой и тёмной тем';
+
+  @override
+  String get sampleScale => 'Пример текста';
+
+  @override
+  String get smallerText => 'Уменьшить шрифт';
+
+  @override
+  String get largerText => 'Увеличить шрифт';
+
+  @override
+  String get settingsStyleTitle => 'Интерфейс';
+
+  @override
+  String get settingsSystemTitle => 'Система';
+
+  @override
+  String get alertLatency => 'Показывать последний пинг';
+
+  @override
+  String get alertSwitch => 'Кнопка смены сервера';
+
+  @override
+  String get shortcutTarget => 'По нажатию на виджет';
+
+  @override
+  String get widgetName => 'Виджет PVPNASS';
+
+  @override
+  String get alertSample => 'Предпросмотр уведомления';
+
+  @override
+  String get gestureLegend =>
+      'Смахните строку вправо для пинга. Удерживайте её, чтобы открыть меню.';
+
+  @override
+  String get swapBusy => 'Подождите завершения текущего действия';
+
+  @override
+  String get swapNow => 'Сменить сервер';
+
+  @override
+  String get swapAsk => 'Запрашивать подтверждение при смене сервера';
+
+  @override
+  String get swapHint =>
+      'При смене сервера VPN ненадолго отключается. В это время трафик может идти напрямую.';
+
+  @override
+  String get swapRestore =>
+      'Вернуться к предыдущему серверу при ошибке запуска';
+
+  @override
+  String get swapReturned =>
+      'Новый сервер не запустился. Восстановлено прежнее подключение.';
+
+  @override
+  String get swapError =>
+      'Смена сервера не завершилась. Проверьте состояние подключения.';
+
+  @override
+  String get swapBad =>
+      'Этот профиль недоступен. Текущее подключение сохранено.';
+
+  @override
+  String get adFilter => 'Блокировать рекламные домены по GeoSite';
+
+  @override
+  String get resolverMode => 'Определение IP для маршрутизации';
+
+  @override
+  String get resolverAuto => 'Автоматически';
+
+  @override
+  String get resolverNone => 'По домену';
+
+  @override
+  String get resolverMiss => 'Если нет совпадения';
+
+  @override
+  String get resolverDemand => 'Для правил по IP';
+
+  @override
+  String get meteredVpn => 'Отмечать VPN как лимитную сеть';
+
+  @override
+  String get mobileMtu => 'Размер пакета туннеля (MTU)';
+
+  @override
+  String get localOptionsHint =>
+      'Правила приложения применяются при следующем запуске. У маршрутизации из JSON подписки приоритет.';
+
+  @override
+  String get saveRelease => 'Скачать и проверить';
+
+  @override
+  String get releaseMismatch => 'Не удалось проверить файл. Он не сохранён.';
+
+  @override
+  String get releaseFetching => 'Скачивание обновления…';
+
+  @override
+  String get releaseVerified => 'Сумма SHA-256 совпала. Файл сохранён.';
+
+  @override
+  String get themePackIn => 'Импорт темы';
+
+  @override
+  String get themePackOut => 'Экспорт темы';
+
+  @override
+  String get themePackInfo =>
+      'Файл PVPNASS содержит текущий вариант оформления и выбранные изображения. Импорт открывает предпросмотр.';
+
+  @override
+  String get themePackError =>
+      'Не удалось прочитать тему PVPNASS. Проверьте формат и размер файла.';
+
+  @override
+  String get themeDayCycle => 'Смена дня и ночи';
+
+  @override
+  String get selExamples =>
+      'Например, example.org, *.example.net, 192.0.2.0/24, geosite:youtube, geoip:ru';
+
+  @override
+  String get scEmerald => 'Изумруд';
+
+  @override
+  String get scBusiness => 'Деловой';
+
+  @override
+  String get scDawn => 'Рассвет';
+
+  @override
+  String get scTitan => 'Титан';
+
+  @override
+  String get scTerminal => 'Терминал';
+
+  @override
+  String get scObsidian => 'Обсидиан';
+
+  @override
+  String get scGlass => 'Жидкое стекло';
+
+  @override
+  String get scSilk => 'Ночной шёлк';
+
+  @override
+  String get scGold => 'Золотой шёлк';
+
+  @override
+  String get scSapphire => 'Сапфировый шёлк';
+
+  @override
+  String get scTeal => 'Бирюзовая аура';
+
+  @override
+  String get scEsports => 'Киберспорт';
+
+  @override
+  String get scAlps => 'Альпы';
+
+  @override
+  String get scFrost => 'Зимняя сказка';
+
+  @override
+  String get scHoliday => 'Новый год';
+
+  @override
+  String get scForestLake => 'Лесное озеро';
+
+  @override
+  String get scFuji => 'Фудзи';
+
+  @override
+  String get scDolphin => 'Дельфины';
+
+  @override
+  String get scKitten => 'Пушистый кот';
+
+  @override
+  String get scDog => 'Щенок';
+
+  @override
+  String get scOwl => 'Сова';
+
+  @override
+  String get scEyes => 'Взгляд кошки';
+
+  @override
+  String get scCloud => 'Светлое стекло';
+
+  @override
+  String get studioDynamic => 'Кнопка в сцене';
+
+  @override
+  String get studioDay => 'День';
+
+  @override
+  String get studioNight => 'Ночь';
+
+  @override
+  String get studioCustom => 'Свои файлы';
+
+  @override
+  String get studioView => 'Полный экран';
+
+  @override
+  String get studioPhase => 'Смена состояния';
+
+  @override
+  String get selTitle => 'Селекторы';
+
+  @override
+  String get selNew => 'Создать селектор';
+
+  @override
+  String get selName => 'Название группы';
+
+  @override
+  String get selHint =>
+      'Для указанных сайтов и IP можно выбрать отдельный сервер. Используются обычные ссылки без балансировки. Правила из JSON имеют приоритет. Изменения действуют после подключения.';
+
+  @override
+  String get selDest => 'Сервер для группы';
+
+  @override
+  String get selSites => 'Сайты, домены, IP и подсети';
+
+  @override
+  String get selMissing =>
+      'Сервер удалён. Выберите другой или отключите группу.';
+
+  @override
+  String get selOrder => 'Первое совпадение определяет сервер.';
+
+  @override
+  String get selRuleTest => 'Проверка правил';
+
+  @override
+  String get selRuleHint =>
+      'Проверка по списку селекторов без подключения. Введите домен или IP.';
+
+  @override
+  String get selCore => 'Проверку по геобазе выполняет ядро';
+
+  @override
+  String get selNone => 'Совпадений нет';
+
+  @override
+  String get selUp => 'Повысить приоритет';
+
+  @override
+  String get selDown => 'Понизить приоритет';
+
+  @override
+  String get selPaste => 'Вставить список';
+
+  @override
+  String get selAi => 'ИИ-сервисы';
+
+  @override
+  String get selVideo => 'Видео';
+
+  @override
+  String get selGames => 'Игры';
+
+  @override
+  String get selMusic => 'Музыка';
+
+  @override
+  String get selUnavailable => 'Нет доступных серверов с отдельной ссылкой';
+
+  @override
+  String get selCheck => 'Проверить';
+
+  @override
+  String get selDormant =>
+      'Для выбранного сервера сейчас действуют правила JSON. Селекторы не применяются.';
+
+  @override
+  String get studioGallery => 'Темы';
+
+  @override
+  String get studioMine => 'Мои';
+
+  @override
+  String get studioStyle => 'Стиль';
+
+  @override
+  String get studioScreen => 'Экран';
+
+  @override
+  String get studioPalette => 'Цвета';
+
+  @override
+  String get studioSearch => 'Поиск тем';
+
+  @override
+  String get studioButtons => 'Кнопки';
+
+  @override
+  String get studioLive => 'Предпросмотр';
+
+  @override
+  String get studioGlass => 'Стекло';
+
+  @override
+  String get studioMinimal => 'Минимализм';
+
+  @override
+  String get studioSolid => 'Монолит';
+
+  @override
+  String get studioButtonSize => 'Размер кнопки VPN';
+
+  @override
+  String get studioTimer => 'Стиль таймера';
+
+  @override
+  String get studioThin => 'Тонкий';
+
+  @override
+  String get studioDigital => 'Техно';
+
+  @override
+  String get studioHeart => 'Сердце';
+
+  @override
+  String get studioSwitch => 'Рычаг';
+
+  @override
+  String get studioTorch => 'Факел';
+
+  @override
+  String get studioDuck => 'Уточка';
+
+  @override
+  String get studioGhost => 'Призрак';
+
+  @override
+  String get studioPanda => 'Панда';
+
+  @override
+  String get studioCat => 'Персик';
+
+  @override
+  String get studioSignal => 'Цвет при подключении';
+
+  @override
+  String get studioStatus => 'Цвет статуса';
+
+  @override
+  String get studioPanel => 'Стиль карточек';
+
+  @override
+  String get studioRounding => 'Скругление углов';
+
+  @override
+  String get studioOpacity => 'Прозрачность стекла';
+
+  @override
+  String get studioBorder => 'Контурный';
+
+  @override
+  String get studioSquare => 'Строгие';
+
+  @override
+  String get studioRound => 'Округлые';
+
+  @override
+  String get studioBlur => 'Упрощённое размытие';
+
+  @override
+  String get studioHidden => 'Статус подключения';
+
+  @override
+  String get studioScene => 'Фоны';
+
+  @override
+  String get studioFav => 'Избранные темы';
+
+  @override
+  String get scGradient => 'Градиент';
+
+  @override
+  String get scMesh => 'Живой градиент';
+
+  @override
+  String get scCosmos => 'Космос';
+
+  @override
+  String get scSakura => 'Сакура';
+
+  @override
+  String get scTide => 'Волна';
+
+  @override
+  String get scMountain => 'Горы';
+
+  @override
+  String get scLake => 'Озеро';
+
+  @override
+  String get scSunset => 'Закат';
+
+  @override
+  String get scSnow => 'Снегопад';
+
+  @override
+  String get scMatrix => 'Матрица';
+
+  @override
+  String get scForest => 'Туманный лес';
+
+  @override
+  String get scRiver => 'Горная река';
+
+  @override
+  String get scPines => 'Хвойные вершины';
+
+  @override
+  String get scWinter => 'Зимний лес';
+
+  @override
+  String get scNeon => 'Неон-сити';
+
+  @override
+  String get scParis => 'Париж';
+
+  @override
+  String get scOrbit => 'Орбита Земли';
+
+  @override
+  String get scTokyo => 'Ночной Токио';
+
+  @override
+  String get scDubai => 'Дубай';
+
+  @override
+  String get scCity => 'Манхэттен';
+
+  @override
+  String get scNight => 'Ночной лес';
+
+  @override
+  String get scStars => 'Звёздное небо';
+
+  @override
+  String get scRetro => 'Ретро';
+
+  @override
+  String get scCyber => 'Киберпанк';
+
+  @override
+  String get scCyberRain => 'Цифровой дождь';
+
+  @override
+  String get scLoFi => 'Уютный вечер';
+
+  @override
+  String get scOcean => 'Океан';
+
+  @override
+  String get scLava => 'Лава';
+
+  @override
+  String get scSky => 'Высота';
+
+  @override
+  String get scPink => 'Сахарная вата';
+
+  @override
+  String get scPortal => 'Портал';
+
+  @override
+  String get autoFolder => 'Авто';
+
+  @override
+  String get mobileFolder => 'Мобильные';
+
+  @override
+  String get listDensity => 'Размер строк';
+
+  @override
+  String get listCompact => 'Компактный';
+
+  @override
+  String get listMedium => 'Средний';
+
+  @override
+  String get listRegular => 'Стандартный';
+
+  @override
+  String get listLarge => 'Крупный';
+
+  @override
+  String get sortLayout => 'Вид и сортировка';
+
+  @override
+  String get selectFavorites => 'Отметьте серверы сердцем';
+
+  @override
+  String get accountLink => 'Управление подпиской';
+
+  @override
+  String get lanRoute => 'Локальная сеть напрямую';
+
+  @override
+  String get batteryPage => 'Оптимизация батареи';
+
+  @override
+  String get batteryHelp => 'Открыть настройки энергосбережения Android';
+
+  @override
+  String get dnsWarning => 'Обычный UDP не шифрует запросы к резолверу.';
+
+  @override
+  String get fontSizeLabel => 'Размер текста';
+
+  @override
+  String get hapticLabel => 'Виброотклик';
+
+  @override
+  String get folderOrder => 'Порядок и видимость папок';
+
+  @override
+  String get swipeFolders => 'Листать папки свайпом';
+
+  @override
+  String get moreNodes => 'Остальные';
+
+  @override
+  String get queryHint => 'Поиск';
+
+  @override
+  String get notifySettings => 'Уведомление и запуск';
+
+  @override
+  String get folderHint =>
+      'Свайп по вкладкам переключает папки. Свайп по серверу открывает действия.';
+
+  @override
+  String get auraLayout => 'Главный экран «Аура»';
+
+  @override
+  String get auraStyle => 'Аура';
+
+  @override
+  String get tapConnect => 'Нажмите для подключения';
+
+  @override
+  String get tapStop => 'Нажмите для отключения';
+
+  @override
+  String get subCaption => 'Подписка';
+
+  @override
+  String get trafficCaption => 'Трафик';
+
+  @override
+  String get fastTab => 'Быстрые';
+
+  @override
+  String get auraMode => 'Вид главного экрана';
+
+  @override
+  String get flatLayout => 'Панели';
+
+  @override
+  String get addLocations => 'Добавить локации';
+
+  @override
+  String get getStarted => 'Добро пожаловать в PVPNASS';
+
+  @override
+  String get startHint =>
+      'Добавьте ссылку на подписку или отсканируйте QR-код. Подойдёт подписка любого совместимого провайдера.';
+
+  @override
+  String get editInterface => 'Интерфейс';
+
+  @override
+  String get systemTitle => 'Система';
+
+  @override
+  String get updateData => 'Обновления и данные';
+
+  @override
+  String get displayTimer => 'Таймер подключения';
+
+  @override
+  String get displayInfo => 'Подсказка под кнопкой';
+
+  @override
+  String get displaySub => 'Карточка подписки';
+
+  @override
+  String get displayTraffic => 'Расход трафика';
+
+  @override
+  String get displayLogo => 'Логотип и версия';
+
+  @override
+  String get connectionNetwork => 'Подключение и сеть';
+
+  @override
+  String get dnsQuery => 'Какие адреса запрашивать у DNS';
+
+  @override
+  String get dnsBoth => 'IPv4 и IPv6';
+
+  @override
+  String get dnsV4 => 'Только IPv4';
+
+  @override
+  String get dnsV6 => 'Только IPv6';
+
+  @override
+  String get dnsScope =>
+      'Для правил приложения. Встроенный DNS профиля имеет приоритет. Выбор адресов DNS не блокирует трафик по IP.';
+
+  @override
+  String get folderLte => 'Сеть LTE';
+
+  @override
+  String get folderMenu => 'Все папки';
+
+  @override
+  String get measuredHint =>
+      'Выбор по последним замерам в этой папке. Подключение запускается кнопкой.';
+
+  @override
+  String get newFolder => 'Новая папка';
+
+  @override
+  String get editFolder => 'Изменить папку';
+
+  @override
+  String get folderName => 'Название папки';
+
+  @override
+  String get removeFolder => 'Удалить только папку';
+
+  @override
+  String get gameNodes => 'Игры';
+
+  @override
+  String get torrentNodes => 'Торренты';
+
+  @override
+  String get bestMeasured => 'Выбрать по пингу';
+
+  @override
+  String get quickMenu => 'Быстрое меню';
+
+  @override
+  String get themeStudio => 'Темы и кнопки';
+
+  @override
+  String get themeAccent => 'Цвет акцента';
+
+  @override
+  String get themeBackground => 'Фон';
+
+  @override
+  String get themePower => 'Кнопка подключения';
+
+  @override
+  String get themeWaves => 'Волны';
+
+  @override
+  String get themeOrbit => 'Орбиты';
+
+  @override
+  String get themeGlow => 'Свечение';
+
+  @override
+  String get themeFlat => 'Однотонный';
+
+  @override
+  String get themeBlack => 'Чистый чёрный (AMOLED)';
+
+  @override
+  String get themeCustom => 'Свой цвет (#RRGGBB)';
+
+  @override
+  String get themeShield => 'Щит';
+
+  @override
+  String get themeBolt => 'Молния';
+
+  @override
+  String get themeClassic => 'Классика';
+
+  @override
+  String get themePhoto => 'Своя картинка';
+
+  @override
+  String get themeImageError =>
+      'Выберите PNG, JPEG или WebP до 10 МБ и 16 мегапикселей.';
+
+  @override
+  String get themeRed => 'Малина';
+
+  @override
+  String get themeBlue => 'Океан';
+
+  @override
+  String get themeMint => 'Мята';
+
+  @override
+  String get themeGold => 'Янтарь';
+
+  @override
+  String get themePurple => 'Аметист';
+
+  @override
+  String get themeRose => 'Сакура';
+
+  @override
+  String get themePreset => 'Готовые темы';
+
+  @override
+  String get themeSaved => 'Мои темы';
+
+  @override
+  String get themeName => 'Название темы';
+
+  @override
+  String get themeSave => 'Сохранить тему';
+
+  @override
+  String get themeCustomize => 'Настроить';
+
+  @override
+  String get themePreview => 'Предпросмотр темы';
+
+  @override
+  String get themeWallpaper => 'Фоновая картинка';
+
+  @override
+  String get sysVpn => 'Системные настройки VPN';
+
+  @override
+  String get sysVpnHint =>
+      'Здесь можно настроить постоянный VPN и блокировку соединений без VPN.';
+
+  @override
+  String get dnsPresets => 'Быстрый выбор DNS для VPN';
+
+  @override
+  String get notificationTitle => 'Уведомление VPN';
+
+  @override
+  String get showServer => 'Показывать сервер';
+
+  @override
+  String get showSpeed => 'Показывать скорость';
+
+  @override
   String get licensesSummary => 'Клиент · GPL-3.0-or-later / Xray · MPL-2.0';
 
   @override
@@ -82,6 +874,53 @@ class AppLocalizationsRu extends AppLocalizations {
   String get xrayApi => 'API Xray · в составе ядра';
 
   @override
+  String get androidMode => 'VPN на Android';
+
+  @override
+  String get androidDenied =>
+      'Разреши VPN в системном окне и повтори подключение.';
+
+  @override
+  String get androidMissing =>
+      'Обнови список приложений для VPN. Одно из них удалено.';
+
+  @override
+  String get androidApps => 'Приложения для VPN';
+
+  @override
+  String get androidAll => 'Все';
+
+  @override
+  String get androidOnly => 'Только выбранные';
+
+  @override
+  String get androidExcept => 'Все, кроме выбранных';
+
+  @override
+  String get androidSearch => 'Название или пакет';
+
+  @override
+  String get androidSystem => 'Показать системные';
+
+  @override
+  String get androidBoot => 'Восстанавливать активный VPN после перезагрузки';
+
+  @override
+  String get androidHint =>
+      'При первом подключении Android запросит разрешение на VPN. Для кнопки отключения в шторке разреши уведомления.';
+
+  @override
+  String get androidRefresh =>
+      'Подписки обновляются, пока приложение открыто и VPN отключён.';
+
+  @override
+  String get androidEmpty => 'Выбери хотя бы одно приложение.';
+
+  @override
+  String get androidFailure =>
+      'Не удалось запустить VPN. Проверь профиль, разрешение и выбранные приложения.';
+
+  @override
   String get helperProtocol => 'Протокол помощника Windows';
 
   @override
@@ -119,7 +958,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get emptyFavorites =>
-      'Нажмите звезду рядом с сервером, чтобы добавить его сюда.';
+      'Здесь появятся серверы, которые вы отметите в списке.';
 
   @override
   String get resetFilters => 'Сбросить фильтры';
@@ -136,25 +975,105 @@ class AppLocalizationsRu extends AppLocalizations {
   String get pingSettings => 'Пинг серверов';
 
   @override
-  String get pingMode => 'GET через прокси';
+  String get pingMethod => 'Метод';
 
   @override
-  String get pingKeep => 'Одно соединение (Keepalive)';
+  String get pingService => 'Сервис HTTPS';
 
   @override
-  String get pingFresh => 'Новое соединение';
+  String get pingDouble => 'Double';
+
+  @override
+  String get pingDoubleHint =>
+      'Для каждого замера открываем новое соединение через прокси. Из пары запросов учитываем только второй.';
+
+  @override
+  String get pingDirectHint =>
+      'Прямой запрос к основному адресу профиля, без проверки маршрута через прокси. TCP проверяет порт, ICMP ждёт эхо-ответ. Сеть или устройство могут блокировать ICMP. Для серверов только с UDP выберите GET или HEAD.';
+
+  @override
+  String get quickPing => 'Пинг';
+
+  @override
+  String get viewJson => 'Посмотреть JSON';
+
+  @override
+  String get copyConfig => 'Копировать конфиг';
+
+  @override
+  String get nodeMore => 'Ссылка, QR и отправка';
+
+  @override
+  String get mbps => 'Мбит/с';
+
+  @override
+  String get appUpdates => 'Обновления приложения';
+
+  @override
+  String get updateAuto => 'Уведомлять о новых версиях автоматически';
+
+  @override
+  String get updateCheck => 'Проверить обновления';
+
+  @override
+  String get updateBeta => 'Включать бета-версии';
+
+  @override
+  String get updateFailed => 'Не удалось проверить GitHub. Повторите позже.';
+
+  @override
+  String get updateLatest => 'Установлена последняя версия';
+
+  @override
+  String get updateReady => 'Доступно обновление';
+
+  @override
+  String get updateDownload => 'Скачать с GitHub';
+
+  @override
+  String get updateInvalid => 'Не удалось найти подходящий файл с SHA-256.';
+
+  @override
+  String get serviceGoogle => 'Google';
+
+  @override
+  String get serviceCloudflare => 'Cloudflare';
+
+  @override
+  String get serviceApple => 'Apple';
+
+  @override
+  String get methodGet => 'GET';
+
+  @override
+  String get methodHead => 'HEAD';
+
+  @override
+  String get methodTcp => 'TCP';
+
+  @override
+  String get methodIcmp => 'ICMP';
+
+  @override
+  String get pingMode => 'Режим';
+
+  @override
+  String get pingKeep => 'Keepalive';
+
+  @override
+  String get pingFresh => 'Default';
 
   @override
   String get pingWarmHint =>
-      'После первого GET замеряем задержку на том же соединении. Время первого запроса не учитываем.';
+      'Один прогрев, затем замеры на том же соединении через прокси.';
 
   @override
   String get pingFreshHint =>
-      'Каждый GET включает время установки нового соединения через сервер.';
+      'Каждый замер включает открытие нового соединения через прокси.';
 
   @override
   String get pingHint =>
-      'Показываем медиану времени ответа www.gstatic.com/generate_204 по HTTPS. При изменении настроек прежние замеры сбрасываются.';
+      'Показываем медиану. При смене условий старые замеры сбрасываются.';
 
   @override
   String get pingSamples => 'Число замеров на сервер';
@@ -276,7 +1195,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get variantMenu => 'Варианты подключения';
 
   @override
-  String get balancedProfile => 'Автовыбор · JSON';
+  String get balancedProfile => 'Автовыбор | JSON';
 
   @override
   String get favoritesTab => 'Избранное';
@@ -788,7 +1707,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get releaseHint =>
-      'Ссылка на обновления появится после первой публикации.';
+      'Приложение сверит SHA-256 перед сохранением. Откройте сохранённый файл, чтобы установить обновление. При загрузке через браузер проверьте сумму самостоятельно.';
 
   @override
   String get appTitle => 'PVPNASS';

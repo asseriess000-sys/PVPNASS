@@ -10,6 +10,797 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String scalePercent(int value) {
+    return 'Text size · $value%';
+  }
+
+  @override
+  String sampleTransfer(String unit) {
+    return 'Speed ↓ 2456  ↑ 310 $unit';
+  }
+
+  @override
+  String get folderVisibility => 'Server folders';
+
+  @override
+  String get moveTabUp => 'Move up';
+
+  @override
+  String get moveTabDown => 'Move down';
+
+  @override
+  String get orderTabsAction => 'Reorder';
+
+  @override
+  String get dayStartAt => 'Light from';
+
+  @override
+  String get nightStartAt => 'Dark from';
+
+  @override
+  String get differentTime => 'Choose different times for light and dark mode';
+
+  @override
+  String get sampleScale => 'Text preview';
+
+  @override
+  String get smallerText => 'Decrease text size';
+
+  @override
+  String get largerText => 'Increase text size';
+
+  @override
+  String get settingsStyleTitle => 'Interface';
+
+  @override
+  String get settingsSystemTitle => 'System';
+
+  @override
+  String get alertLatency => 'Show last measured latency';
+
+  @override
+  String get alertSwitch => 'Show switch server button';
+
+  @override
+  String get shortcutTarget => 'When the widget is tapped';
+
+  @override
+  String get widgetName => 'PVPNASS widget';
+
+  @override
+  String get alertSample => 'Notification preview';
+
+  @override
+  String get gestureLegend =>
+      'Swipe right to check latency. Hold a server to open its menu.';
+
+  @override
+  String get swapBusy => 'Wait for the current operation to finish';
+
+  @override
+  String get swapNow => 'Switch server';
+
+  @override
+  String get swapAsk => 'Ask before switching servers';
+
+  @override
+  String get swapHint =>
+      'Switching briefly disconnects the VPN. Traffic may use the direct connection during this interval.';
+
+  @override
+  String get swapRestore => 'Return to the previous server if startup fails';
+
+  @override
+  String get swapReturned =>
+      'The new server failed to start. Your previous connection was restored.';
+
+  @override
+  String get swapError =>
+      'The switch did not finish. Check your connection status.';
+
+  @override
+  String get swapBad =>
+      'This profile is unavailable. Your current connection was kept.';
+
+  @override
+  String get adFilter => 'Block ad domains with GeoSite';
+
+  @override
+  String get resolverMode => 'Resolve IP addresses for routing';
+
+  @override
+  String get resolverAuto => 'Automatic';
+
+  @override
+  String get resolverNone => 'Domain only';
+
+  @override
+  String get resolverMiss => 'If no match';
+
+  @override
+  String get resolverDemand => 'On demand';
+
+  @override
+  String get meteredVpn => 'Mark VPN as a metered network';
+
+  @override
+  String get mobileMtu => 'Tunnel packet size (MTU)';
+
+  @override
+  String get localOptionsHint =>
+      'Local rules apply on the next connection. The subscription JSON takes priority.';
+
+  @override
+  String get saveRelease => 'Download and verify';
+
+  @override
+  String get releaseMismatch =>
+      'The file could not be verified and was not saved.';
+
+  @override
+  String get releaseFetching => 'Downloading update…';
+
+  @override
+  String get releaseVerified => 'SHA-256 verified. File saved.';
+
+  @override
+  String get themePackIn => 'Import theme';
+
+  @override
+  String get themePackOut => 'Export theme';
+
+  @override
+  String get themePackInfo =>
+      'The PVPNASS file includes the current style and selected images. Imports open in preview.';
+
+  @override
+  String get themePackError =>
+      'Could not open this PVPNASS theme. Check its format and file size.';
+
+  @override
+  String get themeDayCycle => 'Day and night';
+
+  @override
+  String get selExamples =>
+      'Examples include example.org, *.example.net, 192.0.2.0/24, geosite:youtube, geoip:ru';
+
+  @override
+  String get scEmerald => 'Emerald';
+
+  @override
+  String get scBusiness => 'Business';
+
+  @override
+  String get scDawn => 'Dawn';
+
+  @override
+  String get scTitan => 'Titanium';
+
+  @override
+  String get scTerminal => 'Terminal';
+
+  @override
+  String get scObsidian => 'Obsidian';
+
+  @override
+  String get scGlass => 'Liquid glass';
+
+  @override
+  String get scSilk => 'Midnight silk';
+
+  @override
+  String get scGold => 'Golden silk';
+
+  @override
+  String get scSapphire => 'Sapphire silk';
+
+  @override
+  String get scTeal => 'Teal aura';
+
+  @override
+  String get scEsports => 'Esports';
+
+  @override
+  String get scAlps => 'Alps';
+
+  @override
+  String get scFrost => 'Winter tale';
+
+  @override
+  String get scHoliday => 'New Year';
+
+  @override
+  String get scForestLake => 'Forest lake';
+
+  @override
+  String get scFuji => 'Fuji';
+
+  @override
+  String get scDolphin => 'Dolphins';
+
+  @override
+  String get scKitten => 'Fluffy cat';
+
+  @override
+  String get scDog => 'Puppy';
+
+  @override
+  String get scOwl => 'Owl';
+
+  @override
+  String get scEyes => 'Cat eyes';
+
+  @override
+  String get scCloud => 'Light glass';
+
+  @override
+  String get studioDynamic => 'Scene button';
+
+  @override
+  String get studioDay => 'Day';
+
+  @override
+  String get studioNight => 'Night';
+
+  @override
+  String get studioCustom => 'Custom files';
+
+  @override
+  String get studioView => 'Full screen';
+
+  @override
+  String get studioPhase => 'Change state';
+
+  @override
+  String get selTitle => 'Selectors';
+
+  @override
+  String get selNew => 'Create selector';
+
+  @override
+  String get selName => 'Group name';
+
+  @override
+  String get selHint =>
+      'Choose a separate server for sites and IPs. Uses individual server links without balancing. JSON rules take priority. Changes take effect on the next connection.';
+
+  @override
+  String get selDest => 'Group server';
+
+  @override
+  String get selSites => 'Sites, domains, IPs and subnets';
+
+  @override
+  String get selMissing => 'Server missing. Pick another or disable the group.';
+
+  @override
+  String get selOrder => 'First matching rule wins.';
+
+  @override
+  String get selRuleTest => 'Check rules';
+
+  @override
+  String get selRuleHint => 'Offline selector preview. Enter a domain or IP.';
+
+  @override
+  String get selCore => 'The core evaluates geographic rules';
+
+  @override
+  String get selNone => 'No matching selectors';
+
+  @override
+  String get selUp => 'Move up';
+
+  @override
+  String get selDown => 'Move down';
+
+  @override
+  String get selPaste => 'Paste list';
+
+  @override
+  String get selAi => 'AI services';
+
+  @override
+  String get selVideo => 'Video';
+
+  @override
+  String get selGames => 'Games';
+
+  @override
+  String get selMusic => 'Music';
+
+  @override
+  String get selUnavailable => 'No individual server links available';
+
+  @override
+  String get selCheck => 'Check';
+
+  @override
+  String get selDormant =>
+      'JSON rules are active for this server. Selectors will not apply.';
+
+  @override
+  String get studioGallery => 'Themes';
+
+  @override
+  String get studioMine => 'Mine';
+
+  @override
+  String get studioStyle => 'Style';
+
+  @override
+  String get studioScreen => 'Screen';
+
+  @override
+  String get studioPalette => 'Colors';
+
+  @override
+  String get studioSearch => 'Find themes';
+
+  @override
+  String get studioButtons => 'Buttons';
+
+  @override
+  String get studioLive => 'Preview';
+
+  @override
+  String get studioGlass => 'Glass';
+
+  @override
+  String get studioMinimal => 'Minimal';
+
+  @override
+  String get studioSolid => 'Solid';
+
+  @override
+  String get studioButtonSize => 'VPN button size';
+
+  @override
+  String get studioTimer => 'Timer style';
+
+  @override
+  String get studioThin => 'Thin';
+
+  @override
+  String get studioDigital => 'Digital';
+
+  @override
+  String get studioHeart => 'Heart';
+
+  @override
+  String get studioSwitch => 'Lever';
+
+  @override
+  String get studioTorch => 'Torch';
+
+  @override
+  String get studioDuck => 'Duck';
+
+  @override
+  String get studioGhost => 'Ghost';
+
+  @override
+  String get studioPanda => 'Panda';
+
+  @override
+  String get studioCat => 'Peach';
+
+  @override
+  String get studioSignal => 'Connected color';
+
+  @override
+  String get studioStatus => 'Status color';
+
+  @override
+  String get studioPanel => 'Card style';
+
+  @override
+  String get studioRounding => 'Corner radius';
+
+  @override
+  String get studioOpacity => 'Glass transparency';
+
+  @override
+  String get studioBorder => 'Outline';
+
+  @override
+  String get studioSquare => 'Sharp';
+
+  @override
+  String get studioRound => 'Round';
+
+  @override
+  String get studioBlur => 'Reduced blur';
+
+  @override
+  String get studioHidden => 'Connection status';
+
+  @override
+  String get studioScene => 'Backgrounds';
+
+  @override
+  String get studioFav => 'Favorite themes';
+
+  @override
+  String get scGradient => 'Gradient';
+
+  @override
+  String get scMesh => 'Flowing mesh';
+
+  @override
+  String get scCosmos => 'Cosmos';
+
+  @override
+  String get scSakura => 'Sakura';
+
+  @override
+  String get scTide => 'Tide';
+
+  @override
+  String get scMountain => 'Mountains';
+
+  @override
+  String get scLake => 'Lake';
+
+  @override
+  String get scSunset => 'Sunset';
+
+  @override
+  String get scSnow => 'Snowfall';
+
+  @override
+  String get scMatrix => 'Matrix';
+
+  @override
+  String get scForest => 'Misty forest';
+
+  @override
+  String get scRiver => 'Mountain river';
+
+  @override
+  String get scPines => 'Pine peaks';
+
+  @override
+  String get scWinter => 'Winter forest';
+
+  @override
+  String get scNeon => 'Neon city';
+
+  @override
+  String get scParis => 'Paris';
+
+  @override
+  String get scOrbit => 'Earth orbit';
+
+  @override
+  String get scTokyo => 'Tokyo at night';
+
+  @override
+  String get scDubai => 'Dubai';
+
+  @override
+  String get scCity => 'Manhattan';
+
+  @override
+  String get scNight => 'Night forest';
+
+  @override
+  String get scStars => 'Starry sky';
+
+  @override
+  String get scRetro => 'Retro';
+
+  @override
+  String get scCyber => 'Cyberpunk';
+
+  @override
+  String get scCyberRain => 'Digital rain';
+
+  @override
+  String get scLoFi => 'Cozy evening';
+
+  @override
+  String get scOcean => 'Ocean';
+
+  @override
+  String get scLava => 'Lava';
+
+  @override
+  String get scSky => 'Altitude';
+
+  @override
+  String get scPink => 'Cotton candy';
+
+  @override
+  String get scPortal => 'Portal';
+
+  @override
+  String get autoFolder => 'Auto';
+
+  @override
+  String get mobileFolder => 'Mobile';
+
+  @override
+  String get listDensity => 'Row size';
+
+  @override
+  String get listCompact => 'Compact';
+
+  @override
+  String get listMedium => 'Medium';
+
+  @override
+  String get listRegular => 'Standard';
+
+  @override
+  String get listLarge => 'Large';
+
+  @override
+  String get sortLayout => 'View and sorting';
+
+  @override
+  String get selectFavorites => 'Use the heart to add servers';
+
+  @override
+  String get accountLink => 'Manage subscription';
+
+  @override
+  String get lanRoute => 'Bypass VPN for local networks';
+
+  @override
+  String get batteryPage => 'Battery optimization';
+
+  @override
+  String get batteryHelp => 'Open Android battery settings';
+
+  @override
+  String get dnsWarning =>
+      'Plain UDP does not encrypt queries to the resolver.';
+
+  @override
+  String get fontSizeLabel => 'Text size';
+
+  @override
+  String get hapticLabel => 'Haptic feedback';
+
+  @override
+  String get folderOrder => 'Folder order and visibility';
+
+  @override
+  String get swipeFolders => 'Swipe between folders';
+
+  @override
+  String get moreNodes => 'Other';
+
+  @override
+  String get queryHint => 'Search';
+
+  @override
+  String get notifySettings => 'Notifications and startup';
+
+  @override
+  String get folderHint =>
+      'Swipe the tabs to switch folders. Swipe a server for actions.';
+
+  @override
+  String get auraLayout => 'Aura home screen';
+
+  @override
+  String get auraStyle => 'Aura';
+
+  @override
+  String get tapConnect => 'Tap to connect';
+
+  @override
+  String get tapStop => 'Tap to disconnect';
+
+  @override
+  String get subCaption => 'Subscription';
+
+  @override
+  String get trafficCaption => 'Traffic';
+
+  @override
+  String get fastTab => 'Fast';
+
+  @override
+  String get auraMode => 'Home screen style';
+
+  @override
+  String get flatLayout => 'Panels';
+
+  @override
+  String get addLocations => 'Add locations';
+
+  @override
+  String get getStarted => 'Welcome to PVPNASS';
+
+  @override
+  String get startHint =>
+      'Add your subscription link or scan a QR code from a compatible provider.';
+
+  @override
+  String get editInterface => 'Interface';
+
+  @override
+  String get systemTitle => 'System';
+
+  @override
+  String get updateData => 'Updates and data';
+
+  @override
+  String get displayTimer => 'Connection timer';
+
+  @override
+  String get displayInfo => 'Connection hint';
+
+  @override
+  String get displaySub => 'Subscription card';
+
+  @override
+  String get displayTraffic => 'Traffic usage';
+
+  @override
+  String get displayLogo => 'Logo and version';
+
+  @override
+  String get connectionNetwork => 'Connection and network';
+
+  @override
+  String get dnsQuery => 'DNS address families';
+
+  @override
+  String get dnsBoth => 'IPv4 and IPv6';
+
+  @override
+  String get dnsV4 => 'IPv4 only';
+
+  @override
+  String get dnsV6 => 'IPv6 only';
+
+  @override
+  String get dnsScope =>
+      'Applies to app rules. Profile DNS takes priority. DNS queries do not block IP traffic.';
+
+  @override
+  String get folderLte => 'LTE';
+
+  @override
+  String get folderMenu => 'All folders';
+
+  @override
+  String get measuredHint =>
+      'Uses the last results in this folder. Press the power button to connect.';
+
+  @override
+  String get newFolder => 'New folder';
+
+  @override
+  String get editFolder => 'Edit folder';
+
+  @override
+  String get folderName => 'Folder name';
+
+  @override
+  String get removeFolder => 'Delete folder only';
+
+  @override
+  String get gameNodes => 'Gaming';
+
+  @override
+  String get torrentNodes => 'Torrents';
+
+  @override
+  String get bestMeasured => 'Select lowest latency';
+
+  @override
+  String get quickMenu => 'Quick menu';
+
+  @override
+  String get themeStudio => 'Themes and buttons';
+
+  @override
+  String get themeAccent => 'Accent colour';
+
+  @override
+  String get themeBackground => 'Background';
+
+  @override
+  String get themePower => 'Power button';
+
+  @override
+  String get themeWaves => 'Waves';
+
+  @override
+  String get themeOrbit => 'Orbits';
+
+  @override
+  String get themeGlow => 'Glow';
+
+  @override
+  String get themeFlat => 'Solid';
+
+  @override
+  String get themeBlack => 'Pure black (AMOLED)';
+
+  @override
+  String get themeCustom => 'Custom colour (#RRGGBB)';
+
+  @override
+  String get themeShield => 'Shield';
+
+  @override
+  String get themeBolt => 'Bolt';
+
+  @override
+  String get themeClassic => 'Classic';
+
+  @override
+  String get themePhoto => 'Custom image';
+
+  @override
+  String get themeImageError =>
+      'Choose a PNG, JPEG or WebP up to 10 MB and 16 megapixels.';
+
+  @override
+  String get themeRed => 'Berry';
+
+  @override
+  String get themeBlue => 'Ocean';
+
+  @override
+  String get themeMint => 'Mint';
+
+  @override
+  String get themeGold => 'Amber';
+
+  @override
+  String get themePurple => 'Amethyst';
+
+  @override
+  String get themeRose => 'Sakura';
+
+  @override
+  String get themePreset => 'Presets';
+
+  @override
+  String get themeSaved => 'My themes';
+
+  @override
+  String get themeName => 'Theme name';
+
+  @override
+  String get themeSave => 'Save theme';
+
+  @override
+  String get themeCustomize => 'Customize';
+
+  @override
+  String get themePreview => 'Theme preview';
+
+  @override
+  String get themeWallpaper => 'Wallpaper';
+
+  @override
+  String get sysVpn => 'System VPN settings';
+
+  @override
+  String get sysVpnHint =>
+      'Open Android to configure always-on VPN and block connections without VPN.';
+
+  @override
+  String get dnsPresets => 'Quick selection for VPN DNS';
+
+  @override
+  String get notificationTitle => 'VPN notification';
+
+  @override
+  String get showServer => 'Show server';
+
+  @override
+  String get showSpeed => 'Show speed';
+
+  @override
   String get licensesSummary => 'App · GPL-3.0-or-later / Xray · MPL-2.0';
 
   @override
@@ -82,6 +873,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String get xrayApi => 'Xray API · bundled with core';
 
   @override
+  String get androidMode => 'Android VPN';
+
+  @override
+  String get androidDenied =>
+      'Allow VPN access in the system prompt and try again.';
+
+  @override
+  String get androidMissing =>
+      'An app was removed. Update your VPN app selection.';
+
+  @override
+  String get androidApps => 'VPN apps';
+
+  @override
+  String get androidAll => 'All';
+
+  @override
+  String get androidOnly => 'Selected only';
+
+  @override
+  String get androidExcept => 'All except selected';
+
+  @override
+  String get androidSearch => 'Name or package';
+
+  @override
+  String get androidSystem => 'Show system apps';
+
+  @override
+  String get androidBoot => 'Restore active VPN after reboot';
+
+  @override
+  String get androidHint =>
+      'Android asks for VPN access on first connection. Allow notifications to disconnect from the notification shade.';
+
+  @override
+  String get androidRefresh =>
+      'Subscriptions refresh while the app is open and the VPN is off.';
+
+  @override
+  String get androidEmpty => 'Select at least one app.';
+
+  @override
+  String get androidFailure =>
+      'Could not start VPN. Check the profile, permission and selected apps.';
+
+  @override
   String get helperProtocol => 'Windows helper protocol';
 
   @override
@@ -118,7 +956,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usageDetails => 'Traffic details';
 
   @override
-  String get emptyFavorites => 'Use the star next to a server to add it here.';
+  String get emptyFavorites =>
+      'Servers you mark as favorites will appear here.';
 
   @override
   String get resetFilters => 'Clear filters';
@@ -135,25 +974,106 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pingSettings => 'Server latency';
 
   @override
-  String get pingMode => 'GET via proxy';
+  String get pingMethod => 'Method';
+
+  @override
+  String get pingService => 'HTTPS service';
+
+  @override
+  String get pingDouble => 'Double';
+
+  @override
+  String get pingDoubleHint =>
+      'Open a new proxy connection per pair and time only the second request.';
+
+  @override
+  String get pingDirectHint =>
+      'Tests the primary server address directly, without testing the proxy route. TCP checks the port. ICMP waits for an echo reply and may be blocked by the device or network. Use GET or HEAD for UDP-only servers.';
+
+  @override
+  String get quickPing => 'Ping';
+
+  @override
+  String get viewJson => 'View JSON';
+
+  @override
+  String get copyConfig => 'Copy config';
+
+  @override
+  String get nodeMore => 'Link, QR and sharing';
+
+  @override
+  String get mbps => 'Mbps';
+
+  @override
+  String get appUpdates => 'App updates';
+
+  @override
+  String get updateAuto => 'Notify me about new versions automatically';
+
+  @override
+  String get updateCheck => 'Check for updates';
+
+  @override
+  String get updateBeta => 'Include beta versions';
+
+  @override
+  String get updateFailed => 'Could not check GitHub. Try again later.';
+
+  @override
+  String get updateLatest => 'You are up to date';
+
+  @override
+  String get updateReady => 'Update available';
+
+  @override
+  String get updateDownload => 'Download from GitHub';
+
+  @override
+  String get updateInvalid =>
+      'No compatible file with a SHA-256 digest was found.';
+
+  @override
+  String get serviceGoogle => 'Google';
+
+  @override
+  String get serviceCloudflare => 'Cloudflare';
+
+  @override
+  String get serviceApple => 'Apple';
+
+  @override
+  String get methodGet => 'GET';
+
+  @override
+  String get methodHead => 'HEAD';
+
+  @override
+  String get methodTcp => 'TCP';
+
+  @override
+  String get methodIcmp => 'ICMP';
+
+  @override
+  String get pingMode => 'Mode';
 
   @override
   String get pingKeep => 'Keepalive';
 
   @override
-  String get pingFresh => 'New connection';
+  String get pingFresh => 'Default';
 
   @override
   String get pingWarmHint =>
-      'One warm-up GET, then timed requests on the same connection. The warm-up is excluded.';
+      'Warm up once, then time requests on the same proxy connection.';
 
   @override
   String get pingFreshHint =>
-      'Each GET includes opening a new connection through the server.';
+      'Each measurement includes opening a new proxy connection.';
 
   @override
   String get pingHint =>
-      'We use the median response time to www.gstatic.com/generate_204 over HTTPS. Changing these settings clears saved results.';
+      'Results show the median. Changing these settings clears saved measurements.';
 
   @override
   String get pingSamples => 'Timed requests per server';
@@ -273,7 +1193,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get variantMenu => 'Connection options';
 
   @override
-  String get balancedProfile => 'Auto · JSON';
+  String get balancedProfile => 'Auto | JSON';
 
   @override
   String get favoritesTab => 'Favorites';
@@ -779,7 +1699,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get releaseHint =>
-      'The release repository will be linked after the first publication.';
+      'The app checks SHA-256 before saving. Open the saved file to install. If you use the browser, verify the checksum manually.';
 
   @override
   String get appTitle => 'PVPNASS';

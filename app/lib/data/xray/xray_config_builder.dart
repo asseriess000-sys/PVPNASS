@@ -189,9 +189,16 @@ abstract final class XrayConfigBuilder {
     // Домены, которые резолвим ПРЯМЫМ DNS (мимо VPN): российские сайты
     // (пресет «обход РФ») и — в режиме TUN — адрес самого сервера (иначе
     // петля: чтобы попасть в VPN, нужно узнать адрес сервера через VPN).
+    final endpoints = {
+      for (final s in options.selectors) s.group.target: s.node,
+    };
     final directDomains = [
       if (bypassRu) ...ruDomains,
       if (tun && serverIsDomain) 'full:$serverAddress',
+      if (tun)
+        for (final address
+            in endpoints.values.map((n) => n.outbound.address).toSet())
+          if (address != serverAddress && _isDomain(address)) 'full:$address',
     ];
     final dnsServers = <Object?>[
       ..._remoteDns(options, tagged: true),
@@ -233,6 +240,14 @@ abstract final class XrayConfigBuilder {
           'process': options.directProcesses,
           'outboundTag': directTag,
         },
+      // Отдельные правила для доменов и IP. В одном правиле Xray
+      // объединяет разные поля условием «и».
+      for (final s in options.selectors) ...[
+        if (s.group.domains.isNotEmpty)
+          {'domain': s.group.domains, 'outboundTag': 'site-${s.group.target}'},
+        if (s.group.ips.isNotEmpty)
+          {'ip': s.group.ips, 'outboundTag': 'site-${s.group.target}'},
+      ],
       if (options.routing != RoutingPreset.global) ...[
         {
           'ip': ['geoip:private'],
@@ -263,6 +278,12 @@ abstract final class XrayConfigBuilder {
       'inbounds': _inbounds(options.inbound),
       'outbounds': [
         primary,
+        for (final e in endpoints.entries)
+          OutboundBuilder.build(
+            e.value,
+            tag: 'site-${e.key}',
+            resolveViaXrayDns: tun,
+          ),
         {'tag': directTag, 'protocol': 'freedom'},
         {'tag': blockTag, 'protocol': 'blackhole'},
         {'tag': dnsOutTag, 'protocol': 'dns'},
@@ -270,9 +291,7 @@ abstract final class XrayConfigBuilder {
       'routing': {
         // Для обхода по IP-спискам ядру нужно узнать IP домена (IPIfNonMatch);
         // в режиме «всё через VPN» это лишняя работа — AsIs.
-        'domainStrategy': options.routing == RoutingPreset.global
-            ? 'AsIs'
-            : 'IPIfNonMatch',
+        'domainStrategy': options.resolveRoutes.xrayName(options.routing),
         'rules': rules,
       },
       ..._stats(options),

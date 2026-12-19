@@ -1,14 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
-import 'package:pvpnass/data/subscription/subscription_repository.dart';
+import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/home/choose_server.dart';
+import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/node_details.dart';
+import 'package:pvpnass/features/home/server_folders.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:pvpnass/ui/widgets/frost.dart';
+import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 
 class ServerTile extends ConsumerWidget {
   const ServerTile({
@@ -19,6 +27,8 @@ class ServerTile extends ConsumerWidget {
     required this.delay,
     required this.measure,
     this.testing = false,
+    this.pickFavorites = false,
+    this.onSelected,
     super.key,
   });
 
@@ -29,6 +39,8 @@ class ServerTile extends ConsumerWidget {
   final int? delay;
   final Future<int?> Function(ServerNodeRow)? measure;
   final bool testing;
+  final bool pickFavorites;
+  final VoidCallback? onSelected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,184 +60,443 @@ class ServerTile extends ConsumerWidget {
       }
     }
 
-    Future<void> select(int id) => write(
-      () => db.settingsDao.put(
-        SubscriptionRepository.selectedNodeKey,
-        id.toString(),
-      ),
-    );
+    Future<void> select(int id) => write(() async {
+      if (pickFavorites) {
+        await db.serverNodesDao.setFavorite(row.id, favorite: !row.isFavorite);
+        return;
+      }
+      await chooseServer(context, ref, id, onSelected);
+    });
     final signal = theme.brightness == Brightness.dark
         ? PvColors.signal
         : PvLightColors.signal;
     final compact =
         MediaQuery.sizeOf(context).width < 500 ||
         MediaQuery.textScalerOf(context).scale(14) > 18;
+    final locked = active && selected;
+    final live =
+        locked &&
+        ref.watch(vpnEngineProvider).current.phase == VpnPhase.connected;
+    final badge =
+        live &&
+        MediaQuery.textScalerOf(context).scale(14) <= 18 &&
+        MediaQuery.sizeOf(context).width >= 360;
     final caption = [
-      if (balanced)
-        l.balancedProfile
-      else ...[
-        row.protocol.toUpperCase(),
-        if (row.protocol != row.network) ?row.network,
-        if (row.rawSource.trimLeft().startsWith('{')) 'JSON',
-      ],
+      profileCaption(row, l, balanced: balanced),
       if (testing)
         l.pingRunning
-      else if (compact && delay != null)
+      else if (!badge && compact && delay != null)
         l.delayValue(delay!)
       else if (delay == null && row.lastDelayAt != null)
         l.probeFailed,
       if (!testing && !balanced && group.balancer?.lastDelayMs != null)
         '${l.balancedProfile} · ${l.delayValue(group.balancer!.lastDelayMs!)}',
     ].join('  ·  ');
-    return Semantics(
-      selected: selected,
-      child: Ink(
+    final mobile = MediaQuery.sizeOf(context).width < 900;
+    final tint = live ? signal : colors.secondary;
+    Future<void> act(NodeAction action) async {
+      if (action != NodeAction.ping) {
+        await runNodeAction(context, ref, row, action);
+        return;
+      }
+      if (measure == null || testing) return;
+      await measure!(row);
+    }
+
+    Future<void> menu() => showNodeActions(
+      context,
+      row,
+      active: locked,
+      canPing: measure != null && !testing,
+      onAction: act,
+    );
+    Widget swipe(bool ping) {
+      final color = ping ? signal : colors.secondary;
+      return Container(
+        alignment: ping ? Alignment.centerLeft : Alignment.centerRight,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: selected ? colors.primary.withValues(alpha: .12) : null,
-          border: Border(
-            top: BorderSide(
-              color: colors.outlineVariant.withValues(alpha: .62),
-            ),
-            left: BorderSide(
-              width: 3,
-              color: selected ? colors.primary : Colors.transparent,
-            ),
+          borderRadius: BorderRadius.circular(13),
+          gradient: LinearGradient(
+            begin: ping ? Alignment.centerLeft : Alignment.centerRight,
+            end: ping ? Alignment.centerRight : Alignment.centerLeft,
+            colors: [
+              color.withValues(alpha: .32),
+              color.withValues(alpha: .05),
+            ],
           ),
         ),
-        child: InkWell(
-          onTap: active
-              ? (selected ? null : () => notice(context, l.selectWhenIdle))
-              : () => select(row.id),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 14, end: 4),
-            child: Row(
-              children: [
-                if (ServerName.singleFlag(row.name) case final code?) ...[
-                  ServerFlag(code),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              ping ? Icons.bolt_outlined : Icons.delete_outline,
+              color: color,
+            ),
+            Text(
+              ping ? l.quickPing : l.deleteAction,
+              style: theme.textTheme.bodySmall?.copyWith(color: color),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final liquid = ref.watch(auraProvider);
+    final aura =
+        liquid && mobile && MediaQuery.textScalerOf(context).scale(14) <= 18;
+    final density = ref.watch(optionProvider('ui.listDensity')).value;
+    final padding = switch (density) {
+      'compact' => 4.0,
+      'medium' => 8.0,
+      'large' => 23.0,
+      _ => 11.0,
+    };
+    final radius = BorderRadius.circular(
+      aura
+          ? 23
+          : mobile
+          ? 13
+          : 0,
+    );
+    Widget shell(Widget child) => liquid
+        ? Frost(row: true, highlight: selected, radius: 24, child: child)
+        : child;
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: density == 'compact'
+            ? 1
+            : liquid
+            ? (mobile ? 5 : 6)
+            : mobile
+            ? 8
+            : 0,
+      ),
+      child: Dismissible(
+        key: ValueKey(row.id),
+        direction: locked
+            ? DismissDirection.startToEnd
+            : DismissDirection.horizontal,
+        dismissThresholds: const {
+          DismissDirection.startToEnd: .23,
+          DismissDirection.endToStart: .27,
+        },
+        background: swipe(true),
+        secondaryBackground: swipe(false),
+        confirmDismiss: (direction) async {
+          if (direction == DismissDirection.startToEnd) {
+            unawaited(act(NodeAction.ping));
+          } else {
+            await act(NodeAction.remove);
+          }
+          return false;
+        },
+        child: shell(
+          Material(
+            color: Colors.transparent,
+            child: Semantics(
+              selected: selected,
+              child: Ink(
+                decoration: liquid
+                    ? BoxDecoration(borderRadius: radius)
+                    : BoxDecoration(
+                        borderRadius: radius,
+                        color: selected
+                            ? tint.withValues(alpha: .13)
+                            : mobile
+                            ? colors.onSurface.withValues(alpha: .055)
+                            : colors.surface.withValues(alpha: .38),
+                        border: mobile
+                            ? Border.all(
+                                color: selected
+                                    ? tint.withValues(alpha: .65)
+                                    : colors.onSurface.withValues(alpha: .15),
+                              )
+                            : Border(
+                                top: BorderSide(
+                                  color: colors.onSurface.withValues(
+                                    alpha: .09,
+                                  ),
+                                ),
+                              ),
+                      ),
+                child: InkWell(
+                  borderRadius: radius,
+                  onLongPress: menu,
+                  onSecondaryTap: menu,
+                  onTap: () => select(row.id),
+                  child: Container(
+                    constraints: BoxConstraints(
+                      minHeight: aura
+                          ? switch (density) {
+                              'compact' => 45,
+                              'medium' => 54,
+                              'large' => 78,
+                              _ => 64,
+                            }
+                          : 0,
+                    ),
+                    padding: const EdgeInsetsDirectional.only(
+                      start: 14,
+                      end: 4,
+                    ),
+                    child: Row(
                       children: [
-                        DefaultTextStyle(
-                          style: theme.textTheme.titleMedium!.copyWith(
-                            fontWeight: FontWeight.w500,
-                            fontSize: 15,
-                            height: 1.35,
-                            letterSpacing: 0,
-                          ),
-                          child: ServerName(
-                            row.name,
-                            maxLines: 2,
-                            separateFlag: true,
+                        if (ServerName.singleFlag(row.name)
+                            case final code?) ...[
+                          if (liquid)
+                            ClipOval(
+                              child: SizedBox.square(
+                                dimension: density == 'large'
+                                    ? 36
+                                    : density == 'compact'
+                                    ? 24
+                                    : 30,
+                                child: FittedBox(
+                                  fit: BoxFit.cover,
+                                  child: ServerFlag(code),
+                                ),
+                              ),
+                            )
+                          else
+                            ServerFlag(code),
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: padding),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                DefaultTextStyle(
+                                  style: theme.textTheme.titleMedium!.copyWith(
+                                    fontWeight: FontWeight.w500,
+                                    fontSize: density == 'large'
+                                        ? 17
+                                        : density == 'compact'
+                                        ? 13
+                                        : aura
+                                        ? 14
+                                        : 15,
+                                    height: 1.35,
+                                    letterSpacing: aura ? .62 : .15,
+                                  ),
+                                  child: ServerName(
+                                    row.name,
+                                    maxLines: 2,
+                                    separateFlag: true,
+                                  ),
+                                ),
+                                if (!aura ||
+                                    testing ||
+                                    (delay == null &&
+                                        row.lastDelayAt != null)) ...[
+                                  const SizedBox(height: 3),
+                                  Row(
+                                    children: [
+                                      if (!badge &&
+                                          !testing &&
+                                          compact &&
+                                          delay != null) ...[
+                                        Icon(
+                                          Icons.signal_cellular_alt,
+                                          size: 15,
+                                          color: delay! < 150
+                                              ? signal
+                                              : colors.error,
+                                        ),
+                                        const SizedBox(width: 4),
+                                      ],
+                                      Flexible(
+                                        child: Text(
+                                          caption,
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 3),
-                        Row(
-                          children: [
-                            if (!testing && compact && delay != null) ...[
-                              Icon(
-                                Icons.signal_cellular_alt,
-                                size: 15,
+                        if (aura && delay != null && !testing && !badge)
+                          TextButton(
+                            onPressed: measure == null
+                                ? null
+                                : () => act(NodeAction.ping),
+                            child: Text(
+                              l.delayValue(delay!),
+                              style: theme.textTheme.bodySmall?.copyWith(
                                 color: delay! < 150 ? signal : colors.error,
                               ),
-                              const SizedBox(width: 4),
+                            ),
+                          ),
+                        if (badge && !testing && (!mobile || delay != null))
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: signal.withValues(alpha: .1),
+                              border: Border.all(
+                                color: signal.withValues(alpha: .35),
+                              ),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.graphic_eq_rounded,
+                                  size: 16,
+                                  color: signal,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  [
+                                    if (!mobile) l.statusOn,
+                                    if (delay != null) l.delayValue(delay!),
+                                  ].join(' · '),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: signal,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else if (!aura &&
+                            !testing &&
+                            !compact &&
+                            delay != null) ...[
+                          Icon(
+                            Icons.signal_cellular_alt,
+                            size: 16,
+                            color: delay! < 150 ? signal : colors.error,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            l.delayValue(delay!),
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                        if (!aura &&
+                            !paired &&
+                            !live &&
+                            !testing &&
+                            (!mobile ||
+                                MediaQuery.sizeOf(context).width >= 360))
+                          IconButton(
+                            constraints: const BoxConstraints(
+                              minWidth: 40,
+                              minHeight: 44,
+                            ),
+                            icon: Icon(
+                              Icons.bolt_outlined,
+                              size: 19,
+                              semanticLabel: l.quickPing,
+                            ),
+                            onPressed: measure == null
+                                ? null
+                                : () => act(NodeAction.ping),
+                          ),
+                        if (paired && !pickFavorites)
+                          PopupMenuButton<int>(
+                            enabled:
+                                !active ||
+                                ref.watch(vpnEngineProvider).current.phase ==
+                                    VpnPhase.connected,
+                            onSelected: select,
+                            icon: Icon(
+                              Icons.expand_more,
+                              semanticLabel: l.variantMenu,
+                            ),
+                            itemBuilder: (_) => [
+                              for (final option in group.variants)
+                                CheckedPopupMenuItem(
+                                  value: option.id,
+                                  checked: selected && option.id == row.id,
+                                  child: Text(
+                                    [
+                                      if (option.id == group.first.id)
+                                        l.profileLink
+                                      else
+                                        l.balancedProfile,
+                                      if (option.lastDelayMs case final ms?)
+                                        l.delayValue(ms)
+                                      else if (option.lastDelayAt != null)
+                                        l.probeFailed,
+                                    ].join(' · '),
+                                  ),
+                                ),
                             ],
-                            Flexible(
-                              child: Text(
-                                caption,
-                                style: theme.textTheme.bodySmall,
+                          ),
+                        if (!live || pickFavorites)
+                          IconButton(
+                            isSelected: row.isFavorite,
+                            icon: Icon(
+                              row.isFavorite
+                                  ? (aura || pickFavorites
+                                        ? Icons.favorite_rounded
+                                        : Icons.star_rounded)
+                                  : (aura || pickFavorites
+                                        ? Icons.favorite_rounded
+                                        : Icons.star_border_rounded),
+                              semanticLabel: l.favoriteAction,
+                              size: aura ? 19 : 22,
+                              color: row.isFavorite
+                                  ? colors.secondary
+                                  : aura
+                                  ? colors.onSurfaceVariant.withValues(
+                                      alpha: .30,
+                                    )
+                                  : colors.onSurfaceVariant,
+                            ),
+                            onPressed: () => write(
+                              () => db.serverNodesDao.setFavorite(
+                                row.id,
+                                favorite: !row.isFavorite,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        if (!aura)
+                          IconButton(
+                            icon: Icon(
+                              Icons.info_outline,
+                              size: 19,
+                              semanticLabel: l.detailsAction,
+                            ),
+                            onPressed: menu,
+                          ),
+                        if (live && !pickFavorites && !badge)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: Icon(
+                              Icons.circle,
+                              color: signal,
+                              size: 13,
+                              semanticLabel: l.statusOn,
+                            ),
+                          )
+                        else if (!compact && !liquid)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 10),
+                            child: Icon(
+                              selected
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_off,
+                              color: selected
+                                  ? colors.secondary
+                                  : colors.onSurfaceVariant,
+                              size: 18,
+                            ),
+                          ),
                       ],
                     ),
                   ),
                 ),
-                if (!testing && !compact && delay != null) ...[
-                  Icon(
-                    Icons.signal_cellular_alt,
-                    size: 16,
-                    color: delay! < 150 ? signal : colors.error,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(l.delayValue(delay!), style: theme.textTheme.bodySmall),
-                ],
-                if (paired)
-                  PopupMenuButton<int>(
-                    enabled: !active,
-                    onSelected: select,
-                    icon: Icon(Icons.expand_more, semanticLabel: l.variantMenu),
-                    itemBuilder: (_) => [
-                      for (final option in group.variants)
-                        CheckedPopupMenuItem(
-                          value: option.id,
-                          checked: selected && option.id == row.id,
-                          child: Text(
-                            [
-                              if (option.id == group.first.id)
-                                l.profileLink
-                              else
-                                l.balancedProfile,
-                              if (option.lastDelayMs case final ms?)
-                                l.delayValue(ms)
-                              else if (option.lastDelayAt != null)
-                                l.probeFailed,
-                            ].join(' · '),
-                          ),
-                        ),
-                    ],
-                  ),
-                IconButton(
-                  icon: Icon(
-                    row.isFavorite
-                        ? Icons.star_rounded
-                        : Icons.star_border_rounded,
-                    semanticLabel: l.favoriteAction,
-                    color: row.isFavorite
-                        ? colors.secondary
-                        : colors.onSurfaceVariant,
-                  ),
-                  onPressed: () => write(
-                    () => db.serverNodesDao.setFavorite(
-                      row.id,
-                      favorite: !row.isFavorite,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: Icon(
-                    Icons.info_outline,
-                    size: 19,
-                    semanticLabel: l.detailsAction,
-                  ),
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => NodeDetails(
-                      row,
-                      active: active && selected,
-                      onTest: measure == null ? null : () => measure!(row),
-                    ),
-                  ),
-                ),
-                if (!compact)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 10),
-                    child: Icon(
-                      selected
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_off,
-                      color: selected
-                          ? colors.secondary
-                          : colors.onSurfaceVariant,
-                      size: 18,
-                    ),
-                  ),
-              ],
+              ),
             ),
           ),
         ),
@@ -234,62 +505,230 @@ class ServerTile extends ConsumerWidget {
   }
 }
 
-class ServerTabs extends StatelessWidget {
-  const ServerTabs({required this.index, required this.onChanged, super.key});
+class ServerTabs extends ConsumerWidget {
+  const ServerTabs({
+    required this.index,
+    required this.onChanged,
+    required this.folders,
+    required this.available,
+    required this.onAdd,
+    this.onEdit,
+    super.key,
+  });
   final int index;
+  final List<String> folders;
+  final Set<int> available;
   final ValueChanged<int> onChanged;
+  final VoidCallback onAdd;
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = Theme.of(context).colorScheme;
+    final l = AppLocalizations.of(context);
+    final labels = [...folderLabels(l, ref.watch(auraProvider)), ...folders];
+    final hidden = hiddenTabs(ref.watch(optionProvider('ui.hiddenTabs')).value);
+    final tabs =
+        orderedTabs(
+              ref.watch(optionProvider('ui.tabOrder')).value,
+              labels.length,
+            )
+            .where(
+              (i) =>
+                  (available.contains(i) || i >= customTabStart) &&
+                  !hidden.contains(i),
+            )
+            .toList();
+    final swipe =
+        MediaQuery.sizeOf(context).width < 680 &&
+        ref.watch(optionProvider('ui.swipeFolders')).value != 'off';
+    return Row(
+      children: [
+        Expanded(
+          child: Frost(
+            row: true,
+            radius: 20,
+            padding: const EdgeInsets.fromLTRB(3, 3, 0, 3),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onHorizontalDragEnd: !swipe
+                        ? null
+                        : (event) {
+                            final speed = event.primaryVelocity ?? 0;
+                            if (speed.abs() < 60 || tabs.length < 2) return;
+                            final at = tabs.indexOf(index);
+                            onChanged(
+                              tabs[(at + (speed < 0 ? 1 : -1)) % tabs.length],
+                            );
+                          },
+                    child: TabEdge(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsetsDirectional.only(end: 19),
+                        physics: swipe
+                            ? const NeverScrollableScrollPhysics()
+                            : null,
+                        primary: false,
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final i in tabs)
+                              _FolderTab(
+                                key: ValueKey(i),
+                                label: labels[i],
+                                selected: i == index,
+                                onTap: () => onChanged(i),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (tabs.length > 1)
+                  PopupMenuButton<int>(
+                    key: const Key('folder-menu'),
+                    tooltip: l.folderMenu,
+                    initialValue: index,
+                    padding: EdgeInsets.zero,
+                    icon: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 19,
+                      color: colors.onSurfaceVariant,
+                    ),
+                    onSelected: onChanged,
+                    itemBuilder: (_) => [
+                      for (final i in tabs)
+                        CheckedPopupMenuItem(
+                          value: i,
+                          checked: i == index,
+                          child: Text(labels[i]),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (onEdit != null)
+          IconButton(
+            onPressed: onEdit,
+            icon: Icon(Icons.edit_outlined, semanticLabel: l.editFolder),
+          ),
+        const SizedBox(width: 8),
+        IconButton.outlined(
+          key: const Key('new-folder'),
+          onPressed: onAdd,
+          icon: Icon(Icons.add, semanticLabel: l.newFolder),
+        ),
+      ],
+    );
+  }
+}
+
+/// Показываем выбранную вкладку, не меняя порядок соседних папок.
+class _FolderTab extends StatefulWidget {
+  const _FolderTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  State<_FolderTab> createState() => _FolderTabState();
+}
+
+class _FolderTabState extends State<_FolderTab> {
+  void reveal() {
+    if (!widget.selected) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.selected) return;
+      final render = context.findRenderObject();
+      final scroll = Scrollable.maybeOf(context, axis: Axis.horizontal);
+      if (render == null ||
+          !render.attached ||
+          scroll == null ||
+          !scroll.position.hasContentDimensions) {
+        return;
+      }
+      scroll.position.ensureVisible(
+        render,
+        alignment: .32,
+        curve: Curves.easeOutCubic,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 225),
+      );
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    reveal();
+  }
+
+  @override
+  void didUpdateWidget(_FolderTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.selected || oldWidget.label != widget.label) reveal();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final l = AppLocalizations.of(context);
-    final labels = [l.allGroups, l.favoritesTab, l.recommendedTab];
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(PvRadii.sm),
-        color: theme.scaffoldBackgroundColor.withValues(alpha: .45),
-        border: Border.all(color: colors.outlineVariant),
-      ),
-      child: Row(
-        children: [
-          for (final (i, label) in labels.indexed)
-            Expanded(
-              flex: [20, 34, 46][i],
-              child: Semantics(
-                selected: i == index,
-                button: true,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(5),
-                  onTap: () => onChanged(i),
-                  child: Container(
-                    alignment: Alignment.center,
-                    constraints: const BoxConstraints(minHeight: 32),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(5),
-                      color: index == i
-                          ? colors.secondary.withValues(alpha: .16)
-                          : null,
-                    ),
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 12,
-                        fontWeight: index == i
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        color: index == i
-                            ? colors.onSurface
-                            : colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
+    final selected = widget.selected;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 4),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(15),
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 190),
+            curve: Curves.easeOutCubic,
+            constraints: const BoxConstraints(
+              minHeight: 38,
+              minWidth: 58,
+              maxWidth: 188,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 13),
+            decoration: BoxDecoration(
+              color: selected
+                  ? colors.secondary.withValues(alpha: .115)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(
+                color: selected
+                    ? colors.secondary.withValues(alpha: .86)
+                    : Colors.transparent,
+              ),
+            ),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                widget.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  letterSpacing: .44,
+                  fontWeight: FontWeight.w500,
+                  color: selected ? colors.onSurface : colors.onSurfaceVariant,
                 ),
               ),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }

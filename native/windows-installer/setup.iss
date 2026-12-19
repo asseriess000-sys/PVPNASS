@@ -1,4 +1,7 @@
-; The optional SYSTEM service has its own installer and protected directory.
+; Per-user client and a bundled, separately elevated machine-wide component.
+#ifndef TunSHA256
+  #error The TUN installer digest is required
+#endif
 [Setup]
 AppId=online.pvpnass.client
 AppName=PVPNASS
@@ -32,8 +35,15 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 [CustomMessages]
 en.ClientBusy=Cannot replace or remove pvpnass.exe. Disconnect, exit PVPNASS from the system tray and check folder permissions.
 ru.ClientBusy=Не удалось получить доступ к pvpnass.exe. Отключитесь, закройте PVPNASS через значок в трее и проверьте права на папку.
+en.IncludeTun=Install or update TUN for all users (requires administrator approval)
+ru.IncludeTun=Установить или обновить TUN для всех пользователей (потребуются права администратора)
+en.TunStage=Installing the PVPNASS TUN service…
+ru.TunStage=Установка службы PVPNASS TUN…
+en.TunSkipped=PVPNASS was installed. TUN setup did not finish. You can retry from the connection settings. System proxy is still available.
+ru.TunSkipped=PVPNASS установлен. Установка TUN не завершилась. Её можно повторить в настройках подключения. Системный прокси доступен.
 
 [Tasks]
+Name: "tun"; Description: "{cm:IncludeTun}"; GroupDescription: "PVPNASS"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Icons]
@@ -72,6 +82,40 @@ Source: "{#Payload}\data\flutter_assets\*"; DestDir: "{app}\data\flutter_assets"
 Filename: "{app}\pvpnass.exe"; Description: "{cm:LaunchProgram,PVPNASS}"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [Code]
+// Extract from the original installer rather than elevating the copy in the
+// user-selected directory. Keep the existing per-user install location.
+function InstallTun(): Boolean;
+var
+  FileName, Params: String;
+  ExitCode: Integer;
+begin
+  Result := False;
+  try
+    ExtractTemporaryFile('pvpnass-tun-setup.exe');
+    FileName := ExpandConstant('{tmp}\pvpnass-tun-setup.exe');
+    if CompareText(GetSHA256OfFile(FileName), '{#TunSHA256}') <> 0 then Exit;
+    Params := '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LANG=' + ActiveLanguage;
+    if ShellExec('runas', FileName, Params, ExpandConstant('{tmp}'), SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode) then
+      Result := ExitCode = 0;
+  except
+    Log('Bundled TUN setup did not complete.');
+  end;
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+begin
+  if Step <> ssPostInstall then Exit;
+  if not WizardIsTaskSelected('tun') then Exit;
+  // An unattended client upgrade must not open an unexpected UAC prompt.
+  if WizardSilent and (ExpandConstant('{param:INSTALLTUN|0}') <> '1') then Exit;
+  WizardForm.StatusLabel.Caption := CustomMessage('TunStage');
+  if not InstallTun() then
+  begin
+    Log(CustomMessage('TunSkipped'));
+    SuppressibleMsgBox(CustomMessage('TunSkipped'), mbInformation, MB_OK, IDOK);
+  end;
+end;
+
 // A portable copy can run from a different directory. Only check this copy.
 function ClientBusy(): Boolean;
 var

@@ -27,6 +27,7 @@ class DesktopShell {
   tray.Menu? _menu;
   tray.MenuItem? _usage;
   String? _lastUsage;
+  String? _available;
   tray.MenuItem? _show;
   tray.MenuItem? _quit;
   tray.MenuItem? _connection;
@@ -135,7 +136,7 @@ class DesktopShell {
 
   void localize(AppLocalizations l) {
     _servers?.label = l.chooseServer;
-    _show?.label = l.showWindow;
+    _show?.label = _available ?? l.showWindow;
     _quit?.label = l.quitApp;
   }
 
@@ -144,7 +145,15 @@ class DesktopShell {
     if (label == _lastUsage) return;
     _lastUsage = label;
     _usage?.label = label;
-    _tray?.setTooltip([l.appTitle, ?traffic].join(' · '));
+    _tray?.setTooltip([l.appTitle, ?_available, ?traffic].join(' · '));
+  }
+
+  void releaseAction(AppLocalizations l, String? version) {
+    final label = version == null ? null : '${l.updateReady} · $version';
+    if (_available == label) return;
+    _available = label;
+    _lastUsage = null;
+    _show?.label = label ?? l.showWindow;
   }
 
   void connectionAction(String label, {required bool enabled}) {

@@ -3,6 +3,8 @@
   "version": "26.11.9",
   "tag": "v26.11.9",
   "commit": "676eaf6",
+  "verifiedStable": "2026-12-19",
+  "revision": "676eaf66f8f05d4d558ee7a74b4736623d3feeb9",
   "go": "go1.27.3",
   "license": "MPL-2.0",
   "releaseUrl": "https://github.com/XTLS/Xray-core/releases/tag/v26.11.9",

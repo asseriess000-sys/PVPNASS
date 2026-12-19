@@ -1,0 +1,416 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/core/di/providers.dart';
+import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/settings/site_selectors.dart';
+import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
+import 'package:pvpnass/domain/config/site_selector.dart';
+import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/home/server_name.dart';
+import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/glass_preferences.dart';
+import 'package:pvpnass/ui/widgets/glow_background.dart';
+
+void openSelectors(BuildContext context) =>
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const SelectorScreen()));
+
+class SelectorScreen extends ConsumerStatefulWidget {
+  const SelectorScreen({super.key});
+  @override
+  ConsumerState<SelectorScreen> createState() => _SelectorState();
+}
+
+class _SelectorState extends ConsumerState<SelectorScreen> {
+  final address = TextEditingController();
+  String? result;
+  bool saving = false;
+  @override
+  void dispose() {
+    address.dispose();
+    super.dispose();
+  }
+
+  Future<void> save(List<SiteSelector> groups) async {
+    if (saving) return;
+    setState(() {
+      saving = true;
+      result = null;
+    });
+    final db = ref.read(appDatabaseProvider);
+    try {
+      if (Platform.isAndroid) {
+        await AndroidVpnEngine.channel.invokeMethod<void>('clearProfile');
+      }
+      await db.settingsDao.put(SiteSelector.key, SiteSelector.encode(groups));
+    } on Object {
+      if (mounted) {
+        notice(
+          context,
+          AppLocalizations.of(context).storageFailed,
+          kind: NoticeKind.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final raw = ref.watch(optionProvider(SiteSelector.key));
+    final rows = ref.watch(serverListProvider).value ?? const <ServerNodeRow>[];
+    final id = ref.watch(selectedServerProvider).value;
+    final primary = rows.where((r) => r.id == id).firstOrNull;
+    final provider =
+        ref.watch(optionProvider('vpn.useProfileRules')).value != 'off' &&
+        primary != null &&
+        (primary.providerJson != null ||
+            primary.rawSource.trimLeft().startsWith('{'));
+    final servers = {
+      for (final row in rows)
+        if (selectorEndpoint(row) != null) row.id: row,
+    };
+    List<SiteSelector> groups;
+    try {
+      groups = SiteSelector.decode(raw.value);
+    } on FormatException {
+      return Scaffold(
+        appBar: AppBar(title: Text(l.selTitle)),
+        body: Center(
+          child: FilledButton(
+            onPressed: () async {
+              if (await confirmRemoval(context, l.selTitle)) await save([]);
+            },
+            child: Text(l.resetValue),
+          ),
+        ),
+      );
+    }
+    Future<void> edit([int? i]) async {
+      final next = await Navigator.push<SiteSelector>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => _Editor(servers, i == null ? null : groups[i]),
+        ),
+      );
+      if (next == null || !mounted) return;
+      if (i == null) {
+        groups.add(next);
+      } else {
+        groups[i] = next;
+      }
+      await save(groups);
+    }
+
+    void check() {
+      var text = l.selNone;
+      try {
+        final value = address.text;
+        SiteSelector.parse('test', 1, value).matches(value);
+        for (final g in groups.where((g) => g.enabled)) {
+          final match = g.matches(value);
+          if (match == null) {
+            text = l.selCore;
+            break;
+          }
+          if (match) {
+            text = '${g.name} → ${servers[g.target]?.name ?? l.selMissing}';
+            break;
+          }
+        }
+      } on FormatException {
+        text = l.invalidSetting;
+      }
+      setState(() => result = text);
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: Text(l.selTitle)),
+      body: GlowBackground(
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 40),
+                children: [
+                  Text(l.selHint),
+                  if (provider)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.info_outline),
+                        title: Text(l.selDormant),
+                      ),
+                    ),
+                  const SizedBox(height: 16),
+                  if (servers.isEmpty)
+                    Text(l.selUnavailable)
+                  else
+                    FilledButton.icon(
+                      key: const Key('new-selector'),
+                      icon: const Icon(Icons.add),
+                      label: Text(l.selNew),
+                      onPressed:
+                          saving ||
+                              !raw.hasValue ||
+                              groups.length >= SiteSelector.maxGroups
+                          ? null
+                          : edit,
+                    ),
+                  if (saving) const LinearProgressIndicator(),
+                  if (groups.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(l.selOrder),
+                    for (final (i, g) in groups.indexed)
+                      Card(
+                        child: Column(
+                          children: [
+                            SwitchListTile(
+                              title: Text(g.name),
+                              subtitle: Text(
+                                servers[g.target]?.name ?? l.selMissing,
+                              ),
+                              value: g.enabled,
+                              onChanged:
+                                  saving ||
+                                      (!g.enabled &&
+                                          !servers.containsKey(g.target))
+                                  ? null
+                                  : (_) async {
+                                      groups[i] = g.toggle();
+                                      await save(groups);
+                                    },
+                            ),
+                            ListTile(
+                              title: Text(
+                                g.entries,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: const Icon(Icons.edit_outlined),
+                              onTap: saving ? null : () => edit(i),
+                            ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                IconButton(
+                                  tooltip: l.selUp,
+                                  icon: const Icon(Icons.arrow_upward),
+                                  onPressed: saving || i == 0
+                                      ? null
+                                      : () async {
+                                          groups.insert(
+                                            i - 1,
+                                            groups.removeAt(i),
+                                          );
+                                          await save(groups);
+                                        },
+                                ),
+                                IconButton(
+                                  tooltip: l.selDown,
+                                  icon: const Icon(Icons.arrow_downward),
+                                  onPressed: saving || i == groups.length - 1
+                                      ? null
+                                      : () async {
+                                          groups.insert(
+                                            i + 1,
+                                            groups.removeAt(i),
+                                          );
+                                          await save(groups);
+                                        },
+                                ),
+                                IconButton(
+                                  tooltip: l.deleteAction,
+                                  icon: const Icon(Icons.delete_outline),
+                                  onPressed: saving
+                                      ? null
+                                      : () async {
+                                          if (await confirmRemoval(
+                                                context,
+                                                g.name,
+                                              ) &&
+                                              mounted) {
+                                            await save(groups..removeAt(i));
+                                          }
+                                        },
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 24),
+                    Text(
+                      l.selRuleTest,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 10),
+                    Text(l.selRuleHint),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: address,
+                      onSubmitted: (_) => check(),
+                      decoration: InputDecoration(labelText: l.selSites),
+                    ),
+                    OutlinedButton(onPressed: check, child: Text(l.selCheck)),
+                    if (result != null) Text(result!),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Editor extends StatefulWidget {
+  const _Editor(this.servers, this.group);
+  final Map<int, ServerNodeRow> servers;
+  final SiteSelector? group;
+  @override
+  State<_Editor> createState() => _EditorState();
+}
+
+class _EditorState extends State<_Editor> {
+  late final name = TextEditingController(text: widget.group?.name);
+  late final entries = TextEditingController(text: widget.group?.entries);
+  late int? id = widget.servers.containsKey(widget.group?.target)
+      ? widget.group!.target
+      : null;
+  @override
+  void dispose() {
+    name.dispose();
+    entries.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final templates = {
+      l.selVideo: 'youtube.com\nyoutu.be\ngooglevideo.com\nytimg.com',
+      l.selAi: 'chatgpt.com\nopenai.com\ngemini.google.com',
+      l.selGames: 'steampowered.com\nsteamcommunity.com',
+      l.selMusic: 'soundcloud.com\nsndcdn.com\nspotify.com',
+    };
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.group == null ? l.selNew : l.editAction),
+      ),
+      body: GlowBackground(
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: ListView(
+                padding: const EdgeInsets.all(18),
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final e in templates.entries)
+                        ActionChip(
+                          label: Text(e.key),
+                          onPressed: () {
+                            if (name.text.isEmpty) name.text = e.key;
+                            entries.text = [
+                              ...entries.text.split('\n'),
+                              ...e.value.split('\n'),
+                            ].where((s) => s.isNotEmpty).toSet().join('\n');
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: name,
+                    maxLength: 64,
+                    decoration: InputDecoration(labelText: l.selName),
+                  ),
+                  DropdownButtonFormField<int>(
+                    initialValue: id,
+                    isExpanded: true,
+                    decoration: InputDecoration(labelText: l.selDest),
+                    items: [
+                      for (final e in widget.servers.entries)
+                        DropdownMenuItem(
+                          value: e.key,
+                          child: ServerName(e.value.name, maxLines: 1),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => id = v),
+                  ),
+                  const SizedBox(height: 22),
+                  TextField(
+                    controller: entries,
+                    minLines: 4,
+                    maxLines: 10,
+                    decoration: InputDecoration(
+                      labelText: l.selSites,
+                      hintText: l.selExamples,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.paste),
+                      label: Text(l.selPaste),
+                      onPressed: () async {
+                        final data = await Clipboard.getData(
+                          Clipboard.kTextPlain,
+                        );
+                        if (!mounted || data?.text == null) return;
+                        if (data!.text!.length > 32768) {
+                          if (context.mounted) {
+                            notice(context, l.invalidSetting);
+                          }
+                          return;
+                        }
+                        entries.text = [
+                          entries.text,
+                          data.text!,
+                        ].join('\n').trim();
+                      },
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: id == null
+                        ? null
+                        : () {
+                            try {
+                              Navigator.pop(
+                                context,
+                                SiteSelector.parse(
+                                  name.text,
+                                  id!,
+                                  entries.text,
+                                  enabled: widget.group?.enabled ?? true,
+                                ),
+                              );
+                            } on FormatException {
+                              notice(
+                                context,
+                                l.invalidSetting,
+                                kind: NoticeKind.error,
+                              );
+                            }
+                          },
+                    child: Text(l.saveAction),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

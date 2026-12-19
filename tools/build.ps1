@@ -2,15 +2,13 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tools\build.ps1                 # Windows, release
 #   powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Mode debug
-#   powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Platform android   # ⏸ после Windows (D22)
 #
 # Windows: собирает Flutter-приложение и кладёт рядом ядро в подпапку core\
 # (xray.exe, wintun.dll, geoip.dat, geosite.dat из закреплённого релиза — ADR 0001).
 # Ядро НЕ запускается — только копируется (D20).
 
 param(
-    [ValidateSet('release', 'debug', 'profile')][string]$Mode = 'release',
-    [ValidateSet('windows', 'android')][string]$Platform = 'windows'
+    [ValidateSet('release', 'debug', 'profile')][string]$Mode = 'release'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,13 +22,6 @@ function Run([string]$exe, [string[]]$arguments) {
     & $exe @arguments 2>&1 | ForEach-Object { "$_" }
     $ErrorActionPreference = $old
     if ($LASTEXITCODE -ne 0) { throw "$exe $($arguments -join ' ') завершился с кодом $LASTEXITCODE" }
-}
-
-if ($Platform -eq 'android') {
-    # Android-сборка отложена до Android-этапа (D22): не приняты лицензии SDK.
-    # Когда дойдём: flutter doctor --android-licenses, затем flutter build apk --split-per-abi.
-    Write-Host 'Android-сборка отложена до Android-этапа (решение D22).' -ForegroundColor Yellow
-    exit 2
 }
 
 # 1) Ядро: скачать (если ещё нет) и проверить SHA-256.
