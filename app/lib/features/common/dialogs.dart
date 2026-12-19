@@ -8,6 +8,7 @@ void notice(
   BuildContext context,
   String text, {
   NoticeKind kind = NoticeKind.info,
+  VoidCallback? undo,
 }) {
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
@@ -28,7 +29,21 @@ void notice(
       SnackBar(
         behavior: SnackBarBehavior.floating,
         width: wide ? 420 : null,
+        margin:
+            !wide &&
+                MediaQuery.sizeOf(context).height -
+                        MediaQuery.viewInsetsOf(context).bottom >
+                    520
+            ? const EdgeInsets.fromLTRB(12, 6, 12, 86)
+            : null,
         elevation: 8,
+        action: undo == null
+            ? null
+            : SnackBarAction(
+                label: AppLocalizations.of(context).undoAction,
+                textColor: colors.secondary,
+                onPressed: undo,
+              ),
         duration: Duration(seconds: kind == NoticeKind.error ? 6 : 3),
         backgroundColor: colors.surfaceContainerHighest,
         shape: RoundedRectangleBorder(
@@ -43,6 +58,8 @@ void notice(
             Expanded(
               child: Text(
                 text,
+                maxLines: undo == null ? null : 2,
+                overflow: undo == null ? null : TextOverflow.ellipsis,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurface,
                 ),

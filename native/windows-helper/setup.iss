@@ -4,7 +4,7 @@
 [Setup]
 AppId=online.pvpnass.client.helper
 AppName=PVPNASS TUN
-AppVersion=0.1.1
+AppVersion=0.1.2
 AppPublisher=PVPNASS
 DefaultDirName={commonpf64}\PVPNASS Helper
 DisableDirPage=yes

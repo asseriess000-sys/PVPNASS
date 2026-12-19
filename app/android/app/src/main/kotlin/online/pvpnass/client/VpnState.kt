@@ -90,12 +90,15 @@ internal object LastSession {
             f.failWrite(out)
             throw e
         }
-        prefs(c).edit().putLong("node", r.getLong("node")).putBoolean("active", true).apply()
+        val selected = r.optJSONArray("selectorIds")
+        val ids = (0 until (selected?.length() ?: 0)).map { selected!!.getLong(it).toString() }.toSet()
+        prefs(c).edit().putLong("node", r.getLong("node")).putBoolean("active", true)
+            .putStringSet("selectorIds", ids).apply()
     }
 
     fun clear(c: Context) {
         file(c).delete()
-        prefs(c).edit().remove("node").remove("active").apply()
+        prefs(c).edit().remove("node").remove("active").remove("selectorIds").apply()
     }
 
     fun read(c: Context): JSONObject {

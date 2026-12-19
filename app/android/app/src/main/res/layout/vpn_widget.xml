@@ -1,0 +1,16 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_card" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:orientation="horizontal"
+    android:padding="12dp" android:gravity="center" android:background="@drawable/widget_plate">
+    <ImageView android:layout_width="30dp" android:layout_height="30dp"
+        android:importantForAccessibility="no" android:src="@mipmap/ic_launcher"/>
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:paddingStart="10dp" android:paddingEnd="0dp" android:orientation="vertical">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/widget_title" android:textColor="#FFFFFFFF" android:textSize="14sp"
+            android:textStyle="bold" android:lines="1"/>
+        <TextView android:id="@+id/widget_detail" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="@string/widget_home"
+            android:textColor="#E1D9FF" android:textSize="12sp" android:lines="1" android:ellipsize="end"/>
+    </LinearLayout>
+</LinearLayout>

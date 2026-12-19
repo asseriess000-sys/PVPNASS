@@ -16,7 +16,33 @@ enum LanguagePreference {
 }
 
 /// Тема оформления (D21: тёмная по умолчанию).
-enum ThemePreference { dark, light, system }
+enum ThemePreference { dark, light, system, scheduled }
+
+typedef DaySchedule = ({int day, int night});
+const DaySchedule defaultSchedule = (day: 420, night: 1140);
+DaySchedule readSchedule(String? stored) {
+  final parts = stored?.split(',');
+  if (parts == null || parts.length != 2) return defaultSchedule;
+  final a = int.tryParse(parts[0]);
+  final b = int.tryParse(parts[1]);
+  if (a == null ||
+      b == null ||
+      a == b ||
+      a < 0 ||
+      b < 0 ||
+      a >= 1440 ||
+      b >= 1440) {
+    return defaultSchedule;
+  }
+  return (day: a, night: b);
+}
+
+bool dayAt(DateTime local, [DaySchedule times = defaultSchedule]) {
+  final minute = local.hour * 60 + local.minute;
+  return times.day < times.night
+      ? minute >= times.day && minute < times.night
+      : minute >= times.day || minute < times.night;
+}
 
 /// Пользовательские настройки внешнего вида. Неизменяемый объект:
 /// чтобы поменять настройку, создаём копию через [copyWith].

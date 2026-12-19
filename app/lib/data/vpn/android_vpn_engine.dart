@@ -7,23 +7,37 @@ import 'package:pvpnass/app/app.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
 import 'package:pvpnass/data/settings/settings_repository.dart';
+import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
+import 'package:pvpnass/data/vpn/endpoint_probe.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/data/xray/xray_config_builder.dart';
+import 'package:pvpnass/domain/config/site_selector.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 
 abstract final class AndroidProfile {
+  static int mtu(Map<String, String> prefs) => switch (prefs['android.mtu']) {
+    '1280' => 1280,
+    '1380' => 1380,
+    '1400' => 1400,
+    '1420' => 1420,
+    _ => 1500,
+  };
   static Map<String, Object?> build(
     ServerNode node,
-    Map<String, String> settings,
-  ) {
+    Map<String, String> settings, {
+    List<ResolvedSelector> selectors = const [],
+  }) {
     final config = XrayConfigBuilder.build(
       node,
       XrayConfigOptions(
         inbound: const TunInbound(),
+        selectors: selectors,
+        blockAds: settings['vpn.blockAds'] == 'on',
+        resolveRoutes: RouteResolution.read(settings['vpn.resolveRoutes']),
         routing:
             RoutingPreset.values
                 .where((v) => v.name == settings['vpn.routing'])
@@ -32,6 +46,7 @@ abstract final class AndroidProfile {
         useSubscriptionRules: settings['vpn.useProfileRules'] != 'off',
         logLevel: XrayLogLevel.none,
         dns: DnsOptions(
+          queryStrategy: DnsQueryStrategy.fromSetting(settings['dns.query']),
           direct: settings['dns.direct'] ?? const DnsOptions().direct,
           remote:
               settings['dns.remote']
@@ -47,7 +62,10 @@ abstract final class AndroidProfile {
     final tun =
         (config['inbounds']! as List<Object?>).single! as Map<String, Object?>;
     // Без явного имени Xray вызывает net.Interfaces(), недоступный на части Android.
-    tun['settings'] = <String, Object?>{'name': 'pvpnass-tun', 'mtu': 1500};
+    tun['settings'] = <String, Object?>{
+      'name': 'pvpnass-tun',
+      'mtu': mtu(settings),
+    };
     config['stats'] = <String, Object?>{};
     config['policy'] = {
       'system': {'statsInboundUplink': true, 'statsInboundDownlink': true},
@@ -167,7 +185,8 @@ class AndroidVpnEngine implements SessionEngine {
               )
             : Locale(language),
       );
-      final config = AndroidProfile.build(node, settings);
+      final selectors = await resolveSelectors(db, settings, node);
+      final config = AndroidProfile.build(node, settings, selectors: selectors);
       final mode = settings['android.mode'] ?? 'all';
       final packages = mode == 'all'
           ? <String>[]
@@ -183,11 +202,16 @@ class AndroidVpnEngine implements SessionEngine {
       failure = VpnError.connectionFailed;
       await channel.invokeMethod<void>('connect', {
         'node': id,
+        'selectorIds': selectors.map((s) => s.group.target).toSet().toList(),
         'config': jsonEncode(config),
         'name': row.name,
         'mode': mode,
+        'mtu': AndroidProfile.mtu(settings),
+        'metered': settings['android.metered'] == 'on',
         'packages': packages,
         'unit': l.speedUnit,
+        'change': l.swapNow,
+        if (row.lastDelayMs case final ms?) 'delay': l.delayValue(ms),
         'stop': l.disconnectAction,
         'busy': l.statusBusy,
         'on': l.statusOn,
@@ -212,8 +236,13 @@ class AndroidVpnEngine implements SessionEngine {
     );
   }
 
+  final _direct = <EndpointProbe>{};
   @override
   void cancelMeasurements() {
+    for (final probe in _direct) {
+      probe.cancel();
+    }
+
     ++_probe;
     unawaited(channel.invokeMethod<void>('cancel'));
   }
@@ -233,24 +262,47 @@ class AndroidVpnEngine implements SessionEngine {
     if (expired()) return null;
     int? ms;
     try {
-      // Берём проверенные маршруты замера. Go передаёт тег прямо диспетчеру,
-      // поэтому фиктивные порты удаляются до передачи в библиотеку.
-      final config = XrayConfigBuilder.buildProbe(
-        node,
-        LocalProxyInbound(socksPort: 1, httpPort: 2, auth: LocalAuth.random()),
-        3,
-      );
-      final tag =
-          ((config.remove('inbounds')! as List<Object?>).single!
-              as Map<String, Object?>)['tag'];
-      final value = await channel.invokeMethod<int>('measure', {
-        'config': jsonEncode(AndroidProfile.sanitize(config)),
-        'tag': tag,
-        'fresh': options.mode == 'fresh',
-        'samples': options.samples,
-        'timeout': options.timeout,
-      });
-      if (value != null && value > 0) ms = value;
+      if (options.method == 'TCP' || options.method == 'ICMP') {
+        final probe = EndpointProbe();
+        _direct.add(probe);
+        try {
+          ms = await probe.run(
+            node.summary.address,
+            node.summary.port,
+            options,
+          );
+        } finally {
+          _direct.remove(probe);
+        }
+      } else {
+        // Берём проверенные маршруты замера. Go передаёт тег прямо диспетчеру,
+        // поэтому фиктивные порты удаляются до передачи в библиотеку.
+        final config = XrayConfigBuilder.buildProbe(
+          node,
+          LocalProxyInbound(
+            socksPort: 1,
+            httpPort: 2,
+            auth: LocalAuth.random(),
+          ),
+          3,
+        );
+        final tag =
+            ((config.remove('inbounds')! as List<Object?>).single!
+                as Map<String, Object?>)['tag'];
+        final value = await channel.invokeMethod<int>('measure', {
+          'config': jsonEncode(AndroidProfile.sanitize(config)),
+          'tag': tag,
+          'mode': options.mode,
+          'balanced':
+              config.containsKey('observatory') ||
+              config.containsKey('burstObservatory'),
+          'method': options.method,
+          'service': options.service,
+          'samples': options.samples,
+          'timeout': options.timeout,
+        });
+        if (value != null && value > 0) ms = value;
+      }
     } on Object {
       ms = null;
     }

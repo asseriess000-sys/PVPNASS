@@ -11,10 +11,12 @@ import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/frost.dart';
 
 class SubscriptionsView extends ConsumerWidget {
-  const SubscriptionsView({required this.onImport, super.key});
+  const SubscriptionsView({required this.onImport, this.onBack, super.key});
   final VoidCallback onImport;
+  final VoidCallback? onBack;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
@@ -28,24 +30,44 @@ class SubscriptionsView extends ConsumerWidget {
     }
     return ListView(
       padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
+        20,
+        12,
+        20,
         16 + MediaQuery.paddingOf(context).bottom,
       ),
       children: [
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(l.subsTab, style: Theme.of(context).textTheme.headlineMedium),
-            FilledButton.icon(
-              onPressed: onImport,
-              icon: const Icon(Icons.add),
-              label: Text(l.importTitle),
+        if (onBack case final back?) ...[
+          GlassHeader(
+            l.subsTab,
+            onBack: back,
+            action: PressFeedback(
+              child: Frost(
+                radius: 24,
+                child: IconButton(
+                  tooltip: l.importTitle,
+                  onPressed: onImport,
+                  icon: const Icon(Icons.add),
+                ),
+              ),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 24),
+        ] else
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                l.subsTab,
+                style: Theme.of(context).textTheme.headlineMedium,
+              ),
+              FilledButton.icon(
+                onPressed: onImport,
+                icon: const Icon(Icons.add),
+                label: Text(l.importTitle),
+              ),
+            ],
+          ),
         ...ref
             .watch(subscriptionsProvider)
             .when(
@@ -132,8 +154,9 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
           : action(label, icon, () => openProviderLink(context, u));
     }
 
-    return Card(
-      child: Padding(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Frost(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -164,11 +187,20 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
                 }),
                 ?link(r.webPageUrl, l.pageAction, Icons.open_in_new),
 
-                action(l.deleteAction, Icons.delete_outline, () async {
-                  if (await confirmRemoval(context, r.name)) {
-                    await repo.remove(r.id);
-                  }
-                }),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () => run(() async {
+                          if (await confirmRemoval(context, r.name)) {
+                            await repo.remove(r.id);
+                          }
+                        }),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: Text(l.deleteAction),
+                ),
               ],
             ),
             ExpansionTile(

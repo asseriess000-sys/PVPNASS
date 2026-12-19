@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 
 /// Темы приложения, собранные из токенов.
@@ -8,7 +9,7 @@ import 'package:pvpnass/ui/tokens/tokens.dart';
 abstract final class AppTheme {
   static const fontFamily = 'Inter';
 
-  static ThemeData dark() {
+  static ThemeData dark([Map<String, String> style = const {}]) {
     const scheme = ColorScheme(
       brightness: Brightness.dark,
       primary: PvColors.accent,
@@ -30,10 +31,10 @@ abstract final class AppTheme {
       outline: PvColors.textDisabled,
       outlineVariant: Color(0xFF303035),
     );
-    return _base(scheme, PvColors.background);
+    return _styled(scheme, PvColors.background, style);
   }
 
-  static ThemeData light() {
+  static ThemeData light([Map<String, String> style = const {}]) {
     const scheme = ColorScheme(
       brightness: Brightness.light,
       primary: PvColors.accent,
@@ -53,7 +54,58 @@ abstract final class AppTheme {
       outline: PvLightColors.textDisabled,
       outlineVariant: Color(0xFFE2E2E8),
     );
-    return _base(scheme, PvLightColors.background);
+    return _styled(scheme, PvLightColors.background, style);
+  }
+
+  static ThemeData _styled(
+    ColorScheme base,
+    Color background,
+    Map<String, String> style,
+  ) {
+    final dark = base.brightness == Brightness.dark;
+    final color = accentOf(style);
+    final black = dark && style['black'] == 'on';
+    if (color == PvColors.accent) {
+      return _base(base, black ? Colors.black : background);
+    }
+    // У произвольного цвета может быть недостаточный контраст с текстом.
+    // Раздельно подбираем фон кнопки и оттенок для текста на поверхности.
+    Color tone(double min, double max) {
+      var c = color;
+      for (var i = 0; i < 32; i++) {
+        final l = c.computeLuminance();
+        if (l >= min && l <= max) break;
+        c = Color.lerp(c, l < min ? Colors.white : Colors.black, .09)!;
+      }
+      return c;
+    }
+
+    final primary = tone(.06, .14);
+    final accent = dark ? tone(.34, 1) : tone(0, .13);
+    Color tint(Color c, double a) =>
+        Color.alphaBlend(color.withValues(alpha: a), c);
+    final surface = dark ? tint(const Color(0xff141419), .055) : Colors.white;
+    return _base(
+      base.copyWith(
+        primary: primary,
+        onPrimary: Colors.white,
+        secondary: accent,
+        onSecondary: dark ? Colors.black : Colors.white,
+        secondaryContainer: primary,
+        onSecondaryContainer: Colors.white,
+        primaryContainer: dark ? primary : tint(Colors.white, .16),
+        onPrimaryContainer: dark ? Colors.white : accent,
+        surface: surface,
+        surfaceContainerHighest: dark
+            ? tint(const Color(0xff27272e), .06)
+            : tint(Colors.white, .045),
+      ),
+      black
+          ? Colors.black
+          : dark
+          ? tint(const Color(0xff08080e), .025)
+          : tint(Colors.white, .055),
+    );
   }
 
   static ThemeData _base(ColorScheme scheme, Color background) {

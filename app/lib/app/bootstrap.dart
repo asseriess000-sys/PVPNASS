@@ -27,8 +27,14 @@ import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:window_manager/window_manager.dart';
 
 /// Запуск приложения: журнал → перехват ошибок → окно → база → первый кадр.
-Future<void> bootstrap({bool manualStart = false}) async {
+Future<void> bootstrap({
+  bool manualStart = false,
+  bool fromTile = false,
+}) async {
   final binding = WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isAndroid) {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
   final pixelRatio = binding.platformDispatcher.views.first.devicePixelRatio;
 
   runApp(
@@ -97,7 +103,7 @@ Future<void> bootstrap({bool manualStart = false}) async {
         )
       : null;
   final engine = android ?? windows;
-  if (engine != null && !manualStart) {
+  if (engine != null && !manualStart && !(android != null && fromTile)) {
     try {
       if (windows != null) await WindowsBroker.recover();
       if (await database.settingsDao.get('vpn.autoConnect') == 'on') {

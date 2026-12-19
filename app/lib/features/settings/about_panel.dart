@@ -1,13 +1,19 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/app/app_updates.dart';
 import 'package:pvpnass/core/di/providers.dart';
+import 'package:pvpnass/data/updates/download.dart';
+import 'package:pvpnass/data/updates/releases.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/settings/log_view.dart';
+import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 
 final coreBuildProvider = Provider<String>((ref) {
   const core = String.fromEnvironment('PVPNASS_XRAY_VERSION');
@@ -25,7 +31,7 @@ class AboutPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final version = ref.watch(appVersionProvider);
+    final version = ref.watch(displayVersionProvider);
     final build = ref.watch(appBuildProvider);
     final core = ref.watch(coreBuildProvider);
     final versions = [
@@ -148,15 +154,178 @@ class AboutPanel extends ConsumerWidget {
             applicationVersion: version,
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.system_update_alt_rounded),
-          title: Text(l.distribution),
-          subtitle: Text(l.releaseHint),
-        ),
+        const UpdatePanel(),
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(l.privacyText, style: theme.textTheme.bodySmall),
         ),
+      ],
+    );
+  }
+}
+
+Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
+  final download = ReleaseDownload();
+  var busy = false;
+  try {
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (ctx, refresh) {
+          final l = AppLocalizations.of(ctx);
+          Future<void> save() async {
+            refresh(() => busy = true);
+            try {
+              final bytes = await download
+                  .fetch(asset)
+                  .timeout(const Duration(minutes: 4));
+              if (!ctx.mounted) return;
+              final path = await FilePicker.saveFile(
+                fileName: asset.file,
+                bytes: bytes,
+              );
+              if (path != null && ctx.mounted) {
+                Navigator.pop(ctx);
+                if (context.mounted) {
+                  notice(context, l.releaseVerified, kind: NoticeKind.success);
+                }
+              }
+            } on Object {
+              if (ctx.mounted) {
+                notice(ctx, l.releaseMismatch, kind: NoticeKind.error);
+              }
+            } finally {
+              if (ctx.mounted) refresh(() => busy = false);
+            }
+          }
+
+          return AlertDialog(
+            scrollable: true,
+            title: Text(l.updateReady),
+            content: SizedBox(
+              width: 410,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText(asset.file),
+                  const SizedBox(height: 12),
+                  Text(l.releaseHint),
+                  if (busy) ...[
+                    const SizedBox(height: 12),
+                    LinearProgressIndicator(semanticsLabel: l.releaseFetching),
+                    Text(l.releaseFetching),
+                  ],
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    asset.digest,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
+              ),
+              TextButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        Navigator.pop(ctx);
+                        await openProviderLink(context, asset.url);
+                      },
+                child: Text(l.updateDownload),
+              ),
+              FilledButton(
+                onPressed: busy ? null : save,
+                child: Text(l.saveRelease),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  } finally {
+    download.close();
+  }
+}
+
+class UpdatePanel extends ConsumerWidget {
+  const UpdatePanel({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    final current = installedRelease(
+      ref.watch(appVersionProvider),
+      ref.watch(appBuildProvider),
+    );
+    final state = ref.watch(updateProvider);
+    final last = DateTime.tryParse(
+      ref.watch(optionProvider('updates.last')).value ?? '',
+    )?.toLocal();
+    final mat = MaterialLocalizations.of(context);
+    final check = ref.read(updateProvider.notifier).check;
+    Widget toggle(String key, String title, bool fallback) => SwitchListTile(
+      title: Text(title),
+      value:
+          (ref.watch(optionProvider(key)).value ?? (fallback ? 'on' : 'off')) ==
+          'on',
+      onChanged: state.status == UpdateStatus.checking
+          ? null
+          : (on) async {
+              try {
+                await ref
+                    .read(appDatabaseProvider)
+                    .settingsDao
+                    .put(key, on ? 'on' : 'off');
+                if (context.mounted && key == 'updates.auto' && !on) {
+                  await ref.read(updateProvider.notifier).syncAndroid();
+                }
+                if (context.mounted && (key == 'updates.beta' || on)) {
+                  await check();
+                }
+              } on Object {
+                if (context.mounted) {
+                  notice(context, l.storageFailed, kind: NoticeKind.error);
+                }
+              }
+            },
+    );
+    return Column(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.system_update_alt_rounded),
+          title: Text(l.appUpdates),
+          subtitle: Text(
+            [
+              current,
+              if (last != null) mat.formatCompactDate(last),
+              if (last != null)
+                mat.formatTimeOfDay(TimeOfDay.fromDateTime(last)),
+            ].join(' · '),
+          ),
+        ),
+        toggle('updates.auto', l.updateAuto, true),
+        toggle('updates.beta', l.updateBeta, current.contains('-')),
+        OutlinedButton.icon(
+          onPressed: state.status == UpdateStatus.checking ? null : check,
+          icon: const Icon(Icons.refresh),
+          label: Text(l.updateCheck),
+        ),
+        if (state.status == UpdateStatus.checking)
+          const LinearProgressIndicator(),
+        if (state.status == UpdateStatus.failed) Text(l.updateFailed),
+        if (state.status == UpdateStatus.invalid) Text(l.updateInvalid),
+        if (state.status == UpdateStatus.current) Text(l.updateLatest),
+        if (state.asset case final asset?)
+          TextButton(
+            onPressed: () => showRelease(context, asset),
+            child: Text([l.updateReady, asset.version.name].join(' · ')),
+          ),
       ],
     );
   }

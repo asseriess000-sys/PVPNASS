@@ -7,8 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
+import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
+import 'package:pvpnass/ui/widgets/power_sticker.dart';
+
+part 'power_dial.dart';
 
 final _program = FutureProvider<ui.FragmentProgram>(
   (ref) => ui.FragmentProgram.fromAsset('shaders/liquid.frag'),
@@ -19,9 +23,13 @@ class PowerEffect extends ConsumerStatefulWidget {
     required this.phase,
     required this.label,
     required this.onPressed,
+    this.preview,
+    this.thumbnail = false,
     super.key,
   });
   final VpnPhase phase;
+  final Map<String, String>? preview;
+  final bool thumbnail;
   final String label;
   final VoidCallback? onPressed;
   @override
@@ -45,8 +53,28 @@ class _PowerEffectState extends ConsumerState<PowerEffect>
 
   @override
   Widget build(BuildContext context) {
+    final style =
+        widget.preview ?? ref.watch<Map<String, String>>(studioProvider);
+    final kind = style['power'];
+    final sticker = stickerStyles.contains(kind);
+    final success = studioColor(style, 'onColor', PvColors.signal);
+    final haptics = ref.watch(optionProvider('ui.haptics')).value != 'off';
     final quality = ref.watch(glassQualityProvider);
-    final program = quality == GlassQuality.high
+    final connected = widget.phase == VpnPhase.connected;
+    final busy =
+        widget.phase == VpnPhase.connecting ||
+        widget.phase == VpnPhase.disconnecting;
+    final image =
+        style[busy
+            ? 'busy'
+            : connected
+            ? 'on'
+            : 'off'];
+    final dial =
+        _dials.contains(kind) &&
+        image == null &&
+        widget.phase != VpnPhase.error;
+    final program = quality == GlassQuality.high && !dial && !sticker
         ? ref.watch(_program).value
         : null;
     if (_loaded != program) {
@@ -54,12 +82,9 @@ class _PowerEffectState extends ConsumerState<PowerEffect>
       _loaded = program;
       _shader = program?.fragmentShader();
     }
-    final connected = widget.phase == VpnPhase.connected;
-    final busy =
-        widget.phase == VpnPhase.connecting ||
-        widget.phase == VpnPhase.disconnecting;
     final motion =
-        quality != GlassQuality.low &&
+        !widget.thumbnail &&
+        ref.watch(optionProvider('ui.glass')).value != 'low' &&
         !MediaQuery.disableAnimationsOf(context) &&
         ref.watch(optionProvider('ui.motion')).value != 'off';
     if (motion && (connected || busy)) {
@@ -67,6 +92,98 @@ class _PowerEffectState extends ConsumerState<PowerEffect>
     } else {
       _clock.stop();
     }
+    // У стикеров в режиме сцены цвет появляется при подключении.
+    Widget sceneColor(Widget child) =>
+        sticker && style['dynamic'] == 'on' && !connected && !busy
+        ? ColorFiltered(
+            colorFilter: const ColorFilter.matrix([
+              .2126,
+              .7152,
+              .0722,
+              0,
+              0,
+              .2126,
+              .7152,
+              .0722,
+              0,
+              0,
+              .2126,
+              .7152,
+              .0722,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+            ]),
+            child: child,
+          )
+        : child;
+    if (dial) {
+      final colors = Theme.of(context).colorScheme;
+      final accent = studioColor(style, 'onColor', accentOf(style));
+      final enabled = widget.onPressed != null;
+      final active = connected || busy;
+      final reduced = quality == GlassQuality.low;
+      return RepaintBoundary(
+        child: Semantics(
+          label: widget.label,
+          button: true,
+          enabled: enabled,
+          onTap: widget.onPressed,
+          excludeSemantics: true,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: active ? 1 : 0),
+            duration: motion
+                ? const Duration(milliseconds: 310)
+                : Duration.zero,
+            curve: Curves.easeOutCubic,
+            builder: (context, amount, tap) => sceneColor(
+              CustomPaint(
+                painter: _PowerDial(
+                  kind!,
+                  accent,
+                  amount,
+                  _clock,
+                  enabled: enabled || busy,
+                  busy: busy,
+                  dark: colors.brightness == Brightness.dark,
+                  glow: !reduced,
+                  animate: motion && active,
+                ),
+                child: tap,
+              ),
+            ),
+            child: SizedBox.square(
+              dimension: 116,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkResponse(
+                  key: const Key('power-action'),
+                  containedInkWell: true,
+                  customBorder: const CircleBorder(),
+                  onTap: enabled ? () => _press(haptics) : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final symbol = powerIcon(
+      style,
+      busy
+          ? 'busy'
+          : connected
+          ? 'on'
+          : 'off',
+      null,
+      label: widget.label,
+      animate: motion,
+      failed: widget.phase == VpnPhase.error,
+    );
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _clock,
@@ -74,7 +191,122 @@ class _PowerEffectState extends ConsumerState<PowerEffect>
           final t = motion ? _clock.value : 0.0;
           final colors = Theme.of(context).colorScheme;
           final enabled = widget.onPressed != null || busy;
-          final ring = enabled ? PvColors.ring : colors.outline;
+          final ring = !enabled
+              ? colors.outline
+              : connected
+              ? success
+              : colors.secondary;
+          Widget progress() => IgnorePointer(
+            child: Transform.rotate(
+              angle: 6 * math.pi * t,
+              child: CircularProgressIndicator(
+                value: motion ? .32 + .14 * math.sin(4 * math.pi * t) : .5,
+                strokeWidth: 2.4,
+                strokeCap: StrokeCap.round,
+                color: ring,
+              ),
+            ),
+          );
+          if (sticker && widget.phase != VpnPhase.error) {
+            return SizedBox.square(
+              dimension: 116,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Transform.translate(
+                    offset: Offset(
+                      0,
+                      connected || busy ? math.sin(t * math.pi * 2) * 4 : 0,
+                    ),
+                    child: sceneColor(child!),
+                  ),
+                  if (busy) progress(),
+                ],
+              ),
+            );
+          }
+          if (const {'aura', 'glass', 'minimal', 'solid'}.contains(kind) ||
+              style[busy
+                      ? 'busy'
+                      : connected
+                      ? 'on'
+                      : 'off'] !=
+                  null) {
+            return AnimatedContainer(
+              duration: motion
+                  ? const Duration(milliseconds: 340)
+                  : Duration.zero,
+              curve: Curves.easeOutCubic,
+              width: 116,
+              height: 116,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: kind == 'aura' && colors.brightness == Brightness.dark
+                    ? const RadialGradient(
+                        center: Alignment(0, -.26),
+                        radius: .68,
+                        colors: [Color(0xff171822), Color(0xff0c0d12)],
+                      )
+                    : kind == 'glass'
+                    ? LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          ring.withValues(alpha: .36),
+                          colors.surface.withValues(alpha: .4),
+                          ring.withValues(alpha: .08),
+                        ],
+                      )
+                    : null,
+                color:
+                    kind == 'glass' ||
+                        kind == 'aura' && colors.brightness == Brightness.dark
+                    ? null
+                    : kind == 'solid'
+                    ? colors.surface
+                    : kind == 'minimal'
+                    ? Colors.black
+                    : colors.surface,
+                border: Border.all(
+                  width: 1.6,
+                  color: kind == 'solid' || kind == 'minimal'
+                      ? Colors.transparent
+                      : ring.withValues(alpha: connected ? .95 : .36),
+                ),
+                boxShadow: [
+                  if (kind != 'minimal')
+                    BoxShadow(
+                      color: ring.withValues(alpha: connected ? .25 : .085),
+                      blurRadius: connected ? 28 : 10,
+                    ),
+                ],
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  if (busy) progress(),
+                  if (motion && connected && kind != 'minimal')
+                    IgnorePointer(
+                      child: Transform.scale(
+                        scale: 1 + .26 * t,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: success.withValues(
+                                alpha: .32 * math.sin(math.pi * t),
+                              ),
+                              width: 1.4,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }
           return Container(
             width: 116,
             height: 116,
@@ -86,9 +318,12 @@ class _PowerEffectState extends ConsumerState<PowerEffect>
               boxShadow: enabled
                   ? [
                       BoxShadow(
-                        color: PvColors.accentGlow.withValues(
-                          alpha: connected ? .28 : .13,
-                        ),
+                        color: ring.withValues(alpha: .28),
+                        blurRadius: 10,
+                        spreadRadius: 1,
+                      ),
+                      BoxShadow(
+                        color: ring.withValues(alpha: connected ? .32 : .21),
                         blurRadius:
                             28 +
                             (connected ? 6 * math.sin(t * 2 * math.pi) : 0),
@@ -99,9 +334,22 @@ class _PowerEffectState extends ConsumerState<PowerEffect>
             child: DecoratedBox(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: connected ? PvColors.ring : colors.surface,
+                gradient: RadialGradient(
+                  colors: [
+                    colors.surface,
+                    Color.alphaBlend(
+                      colors.primary.withValues(alpha: .22),
+                      colors.surface,
+                    ),
+                    Color.alphaBlend(
+                      colors.secondary.withValues(alpha: .55),
+                      colors.surface,
+                    ),
+                  ],
+                  stops: const [0, .8, 1],
+                ),
                 border: Border.all(
-                  color: connected ? PvColors.ring : colors.outlineVariant,
+                  color: enabled ? colors.secondary : colors.outlineVariant,
                   width: 2,
                 ),
               ),
@@ -111,12 +359,7 @@ class _PowerEffectState extends ConsumerState<PowerEffect>
                   child!,
                   if (busy)
                     IgnorePointer(
-                      child: SizedBox.square(
-                        dimension: 96,
-                        child: CircularProgressIndicator(
-                          value: motion ? (0.15 + 0.7 * t) : 0.5,
-                        ),
-                      ),
+                      child: SizedBox.square(dimension: 96, child: progress()),
                     ),
                   if (_shader case final shader? when enabled)
                     IgnorePointer(
@@ -134,30 +377,44 @@ class _PowerEffectState extends ConsumerState<PowerEffect>
           style: IconButton.styleFrom(
             minimumSize: const Size.square(96),
             foregroundColor: connected
+                ? success
+                : kind == 'minimal'
                 ? Colors.white
+                : style['power'] == 'aura'
+                ? Theme.of(context).colorScheme.onSurface.withValues(alpha: .85)
                 : Theme.of(context).colorScheme.secondary,
             backgroundColor: Colors.transparent,
             disabledBackgroundColor: Colors.transparent,
           ),
-          iconSize: 44,
-          onPressed: widget.onPressed == null
-              ? null
-              : () {
-                  if (defaultTargetPlatform == TargetPlatform.android) {
-                    unawaited(HapticFeedback.selectionClick());
-                  }
-                  widget.onPressed!();
-                },
-          icon: Icon(switch (widget.phase) {
-            VpnPhase.error => Icons.refresh,
-            VpnPhase.connected => Icons.check,
-            VpnPhase.connecting ||
-            VpnPhase.disconnecting => Icons.hourglass_top,
-            VpnPhase.disconnected => Icons.power_settings_new,
-          }, semanticLabel: widget.label),
+          iconSize: kind == 'aura' ? 52 : 44,
+          onPressed: widget.onPressed == null ? null : () => _press(haptics),
+          icon: AnimatedSwitcher(
+            duration: motion
+                ? const Duration(milliseconds: 290)
+                : Duration.zero,
+            switchInCurve: Curves.easeOutCubic,
+            transitionBuilder: (icon, v) => FadeTransition(
+              opacity: v,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: .78, end: 1).animate(v),
+                child: icon,
+              ),
+            ),
+            child: KeyedSubtree(
+              key: ValueKey((widget.phase, kind)),
+              child: symbol,
+            ),
+          ),
         ),
       ),
     );
+  }
+
+  void _press(bool haptics) {
+    if (haptics && defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(HapticFeedback.selectionClick());
+    }
+    widget.onPressed?.call();
   }
 }
 
@@ -179,4 +436,50 @@ class _Liquid extends CustomPainter {
   @override
   bool shouldRepaint(_Liquid old) =>
       old.shader != shader || old.time != time || old.connected != connected;
+}
+
+IconData powerSymbol(Map<String, String> style) => switch (style['power']) {
+  'bolt' => Icons.bolt_rounded,
+  'shield' => Icons.shield_outlined,
+  'aura' => Icons.power_settings_new_rounded,
+  _ => Icons.power_settings_new,
+};
+
+Widget powerIcon(
+  Map<String, String> style,
+  String state,
+  Color? color, {
+  String? label,
+  bool animate = true,
+  bool failed = false,
+}) {
+  final normal = Icon(
+    failed
+        ? Icons.refresh
+        : state == 'busy'
+        ? Icons.hourglass_top
+        : powerSymbol(style),
+    color: color,
+    semanticLabel: label,
+  );
+  final id = style[state];
+  if (!failed && id == null && stickerStyles.contains(style['power'])) {
+    return Semantics(
+      label: label,
+      child: PowerSticker(
+        style['power']!,
+        state,
+        size: color == null ? 90 : 44,
+        animate: animate,
+      ),
+    );
+  }
+  if (id == null || failed) return normal;
+  return Semantics(
+    label: label,
+    child: SizedBox.square(
+      dimension: color == null ? 72 : 52,
+      child: StudioPicture(id, fallback: normal),
+    ),
+  );
 }

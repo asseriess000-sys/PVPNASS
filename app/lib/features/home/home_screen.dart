@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/app/app_updates.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
@@ -14,25 +16,41 @@ import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
 import 'package:pvpnass/features/home/appearance_settings.dart';
+import 'package:pvpnass/features/home/choose_server.dart';
 import 'package:pvpnass/features/home/connection_card.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/home/server_folders.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/features/home/server_tile.dart';
 import 'package:pvpnass/features/home/workspace_shell.dart';
 import 'package:pvpnass/features/import/import_dialog.dart';
+import 'package:pvpnass/features/settings/about_panel.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
-import 'package:pvpnass/ui/widgets/glass_card.dart';
+import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
 
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
+  @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  bool _serversOpen = false;
+  void _showServers() => setState(() => _serversOpen = true);
+  void _showHome() {
+    // Уведомление о замере не должно закрывать выбор сервера на главной.
+    if (_serversOpen) ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    setState(() => _serversOpen = false);
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final servers = ref.watch(serverListProvider);
@@ -42,7 +60,18 @@ class HomeScreen extends ConsumerWidget {
           barrierDismissible: false,
           builder: (_) => ImportDialog(source: source),
         );
+    final narrow = MediaQuery.sizeOf(context).width < 680;
+    final aura =
+        ref.watch(auraProvider) && (servers.value?.isNotEmpty ?? false);
+    final hideBrand = aura && ref.watch(studioProvider)['logo'] == 'off';
+    final listOpen =
+        narrow && _serversOpen && (servers.value?.isNotEmpty ?? false);
+    final phone = aura && narrow;
     return WorkspaceShell(
+      onServers: narrow && (servers.value?.isNotEmpty ?? false)
+          ? _showServers
+          : null,
+      onHome: _showHome,
       onImport: openImport,
       home: GlowBackground(
         child: SafeArea(
@@ -54,63 +83,148 @@ class HomeScreen extends ConsumerWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1280),
               child: Padding(
-                padding: const EdgeInsets.all(PvSpace.md),
+                padding: phone
+                    ? listOpen
+                          ? const EdgeInsets.fromLTRB(16, 10, 16, 0)
+                          : const EdgeInsets.fromLTRB(20, 6, 20, 18)
+                    : const EdgeInsets.all(PvSpace.md),
                 child: Column(
                   children: [
-                    Row(
-                      children: [
-                        Image.asset(
-                          'assets/images/logo.png',
-                          cacheWidth:
-                              (48 * MediaQuery.devicePixelRatioOf(context))
-                                  .ceil(),
-                          width: 44,
-                          height: 44,
-                          excludeFromSemantics: true,
-                        ),
-                        const SizedBox(width: PvSpace.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l.appTitle,
-                                style: theme.textTheme.titleLarge?.copyWith(
-                                  fontSize: 22,
-                                ),
-                              ),
-                              Text(
-                                l.appSubtitle,
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          icon: Icon(Icons.tune, semanticLabel: l.appearance),
-                          onPressed: () => showDialog<void>(
-                            context: context,
-                            builder: (context) => AlertDialog(
-                              title: Text(
-                                AppLocalizations.of(context).appearance,
-                              ),
-                              scrollable: true,
-                              content: const AppearanceSettings(),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(context),
-                                  child: Text(
-                                    MaterialLocalizations.of(context)
-                                        .closeButtonLabel,
+                    if (!listOpen)
+                      Row(
+                        children: [
+                          if (!hideBrand)
+                            Image.asset(
+                              'assets/images/logo.png',
+                              cacheWidth:
+                                  (48 * MediaQuery.devicePixelRatioOf(context))
+                                      .ceil(),
+                              width: phone
+                                  ? 30
+                                  : aura
+                                  ? 32
+                                  : 44,
+                              height: phone
+                                  ? 30
+                                  : aura
+                                  ? 32
+                                  : 44,
+                              excludeFromSemantics: true,
+                            ),
+                          SizedBox(width: phone ? 10 : PvSpace.sm),
+                          Expanded(
+                            child: hideBrand
+                                ? const SizedBox.shrink()
+                                : aura
+                                ? Wrap(
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 6,
+                                    children: [
+                                      Text(
+                                        l.appTitle,
+                                        style: theme.textTheme.titleMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                              letterSpacing: phone ? .92 : .6,
+                                              fontSize: phone ? 15 : null,
+                                            ),
+                                      ),
+                                      Text(
+                                        ref.watch(displayVersionProvider),
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(fontSize: 11),
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        l.appTitle,
+                                        style: theme.textTheme.titleLarge
+                                            ?.copyWith(fontSize: 22),
+                                      ),
+                                      Text(
+                                        l.appSubtitle,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                    ],
                                   ),
+                          ),
+                          if (ref.watch(updateProvider).asset case final asset?)
+                            if (MediaQuery.sizeOf(context).width >= 550)
+                              FilledButton.icon(
+                                onPressed: () => showRelease(context, asset),
+                                icon: const Icon(
+                                  Icons.system_update_alt_rounded,
                                 ),
-                              ],
+                                label: Text(
+                                  [
+                                    l.updateReady,
+                                    asset.version.name,
+                                  ].join(' · '),
+                                ),
+                              )
+                            else
+                              IconButton.filled(
+                                onPressed: () => showRelease(context, asset),
+                                icon: Icon(
+                                  Icons.system_update_alt_rounded,
+                                  semanticLabel: l.updateReady,
+                                ),
+                              ),
+                          if (!aura)
+                            IconButton(
+                              icon: Icon(
+                                Icons.tune,
+                                semanticLabel: l.appearance,
+                              ),
+                              onPressed: () => showDialog<void>(
+                                context: context,
+                                builder: (context) => AlertDialog(
+                                  title: Text(
+                                    AppLocalizations.of(context).appearance,
+                                  ),
+                                  scrollable: true,
+                                  content: const SizedBox(
+                                    width: 440,
+                                    child: AppearanceSettings(),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(context),
+                                      child: Text(
+                                        MaterialLocalizations.of(context)
+                                            .closeButtonLabel,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          Builder(
+                            builder: (ctx) => IconButton.outlined(
+                              style: IconButton.styleFrom(
+                                side: BorderSide(
+                                  color: theme.colorScheme.onSurfaceVariant
+                                      .withValues(alpha: .36),
+                                ),
+                              ),
+                              tooltip: l.quickMenu,
+                              icon: const Icon(Icons.menu_rounded),
+                              onPressed: () => Scaffold.of(ctx).openEndDrawer(),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: PvSpace.md),
+                        ],
+                      ),
+                    if (!listOpen)
+                      SizedBox(
+                        height: MediaQuery.sizeOf(context).width < 900
+                            ? 6
+                            : PvSpace.md,
+                      ),
                     Expanded(
                       child: servers.when(
                         error: (_, _) => Center(child: Text(l.storageFailed)),
@@ -118,7 +232,13 @@ class HomeScreen extends ConsumerWidget {
                             const Center(child: CircularProgressIndicator()),
                         data: (rows) => rows.isEmpty
                             ? _Welcome(openImport)
-                            : _Dashboard(rows: rows, onImport: openImport),
+                            : _Dashboard(
+                                rows: rows,
+                                onImport: openImport,
+                                listOpen: listOpen,
+                                openServers: narrow ? _showServers : null,
+                                closeServers: _showHome,
+                              ),
                       ),
                     ),
                   ],
@@ -145,7 +265,8 @@ class _Welcome extends ConsumerWidget {
       child: SingleChildScrollView(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 580),
-          child: GlassCard(
+          child: Frost(
+            padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -323,7 +444,16 @@ class _Welcome extends ConsumerWidget {
 }
 
 class _Dashboard extends ConsumerStatefulWidget {
-  const _Dashboard({required this.rows, required this.onImport});
+  const _Dashboard({
+    required this.rows,
+    required this.onImport,
+    required this.listOpen,
+    required this.openServers,
+    required this.closeServers,
+  });
+  final bool listOpen;
+  final VoidCallback? openServers;
+  final VoidCallback closeServers;
   final List<ServerNodeRow> rows;
   final VoidCallback onImport;
 
@@ -332,6 +462,7 @@ class _Dashboard extends ConsumerStatefulWidget {
 }
 
 class _DashboardState extends ConsumerState<_Dashboard> {
+  bool _filters = false;
   String _query = '';
   int _tab = 0;
   final _search = TextEditingController();
@@ -504,7 +635,16 @@ class _DashboardState extends ConsumerState<_Dashboard> {
   }
 
   int _group = -1;
-  int _sort = 0;
+  bool _picking = false;
+  void _finishPicking() {
+    setState(() {
+      _picking = false;
+      _tab = 1;
+      _search.clear();
+      _query = '';
+    });
+  }
+
   bool _measuring = false;
   int _batch = 0;
   int _completed = 0;
@@ -553,6 +693,67 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       if (widget.rows.any((r) => r.subscriptionId == null)) 0: l.manualGroup,
       for (final s in subs) s.id: s.name,
     };
+    final folders = decodeFolders(ref.watch(optionProvider(folderKey)).value);
+    final titles = folders.keys.toList();
+    final selectedFolder =
+        _tab >= customTabStart && _tab - customTabStart < titles.length
+        ? titles[_tab - customTabStart]
+        : null;
+    final ids = folders[selectedFolder];
+    Future<void> changeFolder([String? name]) async {
+      final result = await editServerFolder(
+        context,
+        folders,
+        widget.rows,
+        sources,
+        name: name,
+      );
+      if (result == null || !mounted) return;
+      try {
+        await ref
+            .read(appDatabaseProvider)
+            .settingsDao
+            .put(
+              folderKey,
+              jsonEncode(
+                result.map((key, value) => MapEntry(key, value.toList())),
+              ),
+            );
+        if (mounted) {
+          setState(() {
+            _tab = result.length < folders.length
+                ? 0
+                : customTabStart +
+                      (name == null ? result.length - 1 : titles.indexOf(name));
+            _picking = false;
+            _query = '';
+            _search.clear();
+            _group = -1;
+          });
+        }
+      } on Object {
+        if (context.mounted) {
+          notice(context, l.storageFailed, kind: NoticeKind.error);
+        }
+      }
+    }
+
+    final available = availableTabs(
+      widget.rows.where(
+        (row) => _group == -1 || (row.subscriptionId ?? 0) == _group,
+      ),
+    );
+    final hiddenValue = ref.watch(optionProvider('ui.hiddenTabs')).value;
+    if (hiddenTabs(hiddenValue).contains(_tab) ||
+        _tab < customTabStart && !available.contains(_tab) ||
+        _tab >= customTabStart && selectedFolder == null) {
+      _tab = 0;
+    }
+    final sort = switch (ref.watch(optionProvider('ui.sort')).value) {
+      '1' => 1,
+      '2' => 2,
+      _ => 0,
+    };
     final options = <int, ServerGroup>{};
     final candidates = <ServerNodeRow>[];
     final targets = <ServerNodeRow>[];
@@ -560,11 +761,11 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       final first = group.first;
       if (_group != -1 && (first.subscriptionId ?? 0) != _group) continue;
       if (first.kind != NodeRows.kindServer) {
-        if (_tab == 0 && _sort == 0 && _query.isEmpty) candidates.add(first);
+        if (_tab == 0 && sort == 0 && _query.isEmpty) candidates.add(first);
         continue;
       }
       final variants = group.variants
-          .where((r) => _tab != 1 || r.isFavorite)
+          .where((r) => inFolder(r, _tab, ids))
           .toList();
       if (variants.isEmpty) continue;
       final matches = variants
@@ -606,12 +807,12 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     final visible = candidates
         .where((r) => _tab != 2 || delay(r) != null)
         .toList();
-    if (_sort != 0 || _tab == 2) {
+    if (sort != 0 || _tab == 2) {
       final names = {
         for (final row in visible) row.id: _name(row.name).sortKey,
       };
       visible.sort((a, b) {
-        if (_sort == 2 || _tab == 2) {
+        if (sort == 2 || _tab == 2) {
           final d = (delay(a) ?? 0x7fffffff).compareTo(delay(b) ?? 0x7fffffff);
           if (d != 0) return d;
         }
@@ -619,6 +820,14 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       });
       if (_tab == 2 && visible.length > 5) visible.length = 5;
     }
+    ServerNodeRow? bestRow;
+    if (_tab >= 2) {
+      for (final item in targets) {
+        final ms = delay(item);
+        if (ms != null && ms < (delay(bestRow) ?? 0x7fffffff)) bestRow = item;
+      }
+    }
+    final best = bestRow;
     final subscription = subs
         .where((s) => s.id == current?.subscriptionId)
         .firstOrNull;
@@ -629,18 +838,45 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         : subscription;
     // Стрелка относится к показанной подписке. Когда карточки нет,
     // сохраняем выбор источника и замер вручную добавленных серверов.
-    final refreshTargets = shownSub != null
+    final refreshTargets = widget.listOpen
+        ? (filteredSub != null
+              ? [filteredSub]
+              : _group == 0
+              ? <SubscriptionRow>[]
+              : subs)
+        : shownSub != null
         ? [shownSub]
         : _group == 0
         ? <SubscriptionRow>[]
         : filteredSub != null
         ? [filteredSub]
         : subs;
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final separate = widget.openServers != null;
+    final homeOnly = separate && !widget.listOpen;
+    final pingTargets = homeOnly
+        ? widget.rows
+              .where(
+                (row) =>
+                    row.kind == NodeRows.kindServer &&
+                    (current == null ||
+                        row.subscriptionId == current.subscriptionId) &&
+                    (row.address != 'demo.invalid' || engine is! SessionEngine),
+              )
+              .toList()
+        : targets;
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (refreshTargets.isNotEmpty)
           IconButton(
+            style: widget.listOpen
+                ? IconButton.styleFrom(
+                    side: BorderSide(
+                      color: theme.colorScheme.onSurface.withValues(alpha: .23),
+                    ),
+                  )
+                : null,
             onPressed: _refreshing || _measuring
                 ? null
                 : () => _refresh(refreshTargets, current?.subscriptionId),
@@ -663,16 +899,27 @@ class _DashboardState extends ConsumerState<_Dashboard> {
           hint: _measuring
               ? l.pingStop
               : engine is SessionEngine
-              ? l.pingScope(targets.length)
+              ? l.pingScope(pingTargets.length)
               : l.demoPing,
           child: IconButton(
+            style: widget.listOpen
+                ? IconButton.styleFrom(
+                    side: BorderSide(
+                      color: theme.colorScheme.onSurface.withValues(alpha: .23),
+                    ),
+                  )
+                : null,
             onPressed: _measuring
                 ? _cancel
-                : targets.isEmpty || _refreshing
+                : pingTargets.isEmpty || _refreshing
                 ? null
-                : () => _run(targets, measure),
+                : () => _run(pingTargets, measure),
             icon: Icon(
-              _measuring ? Icons.stop_circle_outlined : Icons.speed,
+              _measuring
+                  ? Icons.stop_circle_outlined
+                  : widget.listOpen
+                  ? Icons.bolt_rounded
+                  : Icons.speed,
               color: _measuring ? theme.colorScheme.secondary : null,
               semanticLabel: _measuring
                   ? l.pingProgress(_completed, _total)
@@ -684,27 +931,87 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     );
     final connection = ConnectionCard(
       node: current,
+      openServers: widget.openServers,
+      pingCurrent:
+          current == null ||
+              _measuring ||
+              _refreshing ||
+              (current.address == 'demo.invalid' && engine is SessionEngine)
+          ? null
+          : () => _run([current], measure),
       subscription: shownSub,
-      actions: actions,
+      actions: wide && ref.watch(auraProvider)
+          ? const SizedBox.shrink()
+          : actions,
+      hasPendingAction: _measuring || _refreshing,
       delay: delay(current),
       balanced:
           current != null && _groups.any((g) => g.balancer?.id == current.id),
     );
+    if (homeOnly) {
+      return Reveal(
+        back: true,
+        key: const ValueKey('aura-home'),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final bottom = MediaQuery.paddingOf(context).bottom;
+            return SingleChildScrollView(
+              key: const PageStorageKey('connection-view'),
+              padding: EdgeInsets.only(bottom: bottom + 6),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (box.maxHeight - bottom - 6).clamp(
+                    0,
+                    double.infinity,
+                  ),
+                ),
+                child: connection,
+              ),
+            );
+          },
+        ),
+      );
+    }
     final header = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 12, 14),
+      padding: wide
+          ? const EdgeInsets.fromLTRB(16, 8, 12, 14)
+          : const EdgeInsets.fromLTRB(0, 2, 0, 10),
       child: Column(
         children: [
           Row(
             children: [
+              if (widget.listOpen)
+                IconButton.outlined(
+                  key: const Key('back-home'),
+                  onPressed: _picking ? _finishPicking : widget.closeServers,
+                  icon: const Icon(Icons.chevron_left_rounded),
+                ),
+              if (widget.listOpen) const SizedBox(width: 2),
               Expanded(
                 child: Text(
                   l.serverList,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleLarge,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    letterSpacing: .62,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-              if (sources.length > 1)
+              if (widget.listOpen || wide && ref.watch(auraProvider)) actions,
+              if (!wide && !widget.listOpen)
+                IconButton(
+                  onPressed: () => setState(() => _filters = !_filters),
+                  icon: Icon(
+                    Icons.search,
+                    semanticLabel: l.searchServers,
+                    color: _filters || _query.isNotEmpty || _tab != 0
+                        ? theme.colorScheme.secondary
+                        : null,
+                  ),
+                ),
+              if (sources.length > 1 &&
+                  (!widget.listOpen || MediaQuery.sizeOf(context).width >= 410))
                 PopupMenuButton<int>(
                   icon: Icon(
                     Icons.filter_list,
@@ -722,36 +1029,58 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                       ),
                   ],
                 ),
-              PopupMenuButton<int>(
-                initialValue: _sort,
-                icon: Icon(Icons.sort, semanticLabel: l.sortTooltip),
-                enabled: _tab != 2,
-                onSelected: (v) => setState(() => _sort = v),
-                itemBuilder: (_) => [
-                  for (final (i, t) in [
-                    l.sortOrder,
-                    l.sortName,
-                    l.sortPing,
-                  ].indexed)
-                    PopupMenuItem(value: i, child: Text(t)),
-                ],
-              ),
-              IconButton(
-                onPressed: widget.onImport,
-                style: IconButton.styleFrom(
-                  backgroundColor: theme.colorScheme.primary,
-                  foregroundColor: theme.colorScheme.onPrimary,
+              IconButton.outlined(
+                icon: Icon(
+                  widget.listOpen ? Icons.swap_vert_rounded : Icons.sort,
+                  semanticLabel: l.sortTooltip,
                 ),
-                icon: Icon(Icons.add, semanticLabel: l.importTitle),
+                onPressed: () => configureServerList(
+                  context,
+                  ref,
+                  fast: _tab == 2,
+                  available: available,
+                  aura: ref.read(auraProvider),
+                ),
               ),
+              if (!widget.listOpen && !wide)
+                IconButton(
+                  onPressed: widget.onImport,
+                  style: IconButton.styleFrom(
+                    backgroundColor: theme.colorScheme.primary,
+                    foregroundColor: theme.colorScheme.onPrimary,
+                  ),
+                  icon: Icon(Icons.add, semanticLabel: l.importTitle),
+                ),
             ],
           ),
+          if (sources.length > 1 &&
+              widget.listOpen &&
+              MediaQuery.sizeOf(context).width < 410)
+            DropdownButton<int>(
+              isExpanded: true,
+              value: _group,
+              items: [
+                for (final item in {-1: l.allGroups, ...sources}.entries)
+                  DropdownMenuItem(
+                    value: item.key,
+                    child: Text(
+                      item.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _group = v ?? -1),
+            ),
           if (_measuring) ...[
             Align(
               alignment: AlignmentDirectional.centerEnd,
-              child: TextButton(
-                onPressed: _cancel,
-                child: Text(l.pingProgress(_completed, _total)),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  l.pingProgress(_completed, _total),
+                  style: theme.textTheme.bodySmall,
+                ),
               ),
             ),
             LinearProgressIndicator(
@@ -759,7 +1088,8 @@ class _DashboardState extends ConsumerState<_Dashboard> {
               semanticsLabel: l.measureLatency,
             ),
           ],
-          if (sources[_group] case final title?)
+          if (sources[_group] case final title?
+              when !widget.listOpen || MediaQuery.sizeOf(context).width >= 410)
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: InputChip(
@@ -767,39 +1097,104 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                 onDeleted: () => setState(() => _group = -1),
               ),
             ),
-          const SizedBox(height: 8),
-          ServerTabs(index: _tab, onChanged: (i) => setState(() => _tab = i)),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _search,
-            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurface,
-            ),
-            decoration: InputDecoration(
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              hintText: l.searchServers,
-              hintStyle: theme.textTheme.bodyMedium,
-              prefixIcon: const Icon(Icons.search, size: 20),
-              prefixIconConstraints: const BoxConstraints(minWidth: 40),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: Icon(
-                        Icons.close,
-                        size: 18,
-                        semanticLabel: MaterialLocalizations.of(context)
-                            .clearButtonTooltip,
-                      ),
-                      onPressed: () => setState(() {
-                        _search.clear();
-                        _query = '';
-                      }),
+          if (wide || widget.listOpen || _filters) ...[
+            SizedBox(height: widget.listOpen ? 20 : 15),
+            if (_picking)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.favorite_border_rounded),
+                  title: Text(l.selectFavorites),
+                  trailing: FilledButton(
+                    onPressed: _finishPicking,
+                    child: Text(
+                      MaterialLocalizations.of(context).okButtonLabel,
                     ),
+                  ),
+                ),
+              )
+            else
+              ServerTabs(
+                available: available,
+                index: _tab,
+                folders: titles,
+                onAdd: changeFolder,
+                onEdit: selectedFolder == null
+                    ? null
+                    : () => changeFolder(selectedFolder),
+                onChanged: (i) => setState(() => _tab = i),
+              ),
+            SizedBox(height: widget.listOpen ? 13 : 12),
+            TextField(
+              key: const Key('server-search'),
+              controller: _search,
+              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurface,
+              ),
+              decoration: InputDecoration(
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(
+                  vertical: widget.listOpen ? 16 : 12,
+                ),
+                fillColor: theme.colorScheme.surface.withValues(alpha: .21),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(26),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(26),
+                  borderSide: BorderSide(
+                    color: theme.colorScheme.onSurface.withValues(alpha: .22),
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(26),
+                  borderSide: BorderSide(color: theme.colorScheme.secondary),
+                ),
+                hintText: widget.listOpen ? l.queryHint : l.searchServers,
+                hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                  letterSpacing: .8,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                prefixIcon: const Icon(Icons.search, size: 20),
+                prefixIconConstraints: const BoxConstraints(minWidth: 46),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: Icon(
+                          Icons.close,
+                          size: 18,
+                          semanticLabel: MaterialLocalizations.of(context)
+                              .clearButtonTooltip,
+                        ),
+                        onPressed: () => setState(() {
+                          _search.clear();
+                          _query = '';
+                        }),
+                      ),
+              ),
             ),
-          ),
+          ],
         ],
+      ),
+    );
+    final bestOption = SliverToBoxAdapter(
+      child: Semantics(
+        hint: l.measuredHint,
+        child: ListTile(
+          key: const Key('pick-best'),
+          leading: Icon(Icons.bolt_rounded, color: theme.colorScheme.secondary),
+          title: Text(l.bestMeasured),
+          subtitle: best == null ? null : ServerName(best.name, maxLines: 1),
+          trailing: best == null ? null : Text(l.delayValue(delay(best)!)),
+          onTap: best == null || _measuring || _refreshing
+              ? null
+              : () => chooseServer(
+                  context,
+                  ref,
+                  best.id,
+                  widget.listOpen ? widget.closeServers : null,
+                ),
+        ),
       ),
     );
     final rows = visible.isEmpty
@@ -810,7 +1205,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                 children: [
                   Icon(
                     _tab == 1
-                        ? Icons.star_outline_rounded
+                        ? Icons.favorite_border_rounded
                         : _tab == 2
                         ? Icons.speed_rounded
                         : Icons.search_off_rounded,
@@ -825,7 +1220,20 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                         : l.noResults,
                     textAlign: TextAlign.center,
                   ),
-                  if (_query.isNotEmpty || _group != -1 || _tab != 0)
+                  if (_tab == 1 && _query.isEmpty && _group == -1)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: FilledButton.icon(
+                        key: const Key('add-favorites'),
+                        icon: const Icon(Icons.add),
+                        label: Text(l.addLocations),
+                        onPressed: () => setState(() {
+                          _tab = 0;
+                          _picking = true;
+                        }),
+                      ),
+                    )
+                  else if (_query.isNotEmpty || _group != -1 || _tab != 0)
                     TextButton(
                       onPressed: () => setState(() {
                         _tab = 0;
@@ -860,14 +1268,23 @@ class _DashboardState extends ConsumerState<_Dashboard> {
               }
               return Material(
                 type: MaterialType.transparency,
-                key: ValueKey(row.id),
+                // Ссылка и JSON занимают одну строку. Сохраняем её контекст
+                // до возврата на главный экран после смены варианта.
+                key: ValueKey(options[row.id]!.first.id),
                 child: ServerTile(
+                  pickFavorites: _picking,
                   row: row,
+                  onSelected: widget.listOpen ? widget.closeServers : null,
                   group: options[row.id]!,
                   selected: selectedId == row.id,
                   active: active,
                   delay: delay(row),
-                  measure: _measuring ? null : measure,
+                  measure: _measuring || _refreshing
+                      ? null
+                      : (target) async {
+                          await _run([target], measure);
+                          return delay(_byId[target.id]);
+                        },
                   testing: options[row.id]!.variants.any(
                     (v) => _testing.contains(v.id),
                   ),
@@ -875,67 +1292,131 @@ class _DashboardState extends ConsumerState<_Dashboard> {
               );
             },
           );
-    if (MediaQuery.sizeOf(context).width >= 900) {
+    if (widget.listOpen) {
+      final bottom = MediaQuery.paddingOf(context).bottom;
+      return Reveal(
+        key: const ValueKey('aura-servers'),
+        child: PopScope(
+          canPop: !TickerMode.valuesOf(context).enabled,
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped && TickerMode.valuesOf(context).enabled) {
+              if (_picking) {
+                _finishPicking();
+                return;
+              }
+              widget.closeServers();
+            }
+          },
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final fixed =
+                  box.maxHeight - bottom > 460 &&
+                  MediaQuery.textScalerOf(context).scale(14) <= 18;
+              final list = CustomScrollView(
+                key: const PageStorageKey('server-list'),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  if (!fixed) SliverToBoxAdapter(child: header),
+                  if (best != null && _tab >= 2) bestOption,
+                  rows,
+                  SliverToBoxAdapter(child: SizedBox(height: bottom + 8)),
+                ],
+              );
+              return fixed
+                  ? Column(
+                      children: [
+                        header,
+                        Expanded(child: list),
+                      ],
+                    )
+                  : list;
+            },
+          ),
+        ),
+      );
+    }
+    if (wide) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: SingleChildScrollView(primary: false, child: connection),
+            child: LayoutBuilder(
+              builder: (_, box) => SingleChildScrollView(
+                primary: false,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: box.maxHeight),
+                  child: connection,
+                ),
+              ),
+            ),
           ),
           const SizedBox(width: 20),
           Expanded(
-            child: GlassCard(
-              padding: EdgeInsets.zero,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final fixed =
-                      constraints.maxHeight > 450 &&
-                      MediaQuery.textScalerOf(context).scale(14) <= 18;
-                  final list = CustomScrollView(
-                    slivers: [
-                      if (!fixed) SliverToBoxAdapter(child: header),
-                      rows,
-                    ],
-                  );
-                  return fixed
-                      ? Column(
-                          children: [
-                            header,
-                            Expanded(child: list),
-                          ],
-                        )
-                      : list;
-                },
+            child: Frost(
+              radius: 28,
+              child: BackdropGroup(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final fixed =
+                        constraints.maxHeight > 450 &&
+                        MediaQuery.textScalerOf(context).scale(14) <= 18;
+                    final list = CustomScrollView(
+                      slivers: [
+                        if (!fixed) SliverToBoxAdapter(child: header),
+                        if (best != null && _tab >= 2) bestOption,
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                          sliver: rows,
+                        ),
+                      ],
+                    );
+                    return fixed
+                        ? Column(
+                            children: [
+                              header,
+                              Expanded(child: list),
+                            ],
+                          )
+                        : list;
+                  },
+                ),
               ),
             ),
           ),
         ],
       );
     }
-    // Один список на всю высоту окна — колёсико не застревает между панелями.
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(child: connection),
-        const SliverToBoxAdapter(child: SizedBox(height: 14)),
-        DecoratedSliver(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(PvRadii.md),
-            border: Border.all(color: theme.colorScheme.outlineVariant),
-          ),
-          sliver: SliverMainAxisGroup(
-            slivers: [
-              SliverToBoxAdapter(child: header),
-              rows,
-              const SliverToBoxAdapter(child: SizedBox(height: 6)),
-            ],
-          ),
-        ),
-        // extendBody сообщает высоту меню вместе с областью системных жестов.
-        SliverToBoxAdapter(
-          child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
-        ),
-      ],
+    // Отдельная область прокрутки для длинного объявления и крупного шрифта.
+    // Список узлов не двигает кнопку и сводку подписки.
+    return LayoutBuilder(
+      builder: (context, box) {
+        final bottom = MediaQuery.paddingOf(context).bottom;
+        final available = box.maxHeight - bottom;
+        final list = CustomScrollView(
+          key: const PageStorageKey('server-list'),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverToBoxAdapter(child: header),
+            if (best != null && _tab >= 2) bestOption,
+            rows,
+            SliverToBoxAdapter(child: SizedBox(height: bottom + 6)),
+          ],
+        );
+        if (available < 230 || MediaQuery.viewInsetsOf(context).bottom > 0) {
+          return list;
+        }
+        return Column(
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: available * .73),
+              child: SingleChildScrollView(primary: false, child: connection),
+            ),
+            const SizedBox(height: 4),
+            Expanded(child: list),
+          ],
+        );
+      },
     );
   }
 }

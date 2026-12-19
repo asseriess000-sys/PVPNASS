@@ -2,8 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
+import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/home/theme_studio.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 
 class AppearanceSettings extends ConsumerWidget {
   const AppearanceSettings({super.key});
@@ -15,6 +18,39 @@ class AppearanceSettings extends ConsumerWidget {
     final controller = ref.read(appPreferencesProvider.notifier);
     final labelStyle = Theme.of(context).textTheme.labelLarge;
 
+    final colors = Theme.of(context).colorScheme;
+    Widget options<T extends Enum>(
+      Key key,
+      T selected,
+      Map<T, String> values,
+      ValueChanged<T> change,
+    ) => Wrap(
+      key: key,
+      spacing: 7,
+      runSpacing: 2,
+      children: [
+        for (final item in values.entries)
+          ChoiceChip(
+            shape: const StadiumBorder(),
+            label: Text(item.value),
+            labelStyle: TextStyle(
+              color: selected == item.key ? colors.secondary : colors.onSurface,
+              fontSize: 13,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            side: BorderSide(
+              color: selected == item.key
+                  ? colors.secondary.withValues(alpha: .58)
+                  : colors.onSurface.withValues(alpha: .16),
+            ),
+            selectedColor: colors.secondary.withValues(alpha: .16),
+            backgroundColor: colors.surface.withValues(alpha: .14),
+            selected: selected == item.key,
+            showCheckmark: false,
+            onSelected: (_) => change(item.key),
+          ),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.all(PvSpace.md),
       child: Column(
@@ -22,58 +58,148 @@ class AppearanceSettings extends ConsumerWidget {
         children: [
           Text(l10n.settingsLanguage, style: labelStyle),
           const SizedBox(height: PvSpace.sm),
-          SegmentedButton<LanguagePreference>(
-            key: const Key('language-selector'),
-            direction:
-                MediaQuery.textScalerOf(context).scale(14) > 18 ||
-                    MediaQuery.sizeOf(context).width < 500
-                ? Axis.vertical
-                : Axis.horizontal,
-            showSelectedIcon: false,
-            segments: [
-              ButtonSegment(
-                value: LanguagePreference.system,
-                label: Text(l10n.languageSystem),
-              ),
-              ButtonSegment(
-                value: LanguagePreference.russian,
-                label: Text(l10n.languageRussian),
-              ),
-              ButtonSegment(
-                value: LanguagePreference.english,
-                label: Text(l10n.languageEnglish),
-              ),
-            ],
-            selected: {prefs.language},
-            onSelectionChanged: (s) => controller.setLanguage(s.single),
-          ),
+          options(const Key('language-selector'), prefs.language, {
+            LanguagePreference.system: l10n.languageSystem,
+            LanguagePreference.russian: l10n.languageRussian,
+            LanguagePreference.english: l10n.languageEnglish,
+          }, controller.setLanguage),
           const SizedBox(height: PvSpace.md),
           Text(l10n.settingsTheme, style: labelStyle),
           const SizedBox(height: PvSpace.sm),
-          SegmentedButton<ThemePreference>(
-            key: const Key('theme-selector'),
-            direction:
-                MediaQuery.textScalerOf(context).scale(14) > 18 ||
-                    MediaQuery.sizeOf(context).width < 500
-                ? Axis.vertical
-                : Axis.horizontal,
-            showSelectedIcon: false,
-            segments: [
-              ButtonSegment(
-                value: ThemePreference.dark,
-                label: Text(l10n.themeDark),
+          options(const Key('theme-selector'), prefs.theme, {
+            ThemePreference.dark: l10n.themeDark,
+            ThemePreference.light: l10n.themeLight,
+            ThemePreference.system: l10n.themeSystem,
+            ThemePreference.scheduled: l10n.themeDayCycle,
+          }, controller.setTheme),
+          if (prefs.theme == ThemePreference.scheduled) const _DayTimes(),
+          const SizedBox(height: PvSpace.md),
+          FilledButton.icon(
+            key: const Key('open-studio'),
+            style: FilledButton.styleFrom(
+              shape: const StadiumBorder(),
+              minimumSize: const Size(0, 49),
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const ThemeStudio()),
+            ),
+            icon: const Icon(Icons.palette_outlined),
+            label: Text(l10n.themeStudio),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayTimes extends ConsumerWidget {
+  const _DayTimes();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    const key = 'ui.daySchedule';
+    final schedule = readSchedule(ref.watch(optionProvider(key)).value);
+    Widget clock(bool day) {
+      final minute = day ? schedule.day : schedule.night;
+      final time = TimeOfDay(hour: minute ~/ 60, minute: minute % 60);
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(day ? l.dayStartAt : l.nightStartAt),
+        trailing: Text(
+          time.format(context),
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.secondary),
+        ),
+        onTap: () async {
+          final choice = await showTimePicker(
+            context: context,
+            initialTime: time,
+          );
+          if (choice == null || !context.mounted) return;
+          final value = choice.hour * 60 + choice.minute;
+          final from = day ? value : schedule.day;
+          final to = day ? schedule.night : value;
+          if (from == to) {
+            notice(context, l.differentTime, kind: NoticeKind.error);
+            return;
+          }
+          try {
+            await ref
+                .read(appDatabaseProvider)
+                .settingsDao
+                .put(key, '$from,$to');
+          } on Object {
+            if (context.mounted) {
+              notice(context, l.storageFailed, kind: NoticeKind.error);
+            }
+          }
+        },
+      );
+    }
+
+    return Column(children: [clock(true), clock(false)]);
+  }
+}
+
+class FontScale extends StatefulWidget {
+  const FontScale({required this.value, required this.save, super.key});
+  final int value;
+  final ValueChanged<int> save;
+  @override
+  State<FontScale> createState() => _FontScaleState();
+}
+
+class _FontScaleState extends State<FontScale> {
+  int? preview;
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final current = preview ?? widget.value;
+    void commit(int size) {
+      setState(() => preview = null);
+      widget.save(size.clamp(85, 130));
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      child: Column(
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              l.scalePercent(current),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          Row(
+            children: [
+              IconButton(
+                tooltip: l.smallerText,
+                onPressed: current <= 85 ? null : () => commit(current - 5),
+                icon: const Icon(Icons.remove_rounded),
               ),
-              ButtonSegment(
-                value: ThemePreference.light,
-                label: Text(l10n.themeLight),
+              Expanded(
+                child: Slider(
+                  min: 85,
+                  max: 130,
+                  divisions: 9,
+                  value: current.toDouble(),
+                  semanticFormatterCallback: (v) => l.scalePercent(v.round()),
+                  onChanged: (v) => setState(() => preview = v.round()),
+                  onChangeEnd: (v) => commit(v.round()),
+                ),
               ),
-              ButtonSegment(
-                value: ThemePreference.system,
-                label: Text(l10n.themeSystem),
+              IconButton(
+                tooltip: l.largerText,
+                onPressed: current >= 130 ? null : () => commit(current + 5),
+                icon: const Icon(Icons.add_rounded),
               ),
             ],
-            selected: {prefs.theme},
-            onSelectionChanged: (s) => controller.setTheme(s.single),
+          ),
+          Text(
+            l.sampleScale,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 16 * current / widget.value),
           ),
         ],
       ),

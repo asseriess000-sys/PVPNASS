@@ -6,9 +6,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/http/httptrace"
+	"online.pvpnass.client/windows-helper/probe"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -106,8 +105,9 @@ func CancelProbes() {
 	probes.Range(func(_, v any) bool { v.(context.CancelFunc)(); return true })
 }
 
-func MeasureDelay(config, tag string, fresh bool, samples, seconds int) int64 {
-	if samples < 1 || samples > 5 || seconds <= 0 || seconds > 20 {
+func MeasureDelay(config, tag, method, service, mode string, balanced bool, samples, seconds int) int64 {
+	o := probe.Options{Method: method, Service: service, Mode: mode, Samples: samples, Timeout: seconds, Balanced: balanced}
+	if !o.Valid() {
 		return -1
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(seconds)*time.Second)
@@ -119,7 +119,7 @@ func MeasureDelay(config, tag string, fresh bool, samples, seconds int) int64 {
 		return -1
 	}
 	defer s.Close()
-	transport := &http.Transport{DisableKeepAlives: fresh, DisableCompression: true,
+	transport := &http.Transport{DisableKeepAlives: mode == "fresh", MaxResponseHeaderBytes: 32 << 10, MaxConnsPerHost: 1, DisableCompression: true,
 		DialContext: func(c context.Context, network, addr string) (net.Conn, error) {
 			dest, err := xnet.ParseDestination("tcp:" + addr)
 			if err != nil {
@@ -128,31 +128,9 @@ func MeasureDelay(config, tag string, fresh bool, samples, seconds int) int64 {
 			return core.Dial(session.ContextWithInbound(c, &session.Inbound{Tag: tag}), s, dest)
 		}}
 	defer transport.CloseIdleConnections()
-	var times []int64
-	var warm net.Conn
-	for len(times) < samples {
-		var info httptrace.GotConnInfo
-		trace := &httptrace.ClientTrace{GotConn: func(i httptrace.GotConnInfo) { info = i }}
-		req, _ := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), "GET", "https://www.gstatic.com/generate_204", nil)
-		start := time.Now()
-		res, err := transport.RoundTrip(req)
-		if err != nil {
-			return -1
-		}
-		elapsed := time.Since(start)
-		res.Body.Close()
-		if res.StatusCode != 204 {
-			return -1
-		}
-		if !fresh && warm == nil {
-			warm = info.Conn
-			continue
-		}
-		if !fresh && (!info.Reused || warm != info.Conn) {
-			return -1
-		}
-		times = append(times, max(1, elapsed.Round(time.Millisecond).Milliseconds()))
+	ms, err := probe.Measure(ctx, transport, o, time.Now)
+	if err != nil {
+		return -1
 	}
-	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
-	return times[len(times)/2]
+	return int64(ms)
 }

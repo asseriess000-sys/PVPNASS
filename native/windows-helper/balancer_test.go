@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"online.pvpnass.client/windows-helper/probe"
 	"testing"
 	"time"
 )
@@ -85,7 +86,7 @@ func TestAutoProbeRetriesOnlyInitialTransportFailure(t *testing.T) {
 			httptrace.ContextClientTrace(req.Context()).GotConn(httptrace.GotConnInfo{Conn: conn, Reused: calls > 2})
 			return &http.Response{StatusCode: tc.status, Body: http.NoBody}, nil
 		})
-		ms, err := measureRequests(context.Background(), trip, probeOptions{Mode: "keepAlive", Samples: 1, Timeout: 5, Balanced: tc.balanced}, time.Now)
+		ms, err := probe.Measure(context.Background(), trip, probeOptions{Mode: "keepAlive", Samples: 1, Timeout: 5, Balanced: tc.balanced}, time.Now)
 		if calls != tc.want || (err == nil) != (tc.want == 3) || (ms > 0) != (tc.want == 3) {
 			t.Fatalf("calls=%d ms=%d err=%v", calls, ms, err)
 		}

@@ -26,11 +26,18 @@ class ServerName extends StatelessWidget {
   }
 
   static final _arrows = RegExp(r'⬇\uFE0F?');
+  static final _emptySuffix = RegExp(r'(?:\s*[|│┃])+\s*$');
 
   @override
   Widget build(BuildContext context) {
     final parsed = NodeName.parse(name);
     var label = parsed.display.replaceAll(_flags, '').trim();
+    // У некоторых источников последнее поле пустое. Одинокую черту
+    // на следующей строке убираем только при отрисовке короткого имени.
+    if (separateFlag) {
+      final compact = label.replaceFirst(_emptySuffix, '').trim();
+      if (compact.isNotEmpty) label = compact;
+    }
     if (section) label = label.replaceAll(_arrows, '').trim();
     if (parsed.countryCodes.isEmpty) {
       return Text(

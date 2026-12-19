@@ -21,32 +21,29 @@ class PvpnVpnService : VpnService() {
     private var lastUp = 0L
     private var lastDown = 0L
     private var watching = false
-    private var network: Network? = null
-    private var lost = false
     private var attempts = 0
     private val cm by lazy { getSystemService(ConnectivityManager::class.java) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
+    private val networks = NetworkHandover<Network>(
+        later = { action -> worker.schedule({ action() }, 1800, TimeUnit.MILLISECONDS) },
+        bind = { n -> runCatching { setUnderlyingNetworks(n?.let { arrayOf(it) }) } },
+        waiting = { VpnState.emit("connecting", request); show() },
+        resume = { if (retry?.isDone != false) reportAfterReturn() },
+        restart = { scheduleRestart(0) },
+    )
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) {
-            worker.execute {
-                if (tun == null || (network == n && !lost)) return@execute
-                val changed = network != null
-                lost = false
-                network = n
-                runCatching { setUnderlyingNetworks(arrayOf(n)) }
-                if (changed) scheduleRestart(600)
-            }
+            worker.execute { if (tun != null) networks.available(n) }
         }
         override fun onLost(n: Network) {
-            worker.execute {
-                if (tun != null && network == n) {
-                    lost = true
-                    retry?.cancel(false)
-                    runCatching { setUnderlyingNetworks(null) }
-                    VpnState.emit("connecting", request)
-                    show()
-                }
-            }
+            worker.execute { if (tun != null) networks.lost(n) }
+        }
+    }
+
+    private fun reportAfterReturn() {
+        if (VpnState.snapshot["phase"] == "connecting") {
+            VpnState.emit("connected", request, seconds = (SystemClock.elapsedRealtime() - startTime) / 1000)
+            show()
         }
     }
 
@@ -80,11 +77,13 @@ class PvpnVpnService : VpnService() {
                 check(prepare(this) == null)
                 VpnState.assets(this)
                 require(Bridge.test(r.getString("config")))
-                val builder = Builder().setSession("PVPNASS").setMtu(1500)
+                val mtu = r.optInt("mtu", 1500)
+                require(mtu in setOf(1280, 1380, 1400, 1420, 1500))
+                val builder = Builder().setSession("PVPNASS").setMtu(mtu)
                     .addAddress("172.19.0.1", 30).addAddress("fdfe:dcba:9876::1", 126)
                     .addRoute("0.0.0.0", 0).addRoute("::", 0).addDnsServer("172.19.0.2")
                     .setConfigureIntent(openApp())
-                if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false)
+                if (Build.VERSION.SDK_INT >= 29) builder.setMetered(r.optBoolean("metered", false))
                 val apps = r.getJSONArray("packages")
                 val only = r.getString("mode") == "allow"
                 // Нельзя смешивать два списка или оставлять пустой allow (это означает «все»).
@@ -164,8 +163,7 @@ class PvpnVpnService : VpnService() {
         retry?.cancel(false)
         if (watching) runCatching { cm.unregisterNetworkCallback(callback) }
         watching = false
-        lost = false
-        network = null
+        networks.reset()
         if (tun != null) {
             runCatching { Bridge.stop() }
             runCatching { tun?.close() }
@@ -196,8 +194,7 @@ class PvpnVpnService : VpnService() {
         super.onDestroy()
     }
 
-    private fun openApp() = PendingIntent.getActivity(this, 0,
-        Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    private fun openApp() = VpnWidget.shortcut(this, false)
     private fun show(up: Long? = null, down: Long? = null) {
         notifications.notify(1, notification(request, up, down))
     }
@@ -209,11 +206,20 @@ class PvpnVpnService : VpnService() {
         val stop = PendingIntent.getService(this, 1,
             Intent(this, PvpnVpnService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         val status = if (VpnState.snapshot["phase"] == "connected") "on" else "busy"
-        val text = if (up == null) r?.optString(status)
+        val prefs = LastSession.prefs(this)
+        val server = if (prefs.getBoolean("android.showServer", true)) r?.optString("name") else null
+        val speed = if (up == null || !prefs.getBoolean("android.showSpeed", true)) r?.optString(status)
             else r?.optString(status) + " · ↓ $down  ↑ $up " + r?.optString("unit")
+        val delay = if (prefs.getBoolean("android.showDelay", false))
+            r?.optString("delay")?.takeIf { it.isNotBlank() } else null
+        val text = listOfNotNull(speed, delay).joinToString(" · ")
         builder.setSmallIcon(R.drawable.ic_vpn).setOnlyAlertOnce(true).setOngoing(true)
-            .setContentIntent(openApp()).setContentTitle(r?.optString("name") ?: "PVPNASS")
+            .setContentIntent(openApp()).setContentTitle(server ?: "PVPNASS")
             .setContentText(text).setVisibility(Notification.VISIBILITY_SECRET)
+        if (r != null && status == "on" && prefs.getBoolean("android.showSwitch", true)) {
+            builder.addAction(R.drawable.ic_vpn, r.optString("change", getString(R.string.change_server)),
+                VpnWidget.shortcut(this, true))
+        }
         if (r != null) builder.addAction(R.drawable.ic_vpn, r.getString("stop"), stop)
         return builder.build()
     }

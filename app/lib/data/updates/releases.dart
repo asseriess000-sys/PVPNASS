@@ -1,0 +1,162 @@
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+
+const releaseRepo = 'asseriess000-sys/PVPNASS';
+
+/// Для опубликованных бет номер сборки приложения и номер тега различаются.
+/// Суффикс канала задаём отдельно от числовой версии Windows и Android.
+String installedRelease(String version, String build) {
+  final base = version.split('+').first;
+  final number = (int.tryParse(build) ?? 0) % 1000;
+  if (base == '1.0.0' && number == 5) return '1.0.0-rc.1';
+  if (base == '1.0.0' && number == 6) return '1.0.0-rc.2';
+  if (base == '1.0.0' && number == 7) return '1.0.0-rc.3';
+  if (base == '0.1.0' && number <= 4) {
+    if (number == 4) return '0.1.0-beta.3';
+    return number == 3 ? '0.1.0-beta.2' : '0.1.0-beta.1';
+  }
+  return version;
+}
+
+String? get platformAsset => switch (Abi.current()) {
+  Abi.windowsX64 => 'windows-x64-setup.exe',
+  Abi.androidArm64 => 'android-arm64-v8a.apk',
+  Abi.androidArm => 'android-armeabi-v7a.apk',
+  Abi.androidX64 => 'android-x86_64.apk',
+  _ => null,
+};
+
+class ReleaseVersion implements Comparable<ReleaseVersion> {
+  const ReleaseVersion(this.name, this._order, this.preview);
+  final String name;
+  final List<int> _order;
+  final bool preview;
+  static ReleaseVersion? parse(String value) {
+    final m = RegExp(
+      r'^v?((\d+)\.(\d+)\.(\d+)(?:-(beta|rc)\.(\d+))?(?:\+(\d+))?)(?:-android|-windows)?$',
+    ).firstMatch(value);
+    if (m == null) return null;
+    int n(int i) => int.parse(m[i] ?? '0');
+    return ReleaseVersion(m[1]!, [
+      n(2),
+      n(3),
+      n(4),
+      switch (m[5]) {
+        'beta' => 0,
+        'rc' => 1,
+        _ => 2,
+      },
+      n(6),
+      n(7),
+    ], m[5] != null);
+  }
+
+  @override
+  int compareTo(ReleaseVersion other) {
+    for (var i = 0; i < _order.length; i++) {
+      final result = _order[i].compareTo(other._order[i]);
+      if (result != 0) return result;
+    }
+    return 0;
+  }
+}
+
+class ReleaseAsset {
+  const ReleaseAsset(this.version, this.file, this.digest, this.url);
+  final ReleaseVersion version;
+  final String file;
+  final String digest;
+  final Uri url;
+}
+
+ReleaseAsset? selectRelease(
+  List<Object?> items, {
+  required String current,
+  required String platform,
+  required bool preview,
+}) {
+  final installed = ReleaseVersion.parse(current)!;
+  ReleaseAsset? best;
+  var missing = false;
+  for (final item in items.whereType<Map<String, dynamic>>()) {
+    final tag = item['tag_name'];
+    if (tag is! String ||
+        item['draft'] != false ||
+        (!preview && item['prerelease'] == true)) {
+      continue;
+    }
+    if (tag.endsWith('-android') && !platform.startsWith('android') ||
+        tag.endsWith('-windows') && !platform.startsWith('windows')) {
+      continue;
+    }
+    final version = ReleaseVersion.parse(tag);
+    if (version == null ||
+        (version.preview && !preview) ||
+        version.compareTo(installed) <= 0 ||
+        best != null && version.compareTo(best.version) <= 0) {
+      continue;
+    }
+    final assets = item['assets'];
+    if (assets is! List<Object?>) continue;
+    for (final a in assets.whereType<Map<String, dynamic>>()) {
+      final name = a['name'];
+      final stem = 'PVPNASS-${version.name}-';
+      if (name is! String || !name.startsWith(stem)) continue;
+      final suffix = name.substring(stem.length);
+      if (!suffix.startsWith(platform.split('-').first)) continue;
+      if (suffix != platform &&
+          !(platform.startsWith('android') &&
+              suffix == 'android-universal.apk')) {
+        missing = true;
+        continue;
+      }
+      final digest = a['digest'];
+      final expected = Uri.https(
+        'github.com',
+        '/$releaseRepo/releases/download/$tag/$name',
+      );
+      if (digest is! String ||
+          !RegExp(r'^sha256:[0-9a-fA-F]{64}$').hasMatch(digest) ||
+          a['browser_download_url'] != expected.toString()) {
+        missing = true;
+        continue;
+      }
+      best = ReleaseAsset(version, name, digest.substring(7), expected);
+      if (suffix == platform) break;
+    }
+  }
+  if (best == null && missing) throw const FormatException('asset');
+  return best;
+}
+
+Future<List<Object?>> fetchReleases(String version) async {
+  final client = HttpClient()
+    ..userAgent = 'PVPNASS/$version (${Platform.operatingSystem})'
+    ..connectionTimeout = const Duration(seconds: 6);
+  Future<List<Object?>> fetch() async {
+    final request = await client.getUrl(
+      Uri.https('api.github.com', '/repos/$releaseRepo/releases', {
+        'per_page': '50',
+      }),
+    );
+    request.followRedirects = false;
+    request.headers.set('Accept', 'application/vnd.github+json');
+    final response = await request.close();
+    if (response.statusCode != 200) throw const HttpException('release');
+    final bytes = <int>[];
+    await for (final chunk in response) {
+      if (bytes.length + chunk.length > 4 * 1024 * 1024) {
+        throw const HttpException('size');
+      }
+      bytes.addAll(chunk);
+    }
+    return jsonDecode(utf8.decode(bytes)) as List<Object?>;
+  }
+
+  try {
+    return await fetch().timeout(const Duration(seconds: 12));
+  } finally {
+    client.close(force: true);
+  }
+}

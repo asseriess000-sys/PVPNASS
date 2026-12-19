@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const protocolVersion = 3
+const protocolVersion = 4
 
 type request struct {
 	JSONRPC string `json:"jsonrpc"`
@@ -35,8 +35,7 @@ type session struct {
 	lease           windows.Handle
 	adapterReserved bool
 	retries         int
-	network         string
-	lastCheck       time.Time
+	network         networkMonitor
 }
 
 func (s *session) stop() error {
@@ -70,15 +69,31 @@ func (s *session) stopCore() error {
 	return nil
 }
 func networkSignature() string {
-	interfaces, _ := net.Interfaces()
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
 	var parts []string
+	seen := map[string]bool{}
 	for _, i := range interfaces {
 		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || strings.EqualFold(i.Name, "pvpnass-tun") {
 			continue
 		}
-		addrs, _ := i.Addrs()
+		addrs, err := i.Addrs()
+		if err != nil {
+			return ""
+		}
 		for _, a := range addrs {
-			parts = append(parts, i.Name+"="+a.String())
+			// Временные IPv6-адреса в одной подсети не означают смену сети.
+			ip, subnet, err := net.ParseCIDR(a.String())
+			if err != nil || !ip.IsGlobalUnicast() {
+				continue
+			}
+			key := i.Name + "=" + subnet.String()
+			if !seen[key] {
+				parts = append(parts, key)
+				seen[key] = true
+			}
 		}
 	}
 	sort.Strings(parts)
@@ -130,8 +145,9 @@ func (s *session) launch(ctx context.Context) error {
 		}
 	}
 	s.phase = "running"
-	s.network = networkSignature()
-	s.lastCheck = time.Now()
+	if s.privileged {
+		s.network = networkMonitor{current: networkSignature(), last: time.Now()}
+	}
 	return nil
 }
 func (s *session) start(ctx context.Context, p startParams) error {
@@ -254,10 +270,9 @@ func serve(parent context.Context, in io.Reader, out io.Writer, privileged bool)
 						continue
 					}
 				}
-				now := time.Now()
-				changed := networkSignature() != s.network || now.Unix()-s.lastCheck.Unix() > 12
-				s.lastCheck = now
-				if changed {
+				// Для прокси новые сокеты следуют маршрутам ОС. При смене сети
+				// перестраивать маршруты нужно только службе TUN.
+				if s.privileged && s.network.changed(networkSignature(), time.Now()) {
 					s.restart(ctx, false)
 				}
 			}
@@ -309,4 +324,36 @@ func serve(parent context.Context, in io.Reader, out io.Writer, privileged bool)
 			}
 		}
 	}
+}
+
+// Не рвём работающий туннель из-за единичного события DHCP или сбоя чтения.
+type networkMonitor struct {
+	current, candidate string
+	count              int
+	last               time.Time
+	resume             bool
+}
+
+func (m *networkMonitor) changed(next string, now time.Time) bool {
+	if !m.last.IsZero() && now.Unix()-m.last.Unix() > 12 {
+		m.resume = true
+	}
+	m.last = now
+	if next == "" || (next == m.current && !m.resume) {
+		m.candidate = ""
+		m.count = 0
+		return false
+	}
+	if next != m.candidate {
+		m.candidate = next
+		m.count = 0
+	}
+	m.count++
+	if m.count < 3 {
+		return false
+	}
+	m.current = next
+	m.resume = false
+	m.count = 0
+	return true
 }

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:pvpnass/domain/config/site_selector.dart';
 
 // Настройки, из которых генератор собирает конфиг Xray (план 2.7, §6.5).
 // Платформо-независимые: какие порты свободны и есть ли права на TUN, решает
@@ -26,6 +27,8 @@ enum DnsQueryStrategy {
 
   DnsQueryStrategy(this.xrayName);
   final String xrayName;
+  static DnsQueryStrategy fromSetting(String? value) =>
+      values.where((s) => s.name == value).firstOrNull ?? useIp;
 }
 
 /// DNS (§6.5): «удалённый» — через VPN (защита от утечек), «прямой» —
@@ -119,6 +122,23 @@ class TunInbound extends InboundMode {
 /// Уровень журнала ядра.
 enum XrayLogLevel { none, error, warning, info, debug }
 
+enum RouteResolution {
+  auto,
+  asIs,
+  ifNoMatch,
+  onDemand;
+
+  static RouteResolution read(String? name) =>
+      values.where((v) => v.name == name).firstOrNull ?? auto;
+
+  String xrayName(RoutingPreset preset) => switch (this) {
+    auto => preset == RoutingPreset.global ? 'AsIs' : 'IPIfNonMatch',
+    asIs => 'AsIs',
+    ifNoMatch => 'IPIfNonMatch',
+    onDemand => 'IPOnDemand',
+  };
+}
+
 /// Все настройки сборки конфига.
 @immutable
 class XrayConfigOptions {
@@ -126,11 +146,13 @@ class XrayConfigOptions {
     required this.inbound,
     this.routing = RoutingPreset.bypassLan,
     this.blockAds = false,
+    this.resolveRoutes = RouteResolution.auto,
     this.dns = const DnsOptions(),
     this.statsApiPort,
     this.logLevel = XrayLogLevel.warning,
     this.useSubscriptionRules = true,
     this.directProcesses = const [],
+    this.selectors = const [],
   });
 
   final InboundMode inbound;
@@ -138,6 +160,7 @@ class XrayConfigOptions {
 
   /// Блокировать рекламу по списку `geosite:category-ads-all`.
   final bool blockAds;
+  final RouteResolution resolveRoutes;
   final DnsOptions dns;
 
   /// Порт API статистики (скорость ↓↑ в UI); null — статистика выключена.
@@ -148,4 +171,5 @@ class XrayConfigOptions {
   /// и DNS (по умолчанию да, §6.5). Иначе — только сервер + наши пресеты.
   final bool useSubscriptionRules;
   final List<String> directProcesses;
+  final List<ResolvedSelector> selectors;
 }

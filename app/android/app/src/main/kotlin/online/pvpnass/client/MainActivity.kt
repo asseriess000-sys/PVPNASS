@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.net.VpnService
 import android.os.Build
 import android.provider.Settings
+import android.service.quicksettings.TileService
 import bridge.Bridge
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -20,8 +21,30 @@ import java.io.ByteArrayOutputStream
 class MainActivity : FlutterActivity() {
     private var waiting: JSONObject? = null
     private var events: EventChannel.EventSink? = null
-    override fun getDartEntrypointArgs(): List<String>? =
-        if (intent.getBooleanExtra("manual", false)) listOf("--no-autoconnect") else null
+    private var navigation: MethodChannel? = null
+    private var destination: String? = null
+    private fun capture(action: String?) {
+        destination = when (action) {
+            VpnWidget.SERVERS -> "servers"
+            VpnWidget.HOME, TileService.ACTION_QS_TILE_PREFERENCES -> "home"
+            else -> return
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        capture(intent.action)
+        if (destination != null) navigation?.invokeMethod("ready", null)
+    }
+
+    override fun getDartEntrypointArgs(): List<String>? = when {
+        intent.getBooleanExtra("manual", false) -> listOf("--no-autoconnect")
+        // Удержание открывает окно, даже при холодном старте с автоподключением.
+        intent.action == TileService.ACTION_QS_TILE_PREFERENCES ||
+            intent.action == VpnWidget.SERVERS || intent.action == VpnWidget.HOME ||
+            intent.action == ReleaseJob.OPEN -> listOf("--from-tile")
+        else -> null
+    }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -33,6 +56,15 @@ class MainActivity : FlutterActivity() {
             }
         }
         val messenger = engine.dartExecutor.binaryMessenger
+        capture(intent.action)
+        navigation = MethodChannel(messenger, "pvpnass/shortcuts").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "take") {
+                    result.success(destination)
+                    destination = null
+                } else result.notImplemented()
+            }
+        }
         EventChannel(messenger, "pvpnass/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(args: Any?, sink: EventChannel.EventSink) {
                 events = sink
@@ -43,10 +75,28 @@ class MainActivity : FlutterActivity() {
         })
         MethodChannel(messenger, "pvpnass/vpn").setMethodCallHandler { call, result ->
             when (call.method) {
+                "updates" -> result.success(runCatching {
+                    ReleaseJob.configure(applicationContext, call.arguments as Map<*, *>)
+                }.getOrDefault(false))
                 "device" -> result.success(mapOf("id" to Settings.Secure.getString(contentResolver,
                     Settings.Secure.ANDROID_ID), "model" to (Build.MANUFACTURER + " " + Build.MODEL),
-                    "version" to Build.VERSION.RELEASE))
+                    "version" to Build.VERSION.RELEASE, "sdk" to Build.VERSION.SDK_INT.toString()))
                 "state" -> result.success(VpnState.snapshot)
+                "batterySettings" -> result.success(runCatching {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }.isSuccess)
+                "vpnSettings" -> result.success(runCatching {
+                    startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                }.isSuccess)
+                "notification" -> {
+                    val key = call.argument<String>("key")
+                    if (key != null && key in setOf("android.showServer", "android.showSpeed",
+                            "android.showDelay", "android.showSwitch", "android.widgetServers")) {
+                        LastSession.prefs(this).edit().putBoolean(key, call.argument<Boolean>("enabled") == true).apply()
+                        if (key == "android.widgetServers") runCatching { VpnWidget.refresh(applicationContext) }
+                        result.success(null)
+                    } else result.notImplemented()
+                }
                 "connect" -> {
                     if (!VpnState.active && waiting == null) {
                         waiting = JSONObject(call.arguments as Map<*, *>)
@@ -76,7 +126,8 @@ class MainActivity : FlutterActivity() {
                     val ids = (call.arguments as List<*>).map { (it as Number).toLong() }
                     VpnState.worker.execute {
                         val id = LastSession.prefs(this).getLong("node", -1)
-                        if (id >= 0 && id !in ids) LastSession.clear(this)
+                        val exits = LastSession.prefs(this).getStringSet("selectorIds", emptySet()).orEmpty()
+                        if ((id >= 0 && id !in ids) || exits.any { it.toLongOrNull() !in ids }) LastSession.clear(this)
                     }
                     result.success(null)
                 }
@@ -92,7 +143,9 @@ class MainActivity : FlutterActivity() {
                     val ms = runCatching {
                         VpnState.assets(applicationContext)
                         Bridge.measureDelay(call.argument<String>("config")!!,
-                            call.argument<String>("tag")!!, call.argument<Boolean>("fresh")!!,
+                            call.argument<String>("tag")!!, call.argument<String>("method")!!,
+                            call.argument<String>("service")!!, call.argument<String>("mode")!!,
+                            call.argument<Boolean>("balanced")!!,
                             call.argument<Int>("samples")!!.toLong(), call.argument<Int>("timeout")!!.toLong())
                     }.getOrDefault(-1L)
                     VpnState.main.post { result.success(ms) }
@@ -107,6 +160,8 @@ class MainActivity : FlutterActivity() {
         events = null
     }
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        navigation?.setMethodCallHandler(null)
+        navigation = null
         detach()
         if (waiting != null) deny()
         super.cleanUpFlutterEngine(engine)

@@ -3,8 +3,10 @@ import 'dart:collection';
 
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
+import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/subscription/subscription_client.dart';
+import 'package:pvpnass/data/vpn/endpoint_probe.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/data/vpn/windows/windows_xray_sidecar.dart';
@@ -102,6 +104,9 @@ class WindowsVpnEngine implements SessionEngine {
           inbound: tun ? const TunInbound() : ports.inbound,
           statsApiPort: ports.stats,
           useSubscriptionRules: useProfile,
+          blockAds: settings['vpn.blockAds'] == 'on',
+          resolveRoutes: RouteResolution.read(settings['vpn.resolveRoutes']),
+          selectors: await resolveSelectors(db, settings, node),
           routing:
               RoutingPreset.values
                   .where((p) => p.name == settings['vpn.routing'])
@@ -113,6 +118,7 @@ class WindowsVpnEngine implements SessionEngine {
                   .firstOrNull ??
               XrayLogLevel.warning,
           dns: DnsOptions(
+            queryStrategy: DnsQueryStrategy.fromSetting(settings['dns.query']),
             direct: settings['dns.direct'] ?? const DnsOptions().direct,
             remote:
                 settings['dns.remote']
@@ -326,8 +332,13 @@ class WindowsVpnEngine implements SessionEngine {
     );
   }
 
+  final _direct = <EndpointProbe>{};
   @override
   void cancelMeasurements() {
+    for (final probe in _direct) {
+      probe.cancel();
+    }
+
     _measuring.clear();
     for (final session in _probes) {
       session.cancelled = true;
@@ -386,28 +397,45 @@ class WindowsVpnEngine implements SessionEngine {
     final options = await ProbeSettings.read(db);
     int? result;
     try {
-      final ports = await SidecarPorts.allocate(systemProxy: false);
       if (expired()) return null;
-      final config = XrayConfigBuilder.buildProbe(
-        node,
-        ports.inbound,
-        ports.stats,
-      );
-      final broker = session.broker = await open(false);
-      if (expired()) return null;
-      await _checkVersion(broker);
-      if (expired()) return null;
-      await _launch(broker, config, ports, system: false);
-      if (expired()) return null;
-      final ms = await broker.call('probe', {
-        'mode': options.mode,
-        'samples': options.samples,
-        'timeout': options.timeout,
-        if (config.containsKey('observatory') ||
-            config.containsKey('burstObservatory'))
-          'balanced': true,
-      });
-      if (ms is int && ms > 0) result = ms;
+      if (options.method == 'TCP' || options.method == 'ICMP') {
+        final probe = EndpointProbe();
+        _direct.add(probe);
+        try {
+          result = await probe.run(
+            node.summary.address,
+            node.summary.port,
+            options,
+          );
+        } finally {
+          _direct.remove(probe);
+        }
+      } else {
+        final ports = await SidecarPorts.allocate(systemProxy: false);
+        if (expired()) return null;
+        final config = XrayConfigBuilder.buildProbe(
+          node,
+          ports.inbound,
+          ports.stats,
+        );
+        final broker = session.broker = await open(false);
+        if (expired()) return null;
+        await _checkVersion(broker);
+        if (expired()) return null;
+        await _launch(broker, config, ports, system: false);
+        if (expired()) return null;
+        final ms = await broker.call('probe', {
+          'mode': options.mode,
+          'method': options.method,
+          'service': options.service,
+          'samples': options.samples,
+          'timeout': options.timeout,
+          if (config.containsKey('observatory') ||
+              config.containsKey('burstObservatory'))
+            'balanced': true,
+        });
+        if (ms is int && ms > 0) result = ms;
+      }
     } on Object {
       result = null;
     } finally {

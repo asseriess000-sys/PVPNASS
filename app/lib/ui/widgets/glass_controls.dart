@@ -43,7 +43,14 @@ class GlassSwitch extends StatelessWidget {
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(PvRadii.sm),
     ),
-    activeThumbColor: Theme.of(context).colorScheme.onPrimary,
+    activeThumbColor: Colors.white,
+    activeTrackColor: Color.lerp(
+      Theme.of(context).colorScheme.secondary,
+      Colors.black,
+      .09,
+    ),
+    inactiveTrackColor: Theme.of(context).colorScheme.onSurface
+        .withValues(alpha: .095),
   );
 }
 

@@ -2,6 +2,9 @@ module online.pvpnass/bridge
 
 go 1.27.4
 
+require online.pvpnass.client/windows-helper v0.0.0
+replace online.pvpnass.client/windows-helper => ../windows-helper
+
 require (
 	github.com/xtls/libxray v1.261109.0
 	github.com/xtls/xray-core v1.260327.1-0.20261109052709-676eaf66f8f0

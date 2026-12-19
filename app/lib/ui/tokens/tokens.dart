@@ -6,9 +6,9 @@ import 'package:flutter/painting.dart';
 
 /// Цвета тёмной темы (по умолчанию, D21).
 abstract final class PvColors {
-  static const background = Color(0xFF0C0C0F);
-  static const surface = Color(0xFF151519);
-  static const surfaceRaised = Color(0xFF202025);
+  static const background = Color(0xFF10090D);
+  static const surface = Color(0xFF1E1418);
+  static const surfaceRaised = Color(0xFF302226);
 
   // Акцент из логотипа. Красный — это бренд, а НЕ «ошибка»:
   // ошибки показываем янтарным [warning] + иконкой + текстом.

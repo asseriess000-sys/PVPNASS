@@ -8,6 +8,7 @@ import 'package:pvpnass/data/secure/secure_store.dart';
 import 'package:pvpnass/data/settings/settings_repository.dart';
 import 'package:pvpnass/data/subscription/subscription_client.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
+import 'package:pvpnass/data/updates/releases.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
 
 // DI (внедрение зависимостей) через Riverpod.
@@ -37,6 +38,11 @@ final secureStoreProvider = Provider<SecureStore>(
 /// Подставляется в bootstrap из package_info.
 final appBuildProvider = Provider<String>((ref) => '');
 final appVersionProvider = Provider<String>((ref) => '0.0.0');
+final displayVersionProvider = Provider<String>((ref) {
+  final version = ref.watch(appVersionProvider);
+  final build = ref.watch(appBuildProvider);
+  return build.isEmpty ? version : installedRelease(version, build);
+});
 
 // --- Этап 2: подписки, HWID ---
 
