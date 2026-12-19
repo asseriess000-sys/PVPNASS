@@ -12,6 +12,7 @@ String installedRelease(String version, String build) {
   if (base == '1.0.0' && number == 5) return '1.0.0-rc.1';
   if (base == '1.0.0' && number == 6) return '1.0.0-rc.2';
   if (base == '1.0.0' && number == 7) return '1.0.0-rc.3';
+  if (base == '1.0.0' && number == 8) return base;
   if (base == '0.1.0' && number <= 4) {
     if (number == 4) return '0.1.0-beta.3';
     return number == 3 ? '0.1.0-beta.2' : '0.1.0-beta.1';

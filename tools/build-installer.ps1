@@ -1,5 +1,5 @@
 # Package either the published Beta 1 ZIP or a fresh tools\build.ps1 release.
-param([string]$BetaZip, [string]$RuntimeDir, [string]$ReleaseSuffix = 'rc.3')
+param([string]$BetaZip, [string]$RuntimeDir, [string]$ReleaseSuffix = '')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

@@ -1,5 +1,20 @@
 # История выпусков PVPNASS
 
+## [1.0.0](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.0) · 19 декабря 2026
+
+Первый стабильный выпуск для Windows 10/11 x64 и Android 7+. [Скачать для Windows](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-windows-x64-setup.exe) · [Скачать для Android ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-android-arm64-v8a.apk) · [Все контрольные суммы](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/SHA256SUMS.txt)
+
+Интерфейс и функции сохранены из RC3. Изменились номер сборки, название в приложении и версия установщика. Один тег `v1.0.0` объединяет файлы обеих платформ. RC3 распознаёт этот выпуск как обновление, даже если бета-версии отключены.
+
+| Вариант | RC3 | 1.0.0 |
+| --- | --- | --- |
+| Windows x64 | 1.0.0+7 | 1.0.0+8 |
+| Android ARM64 | 2007 | 2008 |
+| Android 32-бит ARM | 1007 | 1008 |
+| Android x86-64 | 4007 | 4008 |
+
+Для перехода откройте **Настройки → О приложении → Проверить обновления**. Скачайте и откройте проверенный файл. Сохраните прежнюю установку и выберите обновление поверх неё.
+
 ## 1.0.0-rc.3 · 19 декабря 2026
 
 [Windows x64](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.0-rc.3-windows) · [Android 7+](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.0-rc.3-android)

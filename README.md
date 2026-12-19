@@ -2,14 +2,21 @@
 
 Клиент для Windows и Android на базе [Xray-core](https://github.com/XTLS/Xray-core). Для подключения понадобится ваша подписка или отдельный профиль. Интерфейс доступен на русском и английском языках.
 
-**1.0.0-rc.3 · Предварительный выпуск** · [Что изменилось](CHANGELOG.md) · [English](#english) · [Все выпуски](https://github.com/asseriess000-sys/PVPNASS/releases)
+**[1.0.0 · Стабильный выпуск](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.0)** · [Что изменилось](CHANGELOG.md) · [English](#english) · [Все выпуски](https://github.com/asseriess000-sys/PVPNASS/releases)
 
 | Платформа | Скачать | Другие варианты | Проверить файл |
 | --- | --- | --- | --- |
-| [Windows 10 / 11 x64](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.0-rc.3-windows) | **[Установщик EXE · 63,2 МиБ](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-windows/PVPNASS-1.0.0-rc.3-windows-x64-setup.exe)** | [ZIP · 73,5 МиБ](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-windows/PVPNASS-1.0.0-rc.3-windows-x64.zip) | [SHA-256 Windows](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-windows/SHA256SUMS.txt) |
-| [Android 7+](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.0-rc.3-android) | **[APK ARM64 · 44,4 МиБ](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-android/PVPNASS-1.0.0-rc.3-android-arm64-v8a.apk)** | [ARM 32-бит](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-android/PVPNASS-1.0.0-rc.3-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-android/PVPNASS-1.0.0-rc.3-android-x86_64.apk) | [SHA-256 Android](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-android/SHA256SUMS.txt) |
+| [Windows 10 / 11 x64](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.0) | **[Установщик EXE · 63,2 МиБ](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-windows-x64-setup.exe)** | [ZIP · 73,5 МиБ](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-windows-x64.zip) | [SHA-256 Windows](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/SHA256SUMS.txt) |
+| [Android 7+](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.0) | **[APK ARM64 · 44,4 МиБ](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-android-arm64-v8a.apk)** | [ARM 32-бит](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-android-x86_64.apk) | [SHA-256 Android](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/SHA256SUMS.txt) |
 
 Для большинства современных телефонов подходит **ARM64**. Для Windows нужен процессор x64 и Windows 10 версии 1809 или новее. Установщик Windows без цифровой подписи. Все три APK подписаны тем же сертификатом, что и Android Beta 1.
+
+## Как обновиться с RC3
+
+1. Откройте **Настройки → О приложении → Обновления приложения** и нажмите **«Проверить обновления»**.
+2. Выберите **«Доступно обновление · 1.0.0» → «Скачать и проверить»**. Укажите папку для сохранения.
+3. Отключите VPN. На Android откройте сохранённый APK и нажмите **«Обновить»**. На Windows закройте клиент через значок в трее и запустите скачанный EXE.
+4. После запуска на главной будет указана **1.0.0**. Удалять прежнюю версию не требуется. На ARM64 код сборки меняется с 2007 на 2008.
 
 ## Интерфейс
 
@@ -46,17 +53,17 @@
 
 ### Android
 
-Скачайте один APK. Если система запросит разрешение на установку из этого источника, предоставьте его только на время установки. Чтобы сохранить данные, выберите обновление поверх прежней версии. В свойствах Android указана версия `1.0.0`, а в приложении отображается `1.0.0-rc.3`.
+Скачайте один APK. Если система запросит разрешение на установку из этого источника, предоставьте его только на время установки. Чтобы сохранить данные, выберите обновление поверх прежней версии. В свойствах Android и у RC3, и у стабильного выпуска указано `1.0.0`. Номер сборки можно сверить в «О приложении».
 
 ### Частые вопросы
 
-**Как проверить файл?** В Windows откройте PowerShell в папке загрузки и выполните `Get-FileHash .\PVPNASS-1.0.0-rc.3-windows-x64-setup.exe -Algorithm SHA256`. Для APK или ZIP подставьте его имя. Сравните результат со строкой этого файла в таблице сумм для вашей платформы.
+**Как проверить файл?** В Windows откройте PowerShell в папке загрузки и выполните `Get-FileHash .\PVPNASS-1.0.0-windows-x64-setup.exe -Algorithm SHA256`. Для APK или ZIP подставьте его имя. Сравните результат со строкой этого файла в таблице сумм для вашей платформы.
 
-**Почему клиент не предлагает RC3?** Это предварительный выпуск. Если ваша версия поддерживает проверку обновлений, откройте «Обновления приложения», включите «Включать бета-версии» и нажмите «Проверить обновления». Можно также скачать файл из таблицы выше.
+**Нужно ли включать бета-версии?** Стабильный выпуск доступен при любом положении переключателя. Если GitHub временно ограничил число запросов, повторите проверку позже или скачайте файл из таблицы выше.
 
 **Соединение установлено, а сайты не открываются. Что проверить?** Обновите подписку и уточните у провайдера, какой профиль использовать. Для одного из проверенных серверов прямой вариант без JSON давал тайм-аут, а полный профиль JSON работал. Правила профиля могут направлять часть трафика напрямую. При смене сервера соединение кратко прерывается.
 
-**Что проверено в RC3?** На Xiaomi 12 с Android 15 проверены обновление, подключение ARM64 по Wi-Fi с JSON и завершение службы. На Windows проверены интерфейс и обмен с помощником без подключения к реальному серверу. Проверка чистой установки, других устройств, смены сети и длительного сна продолжается.
+**Что проверено?** Для 1.0.0 проверены выбор файла при переходе с RC3 и контрольные суммы. В RC3 на Xiaomi 12 с Android 15 проверены обновление, подключение ARM64 по Wi-Fi с JSON и завершение службы. На Windows проверены интерфейс и обмен с помощником без подключения к реальному серверу. Проверка чистой установки, других устройств, смены сети и длительного сна продолжается.
 
 ## Обратная связь
 
@@ -66,7 +73,7 @@
 
 ## Сборка из исходников
 
-Оба тега RC3 указывают на общие исходники. Использованы Flutter 3.50.0, Dart 3.14 и Go 1.27.4. Команды выполняются в PowerShell из корня проекта на Windows. Скрипты сверяют контрольные суммы файлов Xray-core и Wintun по [закреплённой версии](tools/xray-pin.json).
+[Тег v1.0.0](https://github.com/asseriess000-sys/PVPNASS/tree/v1.0.0) содержит исходники обеих платформ. Использованы Flutter 3.50.0, Dart 3.14 и Go 1.27.4. Команды выполняются в PowerShell из корня проекта на Windows. Скрипты сверяют контрольные суммы файлов Xray-core и Wintun по [закреплённой версии](tools/xray-pin.json).
 
 <details>
 <summary>Windows x64 и установщик</summary>
@@ -75,7 +82,7 @@
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Mode release
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1 -ReleaseSuffix rc.3
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
 ```
 
 Клиент появится в `app\build\windows\x64\runner\Release`, установщик и файл SHA-256 в `app\build\installer`. Для просмотра без автоматического подключения используйте `pvpnass.exe --no-autoconnect`.
@@ -97,10 +104,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Platform an
 
 ## English
 
-PVPNASS is a free, open-source Xray client for Windows and Android. Bring your own subscription or profile. Both packages below are **1.0.0-rc.3 pre-releases**.
+PVPNASS is a free, open-source Xray client for Windows and Android. Bring your own subscription or profile. The current stable release is **1.0.0**. To upgrade from RC3, open **Settings → About**, check for updates, save the verified installer and open the saved file. Stable updates are available with beta releases turned off.
 
-- **Windows 10 (1809+) / 11 x64** · [Installer](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-windows/PVPNASS-1.0.0-rc.3-windows-x64-setup.exe) · [ZIP](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-windows/PVPNASS-1.0.0-rc.3-windows-x64.zip) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-windows/SHA256SUMS.txt). Exit the old client from the tray first. The installer is unsigned and includes the Visual C++ runtime. The optional TUN service is selected by default and requires administrator approval. Deselect it for System Proxy only.
-- **Android 7+** · [ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-android/PVPNASS-1.0.0-rc.3-android-arm64-v8a.apk) · [32-bit ARM](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-android/PVPNASS-1.0.0-rc.3-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-android/PVPNASS-1.0.0-rc.3-android-x86_64.apk) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0-rc.3-android/SHA256SUMS.txt). Install one APK. Most phones use ARM64. Update in place to keep your data. Only ARM64 has been tested on a physical phone for this release.
+- **Windows 10 (1809+) / 11 x64** · [Installer](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-windows-x64-setup.exe) · [ZIP](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-windows-x64.zip) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/SHA256SUMS.txt). Exit the old client from the tray first. The installer is unsigned and includes the Visual C++ runtime. The optional TUN service is selected by default and requires administrator approval. Deselect it for System Proxy only.
+- **Android 7+** · [ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-android-arm64-v8a.apk) · [32-bit ARM](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-android-x86_64.apk) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/SHA256SUMS.txt). Install one APK. Most phones use ARM64. Update in place to keep your data. The preceding RC3 build was tested on a physical ARM64 phone.
 
 Import a trusted subscription, choose a server and press the power button. On Android approve the VPN prompt. JSON routing rules can send traffic directly. Switching servers interrupts the tunnel briefly. Check your report before sharing. Keep credentials, QR codes and profiles out of [public issues](https://github.com/asseriess000-sys/PVPNASS/issues).
 
