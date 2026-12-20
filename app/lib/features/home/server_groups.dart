@@ -12,6 +12,23 @@ class ServerGroup {
 
   Iterable<ServerNodeRow> get variants => [first, ?balancer];
 
+  /// Имя после # у одной и той же ссылки может быть разным. Проверка
+  /// нужна только при открытии меню, без сохранения адреса или ключей.
+  bool sharesLink(Iterable<ServerNodeRow> rows) {
+    if (balancer == null || first.subscriptionId == null) return false;
+    final link = first.rawSource.split('#').first;
+    if (link.isEmpty) return false;
+    return rows.any(
+      (row) =>
+          row.subscriptionId == first.subscriptionId &&
+          row.kind == NodeRows.kindServer &&
+          row.providerJson == null &&
+          row.name.trim() != first.name.trim() &&
+          !row.rawSource.trimLeft().startsWith('{') &&
+          row.rawSource.split('#').first == link,
+    );
+  }
+
   static List<ServerGroup> collect(List<ServerNodeRow> rows) {
     final byName = <(int, String), List<ServerNodeRow>>{};
     for (final row in rows) {

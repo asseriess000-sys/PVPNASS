@@ -468,17 +468,46 @@ class ServerTile extends ConsumerWidget {
                                 CheckedPopupMenuItem(
                                   value: option.id,
                                   checked: selected && option.id == row.id,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 6,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          [
+                                            if (option.id == group.first.id)
+                                              l.profileLink
+                                            else
+                                              l.balancedProfile,
+                                            if (option.lastDelayMs
+                                                case final ms?)
+                                              l.delayValue(ms)
+                                            else if (option.lastDelayAt != null)
+                                              l.probeFailed,
+                                          ].join(' · '),
+                                        ),
+                                        Text(
+                                          profileFields(option)
+                                              .where((field) => field != 'JSON')
+                                              .join(' | '),
+                                          style: theme.textTheme.bodySmall,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              if (group.sharesLink(
+                                ref.read(serverListProvider).value ?? const [],
+                              ))
+                                PopupMenuItem<int>(
+                                  enabled: false,
                                   child: Text(
-                                    [
-                                      if (option.id == group.first.id)
-                                        l.profileLink
-                                      else
-                                        l.balancedProfile,
-                                      if (option.lastDelayMs case final ms?)
-                                        l.delayValue(ms)
-                                      else if (option.lastDelayAt != null)
-                                        l.probeFailed,
-                                    ].join(' · '),
+                                    l.sharedProfileLink,
+                                    style: theme.textTheme.bodySmall,
                                   ),
                                 ),
                             ],

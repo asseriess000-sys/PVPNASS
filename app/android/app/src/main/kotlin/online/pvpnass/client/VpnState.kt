@@ -86,6 +86,9 @@ internal object VpnState {
 // AndroidKeyStore не отдаёт приложению байты ключа.
 internal object LastSession {
     fun prefs(c: Context) = c.getSharedPreferences("vpn", Context.MODE_PRIVATE)
+    fun reusable(c: Context) = prefs(c).let {
+        canRestoreProfile(it.getLong("node", -1), it.getInt("profileRevision", 0))
+    }
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey("vpn", null) as? SecretKey)?.let { return it }
@@ -113,15 +116,18 @@ internal object LastSession {
         val selected = r.optJSONArray("selectorIds")
         val ids = (0 until (selected?.length() ?: 0)).map { selected!!.getLong(it).toString() }.toSet()
         prefs(c).edit().putLong("node", r.getLong("node")).putBoolean("active", true)
+            .putInt("profileRevision", PROFILE_REVISION)
             .putStringSet("selectorIds", ids).apply()
     }
 
     fun clear(c: Context) {
         file(c).delete()
-        prefs(c).edit().remove("node").remove("active").remove("selectorIds").apply()
+        prefs(c).edit().remove("node").remove("active").remove("selectorIds")
+            .remove("profileRevision").apply()
     }
 
     fun read(c: Context): JSONObject {
+        check(reusable(c))
         val data = file(c).readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, 12))
@@ -133,7 +139,8 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = LastSession.prefs(context)
         if (intent.action == Intent.ACTION_BOOT_COMPLETED && prefs.getBoolean("boot", false)
-            && prefs.getBoolean("active", false) && VpnService.prepare(context) == null) {
+            && prefs.getBoolean("active", false) && LastSession.reusable(context)
+            && VpnService.prepare(context) == null) {
             runCatching { VpnState.launch(context, "restore") }
         }
     }
@@ -154,10 +161,11 @@ class VpnTile : TileService() {
     @Suppress("DEPRECATION")
     private fun toggle() {
         if (VpnState.active) VpnState.launch(this, "stop")
-        else if (LastSession.prefs(this).contains("node") && VpnService.prepare(this) == null) {
+        else if (LastSession.reusable(this) && VpnService.prepare(this) == null) {
             VpnState.launch(this, "restore")
         } else {
-            val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent = Intent(this, MainActivity::class.java).setAction(VpnWidget.HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(
                 PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
             else startActivityAndCollapse(intent)

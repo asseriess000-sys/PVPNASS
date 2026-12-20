@@ -1334,6 +1334,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get variantMenu => 'Connection options';
 
   @override
+  String get sharedProfileLink =>
+      'Several servers use the same link. If it fails, try Auto | JSON.';
+
+  @override
   String get balancedProfile => 'Auto | JSON';
 
   @override

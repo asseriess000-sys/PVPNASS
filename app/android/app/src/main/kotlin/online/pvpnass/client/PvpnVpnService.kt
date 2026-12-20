@@ -29,7 +29,7 @@ class PvpnVpnService : VpnService() {
     private val networks = NetworkHandover<Network>(
         later = { action -> worker.schedule({ action() }, 1800, TimeUnit.MILLISECONDS) },
         bind = { n -> runCatching { setUnderlyingNetworks(n?.let { arrayOf(it) }) } },
-        waiting = { VpnState.emit("connecting", request); show() },
+        waiting = { VpnState.emit("connecting", request, seconds = elapsed()); show() },
         resume = { if (retry?.isDone != false) reportAfterReturn() },
         restart = { scheduleRestart(0) },
     )
@@ -42,9 +42,11 @@ class PvpnVpnService : VpnService() {
         }
     }
 
+    private fun elapsed() = sessionSeconds(startTime, SystemClock.elapsedRealtime())
+
     private fun reportAfterReturn() {
         if (VpnState.snapshot["phase"] == "connecting") {
-            VpnState.emit("connected", request, seconds = (SystemClock.elapsedRealtime() - startTime) / 1000)
+            VpnState.emit("connected", request, seconds = elapsed())
             show()
         }
     }
@@ -122,14 +124,15 @@ class PvpnVpnService : VpnService() {
         lastTime = SystemClock.elapsedRealtime()
         lastUp = 0
         lastDown = 0
-        VpnState.emit("connected", request)
+        VpnState.emit("connected", request, seconds = elapsed())
         show()
     }
 
     // Держим исходный TUN открытым при смене сети. Ядро работает с дубликатом.
     private fun scheduleRestart(delay: Long) {
         retry?.cancel(false)
-        VpnState.emit("connecting", request)
+        VpnState.emit("connecting", request, seconds = elapsed())
+        show()
         retry = worker.schedule({
             if (tun != null) {
                 try {
@@ -169,7 +172,7 @@ class PvpnVpnService : VpnService() {
         lastTime = now
         lastUp = up
         lastDown = down
-        VpnState.emit("connected", request, seconds = (now - startTime) / 1000, up = u, down = d)
+        VpnState.emit("connected", request, seconds = sessionSeconds(startTime, now), up = u, down = d)
         show(u, d)
     }
 

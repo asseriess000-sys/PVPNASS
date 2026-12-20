@@ -1335,6 +1335,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String get variantMenu => 'Варианты подключения';
 
   @override
+  String get sharedProfileLink =>
+      'Одна ссылка у нескольких серверов. Если она не работает, попробуйте «Автовыбор | JSON».';
+
+  @override
   String get balancedProfile => 'Автовыбор | JSON';
 
   @override

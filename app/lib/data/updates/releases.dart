@@ -9,6 +9,7 @@ const releaseRepo = 'asseriess000-sys/PVPNASS';
 String installedRelease(String version, String build) {
   final base = version.split('+').first;
   final number = (int.tryParse(build) ?? 0) % 1000;
+  if (base == '1.0.2' && number == 10) return base;
   if (base == '1.0.1' && number == 9) return base;
   if (base == '1.0.0' && number == 5) return '1.0.0-rc.1';
   if (base == '1.0.0' && number == 6) return '1.0.0-rc.2';
@@ -39,18 +40,22 @@ class ReleaseVersion implements Comparable<ReleaseVersion> {
       r'^v?((\d+)\.(\d+)\.(\d+)(?:-(beta|rc)\.(\d+))?(?:\+(\d+))?)(?:-android|-windows)?$',
     ).firstMatch(value);
     if (m == null) return null;
-    int n(int i) => int.parse(m[i] ?? '0');
+    // Как и у планировщика Android, пропускаем некорректный тег,
+    // сохраняя возможность проверить остальные записи GitHub.
+    final numbers = <int>[];
+    for (final index in const [2, 3, 4, 6, 7]) {
+      final n = int.tryParse(m[index] ?? '0');
+      if (n == null || n > 0x7fffffff) return null;
+      numbers.add(n);
+    }
     return ReleaseVersion(m[1]!, [
-      n(2),
-      n(3),
-      n(4),
+      ...numbers.take(3),
       switch (m[5]) {
         'beta' => 0,
         'rc' => 1,
         _ => 2,
       },
-      n(6),
-      n(7),
+      ...numbers.skip(3),
     ], m[5] != null);
   }
 
@@ -96,9 +101,13 @@ ReleaseAsset? selectRelease(
     if (version == null ||
         (version.preview && !preview) ||
         version.compareTo(installed) <= 0 ||
-        best != null && version.compareTo(best.version) <= 0) {
+        best != null && version.compareTo(best.version) < 0) {
       continue;
     }
+    // У одной версии бывают общий тег и отдельный тег Android. Точный
+    // пакет устройства имеет приоритет при любом порядке записей.
+    final same = best != null && version.compareTo(best.version) == 0;
+    if (same && best.file.endsWith('-$platform')) continue;
     final assets = item['assets'];
     if (assets is! List<Object?>) continue;
     for (final a in assets.whereType<Map<String, dynamic>>()) {
@@ -107,6 +116,7 @@ ReleaseAsset? selectRelease(
       if (name is! String || !name.startsWith(stem)) continue;
       final suffix = name.substring(stem.length);
       if (!suffix.startsWith(platform.split('-').first)) continue;
+      if (same && suffix != platform) continue;
       if (suffix != platform &&
           !(platform.startsWith('android') &&
               suffix == 'android-universal.apk')) {

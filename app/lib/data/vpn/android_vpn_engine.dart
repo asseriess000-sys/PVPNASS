@@ -152,6 +152,34 @@ abstract final class AndroidProfile {
   }
 }
 
+/// Сохранённый профиль может устареть без смены id. Например, панель
+/// обновила правила JSON, а основной выход остался прежним. Изменения
+/// пинга и избранного не влияют на профиль и не требуют вызова Android.
+class AndroidProfileWatch {
+  Map<int, (String, String, String?)>? _previous;
+
+  List<int>? retain(List<ServerNodeRow> rows) {
+    final old = _previous;
+    final next = {
+      for (final r in rows) r.id: (r.name, r.rawSource, r.providerJson),
+    };
+    _previous = next;
+    if (old == null) return next.keys.toList();
+    final valid = <int>[];
+    var changed = false;
+    for (final entry in old.entries) {
+      if (next[entry.key] == entry.value) {
+        valid.add(entry.key);
+      } else {
+        changed = true;
+      }
+    }
+    if (!changed) return null;
+    valid.addAll(next.keys.where((id) => !old.containsKey(id)));
+    return valid;
+  }
+}
+
 class AndroidVpnEngine implements SessionEngine {
   AndroidVpnEngine._(this.db, this.device, this.onTransition);
   final void Function(VpnSession)? onTransition;
@@ -173,10 +201,10 @@ class AndroidVpnEngine implements SessionEngine {
     final engine = AndroidVpnEngine._(db, device ?? {}, onTransition)
       .._accept(await channel.invokeMapMethod<String, Object?>('state'));
     engine._eventsSub = _events.receiveBroadcastStream().listen(engine._accept);
+    final profiles = AndroidProfileWatch();
     engine._rows = db.serverNodesDao.watchAll().listen((rows) {
-      unawaited(
-        channel.invokeMethod<void>('retain', rows.map((r) => r.id).toList()),
-      );
+      final ids = profiles.retain(rows);
+      if (ids != null) unawaited(channel.invokeMethod<void>('retain', ids));
     });
     return engine;
   }

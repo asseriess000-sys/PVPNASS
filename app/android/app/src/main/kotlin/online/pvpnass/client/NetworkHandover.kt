@@ -1,5 +1,13 @@
 package online.pvpnass.client
 
+// Смена сети перезапускает ядро, но не завершает сеанс Android.
+internal fun sessionSeconds(start: Long, now: Long) = (now - start).coerceAtLeast(0L) / 1000L
+
+// Увеличивать только при несовместимых изменениях правил сборки профиля.
+internal const val PROFILE_REVISION = 1
+internal fun canRestoreProfile(node: Long, revision: Int) =
+    node >= 0 && revision == PROFILE_REVISION
+
 internal fun sampleInterval(visible: Boolean, interactive: Boolean, speed: Boolean): Long = when {
     !interactive -> 15L
     visible -> 1L

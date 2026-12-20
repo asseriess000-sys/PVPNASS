@@ -2576,6 +2576,12 @@ abstract class AppLocalizations {
   /// **'Connection options'**
   String get variantMenu;
 
+  /// A provider reused the same link under different names
+  ///
+  /// In en, this message translates to:
+  /// **'Several servers use the same link. If it fails, try Auto | JSON.'**
+  String get sharedProfileLink;
+
   /// Auto | JSON
   ///
   /// In en, this message translates to:

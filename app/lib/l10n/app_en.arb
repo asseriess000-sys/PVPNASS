@@ -825,6 +825,8 @@
   "noMeasurements": "Test latency to see the fastest servers.",
   "@noMeasurements": {"description":"Empty recommendations"},
   "variantMenu": "Connection options",
+  "sharedProfileLink": "Several servers use the same link. If it fails, try Auto | JSON.",
+  "@sharedProfileLink": {"description":"A provider reused the same link under different names"},
   "@variantMenu": {"description":"Choose a link or a separate balanced JSON profile"},
   "balancedProfile": "Auto | JSON",
   "@balancedProfile": {"description":"Auto | JSON"},
