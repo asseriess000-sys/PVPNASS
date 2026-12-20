@@ -1,5 +1,20 @@
 # История выпусков PVPNASS
 
+## [1.0.1](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.1) · 20 декабря 2026
+
+В Android вернулись цветные подписи протокола, транспорта и защиты. В обеих версиях уменьшена частота перерисовки декора и фоновых проверок. Служба Android обновляет статистику реже, когда приложение скрыто или экран выключен.
+
+Изменён выбор DNS для адреса сервера в Android. Исправлен случай, когда запросы DNS шли на первый выход вместо общего балансировщика JSON. Проверка при ограничениях оператора остаётся открытой.
+
+Кнопка «Обновить» в 1.0.1 загружает файл, проверяет SHA-256 и запускает установку. Android сверяет подпись и может попросить подтверждение. На Windows автоматически обновляется установленная версия, для ZIP открывается мастер. При переходе с 1.0.0 нужно открыть скачанный файл вручную.
+
+| Платформа | 1.0.0 | 1.0.1 |
+| --- | --- | --- |
+| Windows x64 | 1.0.0+8 | 1.0.1+9 |
+| Android ARM64 | 2008 | 2009 |
+| Android 32-бит ARM | 1008 | 1009 |
+| Android x86-64 | 4008 | 4009 |
+
 ## [1.0.0](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.0) · 19 декабря 2026
 
 Первый стабильный выпуск для Windows 10/11 x64 и Android 7+. [Скачать для Windows](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-windows-x64-setup.exe) · [Скачать для Android ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/PVPNASS-1.0.0-android-arm64-v8a.apk) · [Все контрольные суммы](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.0/SHA256SUMS.txt)

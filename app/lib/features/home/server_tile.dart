@@ -86,7 +86,10 @@ class ServerTile extends ConsumerWidget {
         MediaQuery.textScalerOf(context).scale(14) <= 18 &&
         MediaQuery.sizeOf(context).width >= 360;
     final caption = [
-      profileCaption(row, l, balanced: balanced),
+      if (!mobile)
+        profileCaption(row, l, balanced: balanced)
+      else if (balanced)
+        l.balancedShort,
       if (testing)
         l.pingRunning
       else if (!badge && compact && delay != null && (!aura || largeText))
@@ -162,6 +165,7 @@ class ServerTile extends ConsumerWidget {
     Widget shell(Widget child) => liquid
         ? Frost(
             row: true,
+            flat: true,
             highlight: selected,
             radius: aura ? 28 : 24,
             child: child,
@@ -300,12 +304,11 @@ class ServerTile extends ConsumerWidget {
                                     separateFlag: true,
                                   ),
                                 ),
-                                if (!aura ||
-                                    paired ||
-                                    largeText ||
-                                    testing ||
-                                    (delay == null &&
-                                        row.lastDelayAt != null)) ...[
+                                if (mobile) ...[
+                                  const SizedBox(height: 2),
+                                  ProfileLabels(row),
+                                ],
+                                if (caption.isNotEmpty) ...[
                                   const SizedBox(height: 3),
                                   Row(
                                     children: [
@@ -326,7 +329,10 @@ class ServerTile extends ConsumerWidget {
                                       Flexible(
                                         child: Text(
                                           caption,
-                                          style: theme.textTheme.bodySmall,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                fontSize: mobile ? 11 : 12,
+                                              ),
                                         ),
                                       ),
                                     ],
@@ -341,7 +347,7 @@ class ServerTile extends ConsumerWidget {
                             !testing &&
                             (!badge || delay == null))
                           SizedBox(
-                            width: largeText || delay == null ? 48 : 64,
+                            width: largeText || delay == null ? 48 : 56,
                             child: TextButton(
                               key: ValueKey('ping-node-${row.id}'),
                               style: TextButton.styleFrom(
@@ -545,6 +551,71 @@ class ServerTile extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class ProfileLabels extends StatelessWidget {
+  const ProfileLabels(this.row, {super.key});
+  final ServerNodeRow row;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final blue = dark ? const Color(0xff83afff) : const Color(0xff154aab);
+    final muted = dark ? const Color(0xffa4a4b0) : const Color(0xff505164);
+    Color ink(String label, int index) => switch (label) {
+      'Hysteria2' => dark ? const Color(0xffed71ec) : const Color(0xff922092),
+      'TLS' => dark ? const Color(0xff55df9b) : const Color(0xff006641),
+      'JSON' => dark ? const Color(0xffffd653) : const Color(0xff825600),
+      'REALITY' => blue,
+      _ => index == 0 ? blue : muted,
+    };
+    final labels = profileFields(row);
+    final style = theme.textTheme.bodySmall!.copyWith(
+      fontSize: 11,
+      height: 1.32,
+      letterSpacing: 0,
+      fontWeight: FontWeight.w500,
+    );
+    TextSpan line(int split) => TextSpan(
+      style: style,
+      children: [
+        for (final (index, label) in labels.indexed) ...[
+          if (index == split)
+            const TextSpan(text: '\n')
+          else if (index != 0)
+            TextSpan(
+              text: '\u202f|\u202f',
+              style: TextStyle(color: muted),
+            ),
+          TextSpan(
+            text: label,
+            style: TextStyle(color: ink(label, index)),
+          ),
+        ],
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final full = line(-1);
+        var split = false;
+        if (labels.length > 2) {
+          final measure = TextPainter(
+            text: full,
+            textDirection: TextDirection.ltr,
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          split = measure.width > constraints.maxWidth;
+          measure.dispose();
+        }
+        return Text.rich(
+          split ? line(2) : full,
+          semanticsLabel: labels.join(' | '),
+          style: style,
+        );
+      },
     );
   }
 }

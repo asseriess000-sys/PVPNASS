@@ -79,6 +79,7 @@ Source: "{#Payload}\data\icudtl.dat"; DestDir: "{app}\data"; Flags: ignoreversio
 Source: "{#Payload}\data\flutter_assets\*"; DestDir: "{app}\data\flutter_assets"; Excludes: "kernel_blob.bin,*.pdb,*.log,*.db,*.sqlite*,native_assets.json"; Flags: recursesubdirs ignoreversion
 
 [Run]
+Filename: "{app}\pvpnass.exe"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: IsClientUpdate
 Filename: "{app}\pvpnass.exe"; Description: "{cm:LaunchProgram,PVPNASS}"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [Code]
@@ -133,8 +134,21 @@ begin
   end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function IsClientUpdate(): Boolean;
 begin
+  Result := WizardSilent and (ExpandConstant('{param:PVPNASSUPDATE|0}') = '1');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Attempts: Integer;
+begin
+  if IsClientUpdate() then
+    for Attempts := 1 to 100 do
+    begin
+      if not ClientBusy() then Break;
+      Sleep(150);
+    end;
   if ClientBusy() then Result := CustomMessage('ClientBusy');
 end;
 

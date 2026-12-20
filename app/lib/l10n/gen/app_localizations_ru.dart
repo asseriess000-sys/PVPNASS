@@ -132,7 +132,22 @@ class AppLocalizationsRu extends AppLocalizations {
       'Правила приложения применяются при следующем запуске. У маршрутизации из JSON подписки приоритет.';
 
   @override
-  String get saveRelease => 'Скачать и проверить';
+  String get saveRelease => 'Обновить';
+
+  @override
+  String get releaseBusy => 'Отключите VPN в PVPNASS и повторите обновление.';
+
+  @override
+  String get releaseDownloadFailed =>
+      'Не удалось скачать обновление. Проверьте сеть и свободное место.';
+
+  @override
+  String get releaseInstallFailed =>
+      'Установка не завершена. Проверьте разрешение на установку или скачайте файл с GitHub.';
+
+  @override
+  String get releaseWindowsHint =>
+      'После проверки SHA-256 приложение закроется, обновится и снова откроется. Для версии из ZIP откроется мастер установки.';
 
   @override
   String get releaseMismatch => 'Не удалось проверить файл. Он не сохранён.';
@@ -141,7 +156,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get releaseFetching => 'Скачивание обновления…';
 
   @override
-  String get releaseVerified => 'Сумма SHA-256 совпала. Файл сохранён.';
+  String get releaseVerified => 'SHA-256 совпала. Установка обновления…';
 
   @override
   String get themePackIn => 'Импорт темы';
@@ -1323,6 +1338,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get balancedProfile => 'Автовыбор | JSON';
 
   @override
+  String get balancedShort => 'Автовыбор';
+
+  @override
   String get favoritesTab => 'Избранное';
 
   @override
@@ -1835,7 +1853,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get releaseHint =>
-      'Приложение сверит SHA-256 перед сохранением. Откройте сохранённый файл, чтобы установить обновление. При загрузке через браузер проверьте сумму самостоятельно.';
+      'PVPNASS проверит SHA-256 и подпись APK и начнёт установку. Если Android запросит разрешение, разрешите установку из PVPNASS и вернитесь в приложение.';
 
   @override
   String get appTitle => 'PVPNASS';

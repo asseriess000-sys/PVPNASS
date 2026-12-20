@@ -14,6 +14,7 @@ class Frost extends ConsumerWidget {
     this.radius = 26,
     this.menu = false,
     this.row = false,
+    this.flat = false,
     this.highlight = false,
     this.padding = EdgeInsets.zero,
     super.key,
@@ -22,6 +23,7 @@ class Frost extends ConsumerWidget {
   final double radius;
   final bool menu;
   final bool row;
+  final bool flat;
   final bool highlight;
   final EdgeInsetsGeometry padding;
   @override
@@ -55,7 +57,7 @@ class Frost extends ConsumerWidget {
         ? (menu ? .91 : .52)
         : menu
         ? .33
-        : (.07 + (100 - transparency) * .006);
+        : ((flat ? .17 : .07) + (100 - transparency) * .006);
     final base = (dark ? const Color(0xff110f20) : Colors.white);
     final tone = Color.lerp(base, tint, highlight ? .16 : .035)!;
     final top = Color.alphaBlend(
@@ -93,7 +95,9 @@ class Frost extends ConsumerWidget {
         : quality == GlassQuality.high
         ? 9.0
         : 5.0;
-    final filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
+    final filter = !blur || flat
+        ? null
+        : ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
     return CustomPaint(
       foregroundPainter: _Lip(
         corner,
@@ -105,7 +109,7 @@ class Frost extends ConsumerWidget {
       ),
       child: ClipRRect(
         borderRadius: r,
-        child: !blur
+        child: filter == null
             ? panel
             : menu
             ? BackdropFilter(filter: filter, child: panel)

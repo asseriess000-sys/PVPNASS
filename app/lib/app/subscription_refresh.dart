@@ -40,7 +40,7 @@ final Provider<void> subscriptionRefreshProvider = Provider.autoDispose<void>((
 
   unawaited(check());
   final timer = Timer.periodic(
-    const Duration(minutes: 1),
+    const Duration(minutes: 5),
     (_) => unawaited(check()),
   );
   ref.onDispose(timer.cancel);

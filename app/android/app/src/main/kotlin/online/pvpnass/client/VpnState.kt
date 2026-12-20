@@ -24,6 +24,8 @@ internal object VpnState {
     val worker = Executors.newSingleThreadScheduledExecutor()
     val probes = Executors.newFixedThreadPool(2)
     var sink: EventChannel.EventSink? = null
+    @Volatile var visible = false
+    @Volatile var refreshStats: (() -> Unit)? = null
     var pending: JSONObject? = null
     var tile: VpnTile? = null
     @Volatile var snapshot: Map<String, Any?> = mapOf("phase" to "disconnected")
@@ -33,10 +35,12 @@ internal object VpnState {
         val value = mapOf("phase" to phase, "node" to request?.optLong("node"),
             "profile" to request?.optBoolean("profile"), "error" to error,
             "seconds" to seconds, "up" to up, "down" to down)
+        val changed = snapshot["phase"] != phase
         snapshot = value
+        if (!changed && !visible) return
         main.post {
-            sink?.success(value)
-            tile?.update()
+            if (changed || visible) sink?.success(value)
+            if (changed) tile?.update()
         }
     }
 
@@ -45,12 +49,28 @@ internal object VpnState {
         if (ready) return
         val dir = File(context.noBackupFilesDir, "geo")
         dir.mkdirs()
+        // Базы занимают десятки мегабайт. Переписываем их только после
+        // обновления APK, сохраняя прежнюю копию при прерванной записи.
+        @Suppress("DEPRECATION")
+        val revision = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        val prefs = LastSession.prefs(context)
+        val refresh = prefs.getLong("geo.updated", -1) != revision
         for (name in listOf("geoip.dat", "geosite.dat")) {
             val file = File(dir, name)
+            if (!refresh && file.length() > 0) continue
+            val dest = android.util.AtomicFile(file)
             context.assets.open(name).use { input ->
-                file.outputStream().use { input.copyTo(it) }
+                val out = dest.startWrite()
+                try {
+                    input.copyTo(out)
+                    dest.finishWrite(out)
+                } catch (e: Exception) {
+                    dest.failWrite(out)
+                    throw e
+                }
             }
         }
+        if (refresh) prefs.edit().putLong("geo.updated", revision).apply()
         Bridge.setAssets(dir.path)
         ready = true
     }

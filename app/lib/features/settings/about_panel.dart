@@ -1,15 +1,18 @@
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/app/app_updates.dart';
+import 'package:pvpnass/app/desktop_shell.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/updates/download.dart';
+import 'package:pvpnass/data/updates/installer.dart';
 import 'package:pvpnass/data/updates/releases.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
+import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/settings/log_view.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
@@ -165,86 +168,136 @@ class AboutPanel extends ConsumerWidget {
 }
 
 Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
+  final scope = ProviderScope.containerOf(context, listen: false);
+  final engine = scope.read(vpnEngineProvider);
+  final desktop = scope.read(desktopProvider);
   final download = ReleaseDownload();
   var busy = false;
+  var installing = false;
+  var cancelled = false;
+  String? error;
   try {
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (dialog) => StatefulBuilder(
         builder: (ctx, refresh) {
           final l = AppLocalizations.of(ctx);
-          Future<void> save() async {
-            refresh(() => busy = true);
+          Future<void> install() async {
+            refresh(() {
+              busy = true;
+              error = null;
+            });
             try {
-              final bytes = await download
-                  .fetch(asset)
-                  .timeout(const Duration(minutes: 4));
-              if (!ctx.mounted) return;
-              final path = await FilePicker.saveFile(
-                fileName: asset.file,
-                bytes: bytes,
+              if (Platform.isWindows && desktop == null) {
+                throw StateError('window');
+              }
+              final status = await installRelease(
+                asset,
+                download,
+                cancelled: () =>
+                    cancelled ||
+                    !ctx.mounted ||
+                    ModalRoute.of(ctx)?.isCurrent != true,
+                idle: () =>
+                    engine.current.phase == VpnPhase.disconnected ||
+                    engine.current.phase == VpnPhase.error &&
+                        engine.current.error != VpnError.cleanupFailed,
+                installing: () => refresh(() => installing = true),
+                closeWindow: () => desktop?.window.close(),
               );
-              if (path != null && ctx.mounted) {
+              if (!ctx.mounted || cancelled) return;
+              if (status == InstallStatus.started) {
                 Navigator.pop(ctx);
-                if (context.mounted) {
-                  notice(context, l.releaseVerified, kind: NoticeKind.success);
-                }
+              } else if (status == InstallStatus.busy) {
+                error = l.releaseBusy;
+              } else if (status == InstallStatus.failed) {
+                error = l.releaseInstallFailed;
               }
+            } on FormatException {
+              error = l.releaseMismatch;
             } on Object {
-              if (ctx.mounted) {
-                notice(ctx, l.releaseMismatch, kind: NoticeKind.error);
-              }
+              error = installing
+                  ? l.releaseInstallFailed
+                  : l.releaseDownloadFailed;
             } finally {
-              if (ctx.mounted) refresh(() => busy = false);
+              if (ctx.mounted && !cancelled) {
+                refresh(() {
+                  busy = false;
+                  installing = false;
+                });
+              }
             }
           }
 
-          return AlertDialog(
-            scrollable: true,
-            title: Text(l.updateReady),
-            content: SizedBox(
-              width: 410,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SelectableText(asset.file),
-                  const SizedBox(height: 12),
-                  Text(l.releaseHint),
-                  if (busy) ...[
+          return PopScope(
+            canPop: !installing,
+            child: AlertDialog(
+              scrollable: true,
+              title: Text(l.updateReady),
+              content: SizedBox(
+                width: 410,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SelectableText(asset.file),
                     const SizedBox(height: 12),
-                    LinearProgressIndicator(semanticsLabel: l.releaseFetching),
-                    Text(l.releaseFetching),
-                  ],
-                  const SizedBox(height: 12),
-                  SelectableText(
-                    asset.digest,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 13,
+                    Text(
+                      Platform.isAndroid ? l.releaseHint : l.releaseWindowsHint,
                     ),
-                  ),
-                ],
+                    if (busy) ...[
+                      const SizedBox(height: 12),
+                      LinearProgressIndicator(
+                        semanticsLabel: l.releaseFetching,
+                      ),
+                      Text(installing ? l.releaseVerified : l.releaseFetching),
+                    ],
+                    if (error != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        error!,
+                        style: TextStyle(
+                          color: Theme.of(ctx).colorScheme.error,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    SelectableText(
+                      asset.digest,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
               ),
+              actions: [
+                TextButton(
+                  onPressed: installing
+                      ? null
+                      : () {
+                          cancelled = true;
+                          download.close();
+                          Navigator.pop(ctx);
+                        },
+                  child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
+                ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          Navigator.pop(ctx);
+                          await openProviderLink(context, asset.url);
+                        },
+                  child: Text(l.updateDownload),
+                ),
+                FilledButton(
+                  onPressed: busy ? null : install,
+                  child: Text(l.saveRelease),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
-              ),
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () async {
-                        Navigator.pop(ctx);
-                        await openProviderLink(context, asset.url);
-                      },
-                child: Text(l.updateDownload),
-              ),
-              FilledButton(
-                onPressed: busy ? null : save,
-                child: Text(l.saveRelease),
-              ),
-            ],
           );
         },
       ),

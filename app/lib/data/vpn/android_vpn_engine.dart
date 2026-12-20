@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:pvpnass/app/app.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
 import 'package:pvpnass/data/settings/settings_repository.dart';
 import 'package:pvpnass/data/settings/site_selectors.dart';
@@ -46,6 +47,7 @@ abstract final class AndroidProfile {
         useSubscriptionRules: settings['vpn.useProfileRules'] != 'off',
         logLevel: XrayLogLevel.none,
         dns: DnsOptions(
+          systemForEndpoints: settings['dns.direct'] == null,
           queryStrategy: DnsQueryStrategy.fromSetting(settings['dns.query']),
           direct: settings['dns.direct'] ?? const DnsOptions().direct,
           remote:
@@ -58,6 +60,9 @@ abstract final class AndroidProfile {
         ),
       ),
     );
+    if (node is XrayJsonNode && settings['vpn.useProfileRules'] != 'off') {
+      _routeBalancedDns(config);
+    }
     // Маршруты и DNS Android задаёт через Builder. У ядра только fd и MTU.
     final tun =
         (config['inbounds']! as List<Object?>).single! as Map<String, Object?>;
@@ -71,6 +76,62 @@ abstract final class AndroidProfile {
       'system': {'statsInboundUplink': true, 'statsInboundDownlink': true},
     };
     return sanitize(config);
+  }
+
+  // Встроенный DNS Xray создаёт запросы со своим тегом, а не с tun-in.
+  // Если у панели один общий балансировщик, не оставляем эти запросы на
+  // первом выходе по умолчанию. Явные правила и теги панели приоритетнее.
+  static void _routeBalancedDns(Map<String, Object?> config) {
+    final dns = Json.map(config['dns']);
+    final route = Json.map(config['routing']);
+    if (dns == null || route == null || dns['tag'] != null) return;
+    final balances = Json.list(route['balancers']);
+    if (balances == null || balances.length != 1) return;
+    final target = Json.string(Json.map(balances.single)?['tag']);
+    if (target == null || target.isEmpty) return;
+    final rules = Json.list(route['rules']) ?? const [];
+    final tags = <Object?>{
+      for (final s in Json.list(dns['servers']) ?? const [])
+        Json.map(s)?['tag'],
+    };
+    var general = false;
+    for (final raw in rules) {
+      final rule = Json.map(raw);
+      if (rule == null) continue;
+      final inbound = Json.list(rule['inboundTag']) ?? const [];
+      tags.addAll(inbound);
+      if (rule['balancerTag'] == target &&
+          inbound.contains('tun-in') &&
+          rule.keys.every(
+            const {
+              'type',
+              'inboundTag',
+              'network',
+              'balancerTag',
+              'ruleTag',
+            }.contains,
+          ) &&
+          const {null, 'tcp,udp', 'udp,tcp'}.contains(rule['network'])) {
+        general = true;
+      }
+    }
+    if (!general) return;
+    var tag = 'pvpnass-resolver';
+    var suffix = 0;
+    while (tags.contains(tag)) {
+      tag = 'pvpnass-resolver-${++suffix}';
+    }
+    config['dns'] = {...dns, 'tag': tag};
+    config['routing'] = {
+      ...route,
+      'rules': [
+        ...rules,
+        {
+          'inboundTag': [tag],
+          'balancerTag': target,
+        },
+      ],
+    };
   }
 
   static Map<String, Object?> sanitize(Map<String, Object?> config) {

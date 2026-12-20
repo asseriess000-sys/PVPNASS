@@ -320,11 +320,35 @@ abstract class AppLocalizations {
   /// **'Local rules apply on the next connection. The subscription JSON takes priority.'**
   String get localOptionsHint;
 
-  /// Download and verify
+  /// Download, verify and install
   ///
   /// In en, this message translates to:
-  /// **'Download and verify'**
+  /// **'Update'**
   String get saveRelease;
+
+  /// An active connection prevents installation
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect the VPN in PVPNASS and try updating again.'**
+  String get releaseBusy;
+
+  /// Download error
+  ///
+  /// In en, this message translates to:
+  /// **'Could not download the update. Check your connection and free space.'**
+  String get releaseDownloadFailed;
+
+  /// Installer error or cancellation
+  ///
+  /// In en, this message translates to:
+  /// **'Installation did not finish. Check installation permissions or download the file from GitHub.'**
+  String get releaseInstallFailed;
+
+  /// Windows update confirmation
+  ///
+  /// In en, this message translates to:
+  /// **'After verifying SHA-256, PVPNASS will close, update and reopen. The ZIP edition opens the setup wizard.'**
+  String get releaseWindowsHint;
 
   /// The file could not be verified and was not saved.
   ///
@@ -338,10 +362,10 @@ abstract class AppLocalizations {
   /// **'Downloading update…'**
   String get releaseFetching;
 
-  /// SHA-256 verified. File saved.
+  /// Waiting for installation
   ///
   /// In en, this message translates to:
-  /// **'SHA-256 verified. File saved.'**
+  /// **'SHA-256 verified. Installing update…'**
   String get releaseVerified;
 
   /// Import theme
@@ -2558,6 +2582,12 @@ abstract class AppLocalizations {
   /// **'Auto | JSON'**
   String get balancedProfile;
 
+  /// Automatically selected server in a pool
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get balancedShort;
+
   /// Saved connections
   ///
   /// In en, this message translates to:
@@ -3488,10 +3518,10 @@ abstract class AppLocalizations {
   /// **'Bundled geoip.dat and geosite.dat follow the core release.'**
   String get geoHint;
 
-  /// Install manually. Verify the SHA-256 of the downloaded file before opening it.
+  /// Android update confirmation
   ///
   /// In en, this message translates to:
-  /// **'The app checks SHA-256 before saving. Open the saved file to install. If you use the browser, verify the checksum manually.'**
+  /// **'PVPNASS will verify SHA-256 and the APK signature, then start installation. If prompted by Android, allow installs from PVPNASS and return to the app.'**
   String get releaseHint;
 
   /// Brand name. Not translated.

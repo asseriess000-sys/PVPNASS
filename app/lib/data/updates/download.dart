@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:pvpnass/data/updates/releases.dart';
@@ -15,37 +14,73 @@ bool trustedDownload(Uri url) =>
       'objects.githubusercontent.com',
     }.contains(url.host);
 
-Future<Uint8List> verifyRelease(
-  Stream<List<int>> stream,
-  String expected,
-) async {
-  final buffer = BytesBuilder(copy: false);
-  await for (final chunk in stream) {
-    if (buffer.length + chunk.length > _limit) {
-      throw const FormatException('size');
-    }
-    buffer.add(chunk);
-  }
-  final bytes = buffer.takeBytes();
-  if (bytes.isEmpty ||
-      sha256.convert(bytes).toString() != expected.toLowerCase()) {
+Future<int> verifyRelease(Stream<List<int>> stream, String expected) async {
+  var length = 0;
+  final hash = await sha256
+      .bind(
+        stream.map((chunk) {
+          length += chunk.length;
+          if (length > _limit) throw const FormatException('size');
+          return chunk;
+        }),
+      )
+      .single;
+  if (length == 0 || hash.toString() != expected.toLowerCase()) {
     throw const FormatException('checksum');
   }
-  return bytes;
+  return length;
 }
 
-/// Только явно выбранный файл из проверенного ответа GitHub. Никаких
-/// конфигов подключения и автоматического запуска загруженной программы.
+/// Сначала запись порциями в закрытый каталог, затем проверка самого файла.
+/// Даже большой установщик не нужно целиком хранить в памяти Flutter.
+Future<void> stageRelease(
+  Stream<List<int>> stream,
+  File file,
+  String digest,
+) async {
+  await file.create(exclusive: true);
+  try {
+    var size = 0;
+    final sink = file.openWrite();
+    try {
+      await sink.addStream(
+        stream.map((chunk) {
+          size += chunk.length;
+          if (size > _limit) throw const FormatException('size');
+          return chunk;
+        }),
+      );
+    } finally {
+      await sink.close();
+    }
+    await verifyRelease(file.openRead(), digest);
+  } on Object {
+    if (file.existsSync()) await file.delete();
+    rethrow;
+  }
+}
+
+bool validPackage(ReleaseAsset asset, String platform) {
+  final version = asset.version.name;
+  final name = asset.file;
+  final tag = asset.url.pathSegments.elementAtOrNull(4);
+  return (name == 'PVPNASS-$version-$platform' ||
+          platform.startsWith('android-') &&
+              name == 'PVPNASS-$version-android-universal.apk') &&
+      (tag == 'v$version' || tag == 'v$version-${platform.split('-').first}') &&
+      asset.url ==
+          Uri.https(
+            'github.com',
+            '/$releaseRepo/releases/download/$tag/$name',
+          ) &&
+      RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(asset.digest);
+}
+
 class ReleaseDownload {
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
   void close() => _client.close(force: true);
-  Future<Uint8List> fetch(ReleaseAsset asset) async {
-    if (asset.url.scheme != 'https' ||
-        asset.url.host != 'github.com' ||
-        asset.url.port != 443 ||
-        asset.url.userInfo.isNotEmpty ||
-        !asset.url.path.startsWith('/$releaseRepo/releases/download/') ||
-        asset.url.pathSegments.last != asset.file) {
+  Future<void> fetch(ReleaseAsset asset, File destination) async {
+    if (!validPackage(asset, platformAsset ?? '')) {
       throw const FormatException('url');
     }
     var url = asset.url;
@@ -67,10 +102,12 @@ class ReleaseDownload {
       if (response.statusCode != 200 || response.contentLength > _limit) {
         throw const FormatException('response');
       }
-      return await verifyRelease(
+      await stageRelease(
         response.timeout(const Duration(seconds: 25)),
+        destination,
         asset.digest,
       );
+      return;
     }
     throw const FormatException('redirects');
   }

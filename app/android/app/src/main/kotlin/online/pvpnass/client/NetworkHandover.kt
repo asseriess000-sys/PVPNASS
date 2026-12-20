@@ -1,5 +1,12 @@
 package online.pvpnass.client
 
+internal fun sampleInterval(visible: Boolean, interactive: Boolean, speed: Boolean): Long = when {
+    !interactive -> 15L
+    visible -> 1L
+    speed -> 5L
+    else -> 15L
+}
+
 // Все вызовы, включая отложенные, выполняются на одном потоке службы.
 // Устаревший таймер не должен перезапускать ядро следующего сеанса.
 internal class NetworkHandover<T : Any>(

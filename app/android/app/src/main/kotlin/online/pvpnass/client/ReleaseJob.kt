@@ -49,11 +49,12 @@ class ReleaseJob : JobService() {
             }
             e.putBoolean("beta", args["beta"] == true)
             e.putInt("build", build(c))
+            e.putInt("intervalHours", 6)
             if (old == null || e.keySet().any { e[it] != old[it] }) {
                 manager.cancel(JOB)
                 val job = JobInfo.Builder(JOB, ComponentName(c, ReleaseJob::class.java))
                     .setPersisted(true)
-                    .setPeriodic(15 * 60 * 1000L)
+                    .setPeriodic(6 * 60 * 60 * 1000L)
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                     .setExtras(e)
                     .build()

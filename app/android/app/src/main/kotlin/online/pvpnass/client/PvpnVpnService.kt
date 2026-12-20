@@ -22,6 +22,8 @@ class PvpnVpnService : VpnService() {
     private var lastDown = 0L
     private var watching = false
     private var attempts = 0
+    private var lastNotification: List<Any?>? = null
+    private val power by lazy { getSystemService(PowerManager::class.java) }
     private val cm by lazy { getSystemService(ConnectivityManager::class.java) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private val networks = NetworkHandover<Network>(
@@ -101,9 +103,8 @@ class PvpnVpnService : VpnService() {
                 LastSession.save(this, r)
                 cm.registerDefaultNetworkCallback(callback)
                 watching = true
-                tick = worker.scheduleWithFixedDelay({
-                    runCatching { report() }.onFailure { finishSession("connectionLost") }
-                }, 1, 1, TimeUnit.SECONDS)
+                VpnState.refreshStats = { worker.execute { if (tun != null) sampleIn(0) } }
+                sampleIn(1)
             } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
                 finishSession("appMissing", startId)
             } catch (_: IllegalArgumentException) {
@@ -142,6 +143,20 @@ class PvpnVpnService : VpnService() {
         }, delay, TimeUnit.MILLISECONDS)
     }
 
+    // В фоне остаётся контроль ядра. Секунды и скорость считаем по
+    // фактическому интервалу, поэтому при возврате таймер не отстаёт.
+    private fun sampleIn(seconds: Long) {
+        tick?.cancel(false)
+        tick = worker.schedule({
+            if (tun == null) return@schedule
+            runCatching {
+                report()
+                sampleIn(sampleInterval(VpnState.visible, power.isInteractive,
+                    LastSession.prefs(this).getBoolean("android.showSpeed", true)))
+            }.onFailure { finishSession("connectionLost") }
+        }, seconds, TimeUnit.SECONDS)
+    }
+
     private fun report() {
         if (tun == null || VpnState.snapshot["phase"] != "connected") return
         val now = SystemClock.elapsedRealtime()
@@ -159,6 +174,8 @@ class PvpnVpnService : VpnService() {
     }
 
     private fun release() {
+        VpnState.refreshStats = null
+        lastNotification = null
         tick?.cancel(false)
         retry?.cancel(false)
         if (watching) runCatching { cm.unregisterNetworkCallback(callback) }
@@ -196,7 +213,16 @@ class PvpnVpnService : VpnService() {
 
     private fun openApp() = VpnWidget.shortcut(this, false)
     private fun show(up: Long? = null, down: Long? = null) {
+        val prefs = LastSession.prefs(this)
+        val speed = prefs.getBoolean("android.showSpeed", true)
+        val next = listOf(VpnState.snapshot["phase"], request?.optLong("node"),
+            if (speed) up else null, if (speed) down else null,
+            prefs.getBoolean("android.showServer", true),
+            prefs.getBoolean("android.showDelay", false),
+            prefs.getBoolean("android.showSwitch", true))
+        if (next == lastNotification) return
         notifications.notify(1, notification(request, up, down))
+        lastNotification = next
     }
 
     @Suppress("DEPRECATION")

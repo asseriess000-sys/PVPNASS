@@ -192,15 +192,24 @@ abstract final class XrayConfigBuilder {
     final endpoints = {
       for (final s in options.selectors) s.group.target: s.node,
     };
-    final directDomains = [
-      if (bypassRu) ...ruDomains,
+    final serverDomains = [
       if (tun && serverIsDomain) 'full:$serverAddress',
       if (tun)
         for (final address
             in endpoints.values.map((n) => n.outbound.address).toSet())
           if (address != serverAddress && _isDomain(address)) 'full:$address',
     ];
+    final directDomains = [
+      if (bypassRu) ...ruDomains,
+      if (!options.dns.systemForEndpoints) ...serverDomains,
+    ];
     final dnsServers = <Object?>[
+      if (options.dns.systemForEndpoints && serverDomains.isNotEmpty)
+        {
+          'address': 'localhost',
+          'domains': serverDomains,
+          'skipFallback': true,
+        },
       ..._remoteDns(options, tagged: true),
       if (directDomains.isNotEmpty)
         {
@@ -415,6 +424,10 @@ abstract final class XrayConfigBuilder {
       if (address == null || !_isDomain(address)) continue;
       endpoints.add('full:$address');
       final stream = Json.map(out['streamSettings']) ?? {};
+      if (options.dns.systemForEndpoints &&
+          Json.map(stream['sockopt'])?['domainStrategy'] != null) {
+        continue;
+      }
       outs[i] = {
         ...out,
         'streamSettings': {
@@ -462,7 +475,9 @@ abstract final class XrayConfigBuilder {
       'servers': [
         if (endpoints.isNotEmpty)
           {
-            'address': options.dns.direct,
+            'address': options.dns.systemForEndpoints
+                ? 'localhost'
+                : options.dns.direct,
             'domains': endpoints.toList(),
             'skipFallback': true,
             'tag': bootstrapTag,

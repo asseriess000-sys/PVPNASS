@@ -70,23 +70,37 @@ Future<void> toggleFavorite(
   }
 }
 
+List<String> profileFields(ServerNodeRow row) {
+  final protocol = row.protocol.toLowerCase();
+  final hysteria = const {'hysteria', 'hysteria2', 'hy2'}.contains(protocol);
+  final network = row.network?.toUpperCase();
+  final security = row.security?.toUpperCase();
+  return [
+    if (hysteria) 'Hysteria2' else protocol.toUpperCase(),
+    if (hysteria)
+      'HYSTERIA'
+    else if (network != null &&
+        network.isNotEmpty &&
+        network != 'NONE' &&
+        !(network == 'RAW' &&
+            const {
+              'wireguard',
+              'shadowsocks',
+              'socks',
+              'http',
+            }.contains(protocol)))
+      if (network == 'RAW') 'TCP' else network,
+    if (security != null && security != 'NONE' && security.isNotEmpty) security,
+    if (row.providerJson != null || row.rawSource.trimLeft().startsWith('{'))
+      'JSON',
+  ];
+}
+
 String profileCaption(
   ServerNodeRow row,
   AppLocalizations l, {
   required bool balanced,
-}) {
-  if (balanced) return l.balancedProfile;
-  return [
-    row.protocol.toUpperCase(),
-    if (row.network != null && row.network != row.protocol) row.network!,
-    if (row.security != null &&
-        row.security != 'none' &&
-        row.security!.isNotEmpty)
-      row.security!.toUpperCase(),
-    if (row.providerJson != null || row.rawSource.trimLeft().startsWith('{'))
-      'JSON',
-  ].join(' | ');
-}
+}) => balanced ? l.balancedProfile : profileFields(row).join(' | ');
 
 Future<void> showNodeActions(
   BuildContext context,

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:pvpnass/ui/widgets/ambient_clock.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/power_sticker.dart';
 
@@ -36,17 +37,17 @@ class PowerEffect extends ConsumerStatefulWidget {
   ConsumerState<PowerEffect> createState() => _PowerEffectState();
 }
 
-class _PowerEffectState extends ConsumerState<PowerEffect>
-    with SingleTickerProviderStateMixin {
-  late final _clock = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 3),
+class _PowerEffectState extends ConsumerState<PowerEffect> {
+  final _pulse = AmbientClock(
+    const Duration(seconds: 3),
+    const Duration(milliseconds: 33),
   );
+  Animation<double> get _clock => _pulse.animation;
   ui.FragmentProgram? _loaded;
   ui.FragmentShader? _shader;
   @override
   void dispose() {
-    _clock.dispose();
+    _pulse.dispose();
     _shader?.dispose();
     super.dispose();
   }
@@ -87,11 +88,10 @@ class _PowerEffectState extends ConsumerState<PowerEffect>
         ref.watch(optionProvider('ui.glass')).value != 'low' &&
         !MediaQuery.disableAnimationsOf(context) &&
         ref.watch(optionProvider('ui.motion')).value != 'off';
-    if (motion && (connected || busy)) {
-      if (!_clock.isAnimating) _clock.repeat();
-    } else {
-      _clock.stop();
-    }
+    _pulse.update(
+      context,
+      active: motion && (busy || connected && kind != 'minimal'),
+    );
     // У стикеров в режиме сцены цвет появляется при подключении.
     Widget sceneColor(Widget child) =>
         sticker && style['dynamic'] == 'on' && !connected && !busy

@@ -23,7 +23,7 @@ class UpdateController extends Notifier<UpdateState> {
   Future<void> resumed() async {
     final last = _lastAttempt;
     if (last != null &&
-        DateTime.now().difference(last).abs() < const Duration(minutes: 2)) {
+        DateTime.now().difference(last).abs() < const Duration(minutes: 30)) {
       return;
     }
     await check(automatic: true);
@@ -131,8 +131,8 @@ final Provider<void> updateScheduleProvider = Provider.autoDispose<void>((ref) {
     }),
   );
   final timer = Timer.periodic(
-    const Duration(minutes: 5),
-    (_) => unawaited(controller.check(automatic: true)),
+    const Duration(hours: 1),
+    (_) => unawaited(controller.resumed()),
   );
   ref.onDispose(timer.cancel);
 });

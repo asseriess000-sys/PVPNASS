@@ -23,9 +23,22 @@ class MainActivity : FlutterActivity() {
     private var events: EventChannel.EventSink? = null
     private var navigation: MethodChannel? = null
     private var destination: String? = null
+    override fun onStart() {
+        super.onStart()
+        VpnState.visible = true
+        events?.success(VpnState.snapshot)
+        VpnState.refreshStats?.invoke()
+    }
+
+    override fun onStop() {
+        VpnState.visible = false
+        super.onStop()
+    }
+
     private fun capture(action: String?) {
         destination = when (action) {
             VpnWidget.SERVERS -> "servers"
+            ReleaseJob.OPEN -> "updates"
             VpnWidget.HOME, TileService.ACTION_QS_TILE_PREFERENCES -> "home"
             else -> return
         }
@@ -75,6 +88,7 @@ class MainActivity : FlutterActivity() {
         })
         MethodChannel(messenger, "pvpnass/vpn").setMethodCallHandler { call, result ->
             when (call.method) {
+                "installUpdate" -> ReleaseInstaller.begin(this, call.argument<String>("path"), result)
                 "updates" -> result.success(runCatching {
                     ReleaseJob.configure(applicationContext, call.arguments as Map<*, *>)
                 }.getOrDefault(false))
@@ -160,6 +174,7 @@ class MainActivity : FlutterActivity() {
         events = null
     }
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        ReleaseInstaller.detach(this)
         navigation?.setMethodCallHandler(null)
         navigation = null
         detach()
@@ -196,7 +211,8 @@ class MainActivity : FlutterActivity() {
         }
     }
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
-        if (code != 401) super.onActivityResult(code, result, data)
+        if (code == ReleaseInstaller.ACCESS) ReleaseInstaller.resume(this)
+        else if (code != 401) super.onActivityResult(code, result, data)
         else if (waiting != null) {
             if (result == RESULT_OK) requestAccess() else deny()
         }

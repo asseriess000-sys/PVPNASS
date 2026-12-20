@@ -17,6 +17,7 @@ import 'package:pvpnass/data/hwid/device_identity.dart';
 import 'package:pvpnass/data/secure/secure_store.dart';
 import 'package:pvpnass/data/settings/settings_repository.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
+import 'package:pvpnass/data/updates/installer.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/data/vpn/windows/windows_vpn_engine.dart';
@@ -69,6 +70,7 @@ Future<void> bootstrap({
     }
   });
   final logger = await _createLogger();
+  if (!manualStart) cleanUpdates().ignore();
   _installErrorHandlers(logger);
 
   DesktopShell? desktop;

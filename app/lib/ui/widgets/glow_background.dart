@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
+import 'package:pvpnass/ui/widgets/ambient_clock.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/landscape.dart';
 import 'package:pvpnass/ui/widgets/scene_painter.dart';
@@ -80,15 +81,15 @@ class StudioBackground extends StatefulWidget {
   State<StudioBackground> createState() => _StudioBackgroundState();
 }
 
-class _StudioBackgroundState extends State<StudioBackground>
-    with SingleTickerProviderStateMixin {
-  late final _animation = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 16),
+class _StudioBackgroundState extends State<StudioBackground> {
+  final _clock = AmbientClock(
+    const Duration(seconds: 16),
+    const Duration(milliseconds: 50),
   );
+  Animation<double> get _animation => _clock.animation;
   @override
   void dispose() {
-    _animation.dispose();
+    _clock.dispose();
     super.dispose();
   }
 
@@ -102,11 +103,10 @@ class _StudioBackgroundState extends State<StudioBackground>
     final scene = lines || type == 'flat' || type == 'photo'
         ? null
         : sceneCatalog(AppLocalizations.of(context))[type];
-    if (widget.animated && (lines || scene != null && type != 'gradient')) {
-      if (!_animation.isAnimating) _animation.repeat();
-    } else {
-      _animation.stop();
-    }
+    _clock.update(
+      context,
+      active: widget.animated && (lines || scene != null && type != 'gradient'),
+    );
     return RepaintBoundary(
       child: ColoredBox(
         color: theme.scaffoldBackgroundColor,

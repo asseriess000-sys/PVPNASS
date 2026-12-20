@@ -41,6 +41,7 @@ class DnsOptions {
       'https://8.8.8.8/dns-query', // Google
     ],
     this.direct = '77.88.8.8',
+    this.systemForEndpoints = false,
     this.queryStrategy = DnsQueryStrategy.useIp,
   });
 
@@ -54,6 +55,10 @@ class DnsOptions {
   /// владельцем 2026-11-20): нужен только для доменов, идущих мимо VPN
   /// (пресет «обход РФ»), и для адреса сервера в режиме TUN.
   final String direct;
+
+  /// Только адреса узлов на Android. Сам VpnService исключён из TUN,
+  /// поэтому системный DNS не зацикливается через ещё не поднятый VPN.
+  final bool systemForEndpoints;
   final DnsQueryStrategy queryStrategy;
 }
 

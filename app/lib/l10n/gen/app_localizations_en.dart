@@ -131,7 +131,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'Local rules apply on the next connection. The subscription JSON takes priority.';
 
   @override
-  String get saveRelease => 'Download and verify';
+  String get saveRelease => 'Update';
+
+  @override
+  String get releaseBusy =>
+      'Disconnect the VPN in PVPNASS and try updating again.';
+
+  @override
+  String get releaseDownloadFailed =>
+      'Could not download the update. Check your connection and free space.';
+
+  @override
+  String get releaseInstallFailed =>
+      'Installation did not finish. Check installation permissions or download the file from GitHub.';
+
+  @override
+  String get releaseWindowsHint =>
+      'After verifying SHA-256, PVPNASS will close, update and reopen. The ZIP edition opens the setup wizard.';
 
   @override
   String get releaseMismatch =>
@@ -141,7 +157,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get releaseFetching => 'Downloading update…';
 
   @override
-  String get releaseVerified => 'SHA-256 verified. File saved.';
+  String get releaseVerified => 'SHA-256 verified. Installing update…';
 
   @override
   String get themePackIn => 'Import theme';
@@ -1321,6 +1337,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get balancedProfile => 'Auto | JSON';
 
   @override
+  String get balancedShort => 'Auto';
+
+  @override
   String get favoritesTab => 'Favorites';
 
   @override
@@ -1827,7 +1846,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get releaseHint =>
-      'The app checks SHA-256 before saving. Open the saved file to install. If you use the browser, verify the checksum manually.';
+      'PVPNASS will verify SHA-256 and the APK signature, then start installation. If prompted by Android, allow installs from PVPNASS and return to the app.';
 
   @override
   String get appTitle => 'PVPNASS';

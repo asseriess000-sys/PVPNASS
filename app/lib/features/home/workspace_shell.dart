@@ -12,6 +12,7 @@ import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/home/floating_navigation.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/import/import_dialog.dart';
+import 'package:pvpnass/features/settings/about_panel.dart';
 import 'package:pvpnass/features/settings/selectors.dart';
 import 'package:pvpnass/features/settings/settings_view.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
@@ -65,6 +66,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
   StreamSubscription<Uri>? links;
   Future<void> queue = Future<void>.value();
   static const _shortcuts = MethodChannel('pvpnass/shortcuts');
+  bool _updateRequested = false;
 
   Future<void> _openShortcut() async {
     try {
@@ -74,6 +76,14 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
       if (!mounted) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        if (dest == 'updates') {
+          // Из уведомления берём только назначение. Версию, файл и сумму
+          // заново проверяем через GitHub до показа кнопки обновления.
+          _navigate(2, 'about');
+          _updateRequested = true;
+          unawaited(ref.read(updateProvider.notifier).check());
+          return;
+        }
         _navigate(0);
         if (dest == 'servers') widget.onServers?.call();
       });
@@ -128,6 +138,13 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(updateProvider, (_, next) {
+      if (!_updateRequested || next.status == UpdateStatus.checking) return;
+      _updateRequested = false;
+      if (_section == 'about' && next.asset != null) {
+        unawaited(showRelease(context, next.asset!));
+      }
+    });
     ref.listen(serverListProvider, (_, next) {
       if (next.hasError || !next.hasValue) return;
       final engine = ref.read(vpnEngineProvider);
@@ -215,6 +232,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
       'routing' => l.routingSettings,
       'dns' => l.dnsSettings,
       'ping' => l.pingSettings,
+      'about' => l.aboutApp,
       _ => null,
     };
     final floating =

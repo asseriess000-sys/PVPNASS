@@ -9,6 +9,7 @@ const releaseRepo = 'asseriess000-sys/PVPNASS';
 String installedRelease(String version, String build) {
   final base = version.split('+').first;
   final number = (int.tryParse(build) ?? 0) % 1000;
+  if (base == '1.0.1' && number == 9) return base;
   if (base == '1.0.0' && number == 5) return '1.0.0-rc.1';
   if (base == '1.0.0' && number == 6) return '1.0.0-rc.2';
   if (base == '1.0.0' && number == 7) return '1.0.0-rc.3';
