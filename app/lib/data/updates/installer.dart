@@ -65,6 +65,35 @@ String? _installedDirectory() {
 
 enum InstallStatus { started, busy, cancelled, failed }
 
+/// На некоторых устройствах системный установщик требует явного подтверждения.
+/// При отказе автоматической установки используем тот же проверенный файл.
+Future<InstallStatus> installAndroidUpdate({
+  required Future<bool?> Function({required bool system}) launch,
+  required Future<bool> Function() confirmSystem,
+  required bool Function() cancelled,
+  required bool Function() idle,
+  required Future<void> Function() verify,
+}) async {
+  InstallStatus status(bool? ok) => switch (ok) {
+    null => InstallStatus.cancelled,
+    true => InstallStatus.started,
+    false => InstallStatus.failed,
+  };
+  try {
+    return status(await launch(system: false));
+  } on PlatformException catch (e) {
+    if (e.code != 'system_installer') rethrow;
+    if (cancelled() || !await confirmSystem() || cancelled()) {
+      return InstallStatus.cancelled;
+    }
+    if (!idle()) return InstallStatus.busy;
+    await verify();
+    if (cancelled()) return InstallStatus.cancelled;
+    if (!idle()) return InstallStatus.busy;
+    return status(await launch(system: true));
+  }
+}
+
 Future<InstallStatus> installRelease(
   ReleaseAsset asset,
   ReleaseDownload download, {
@@ -72,13 +101,13 @@ Future<InstallStatus> installRelease(
   required bool Function() idle,
   required void Function() installing,
   required void Function() closeWindow,
+  required Future<bool> Function() confirmSystem,
 }) async {
   if (!idle()) return InstallStatus.busy;
   if (!validPackage(asset, platformAsset ?? '')) throw const FormatException();
   final folder = await (await _cache()).createTemp('stage-');
   final file = File(p.join(folder.path, asset.file));
-  var keep = false;
-  try {
+  return await withStagedInstaller(file, () async {
     if (cancelled()) return InstallStatus.cancelled;
     // Future.timeout сам по себе не останавливает запись в файл.
     // Дожидаемся закрытия потока перед удалением временного каталога.
@@ -92,9 +121,19 @@ Future<InstallStatus> installRelease(
     if (!idle()) return InstallStatus.busy;
     installing();
     if (Platform.isAndroid) {
-      final ok = await const MethodChannel('pvpnass/vpn')
-          .invokeMethod<bool>('installUpdate', {'path': file.path});
-      return ok == true ? InstallStatus.started : InstallStatus.failed;
+      return await installAndroidUpdate(
+        launch: ({required system}) => const MethodChannel('pvpnass/vpn')
+            .invokeMethod<bool>('installUpdate', {
+              'path': file.path,
+              'system': system,
+            }),
+        confirmSystem: confirmSystem,
+        cancelled: cancelled,
+        idle: idle,
+        verify: () async {
+          await verifyRelease(file.openRead(), asset.digest);
+        },
+      );
     }
     if (!Platform.isWindows) return InstallStatus.failed;
     final args = windowsUpdateArgs(
@@ -107,14 +146,28 @@ Future<InstallStatus> installRelease(
       workingDirectory: folder.path,
       mode: ProcessStartMode.detached,
     );
-    keep = true;
     closeWindow();
     return InstallStatus.started;
+  }, keepOnStart: Platform.isWindows);
+}
+
+/// Android читает файл асинхронно, в том числе после системного запроса.
+/// Запущенному установщику Windows файл нужен и после закрытия приложения.
+Future<InstallStatus> withStagedInstaller(
+  File file,
+  Future<InstallStatus> Function() install, {
+  bool keepOnStart = false,
+}) async {
+  var keep = false;
+  try {
+    final status = await install();
+    keep = keepOnStart && status == InstallStatus.started;
+    return status;
   } finally {
     if (!keep) {
       try {
         if (file.existsSync()) await file.delete();
-        await folder.delete();
+        await file.parent.delete();
       } on FileSystemException {
         // Если файл всё ещё занят, вернёмся к нему при следующем запуске.
       }

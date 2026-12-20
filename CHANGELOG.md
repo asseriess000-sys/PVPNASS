@@ -1,5 +1,46 @@
 # История выпусков PVPNASS
 
+## [1.0.4](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.4) · 20 декабря 2026
+
+### Новое
+
+- **Удалить подписку** — откройте боковое меню и выберите подписку. Приложение покажет её название и попросит подтвердить удаление с устройства. Подписка у провайдера сохранится.
+- **Параметры подписки** — обновление, переименование и дополнительные настройки доступны из бокового меню. Отдельная вкладка «Подписки» больше не нужна.
+
+### Улучшения
+
+- **Установка на Android** — если автоматическая установка не удалась, можно передать уже проверенный APK системному установщику без повторного скачивания.
+- **Меньше лишней работы** — приложение считает серверы только для открытой подписки. При передаче файла системному установщику клиент не записывает вторую копию APK в сессию установки.
+
+### Исправления
+
+- **Обновление на Xiaomi** — на устройствах Xiaomi, Redmi и POCO приложение открывает стандартное окно подтверждения Android сразу после проверки пакета.
+- **Активное подключение** — перед удалением используемой подписки приложение попросит отключиться. Остальные подписки и отдельно добавленные серверы остаются на устройстве.
+
+### New
+
+- **Remove subscription** — select a subscription from the side menu and confirm its name. Removal affects this device only. Your plan stays active with the provider.
+- **Subscription details** — refresh, rename and edit a subscription from the side menu. The separate Subscriptions tab is gone.
+
+### Improvements
+
+- **Android installer** — if automatic installation fails, open the verified APK in the system installer without downloading it again.
+- **Less work** — the app counts servers only for the selected subscription. When handing the APK to the system installer, it skips copying the file into a separate installation session.
+
+### Fixes
+
+- **Xiaomi updates** — Xiaomi, Redmi and POCO devices open Android’s confirmation screen directly after package verification.
+- **Active connections** — disconnect before removing a subscription that is in use. Other subscriptions and manually added servers remain on the device.
+
+| Платформа | 1.0.3 | 1.0.4 |
+| --- | --- | --- |
+| Windows x64 | 1.0.3+11 | 1.0.4+12 |
+| Android ARM64 | 2011 | 2012 |
+| Android ARMv7 | 1011 | 1012 |
+| Android x86-64 | 4011 | 4012 |
+
+Если старый клиент не может завершить установку, откройте APK из загрузок и нажмите «Обновить». Удалять прежнюю версию не нужно.
+
 ## [1.0.3](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.3) · 20 декабря 2026
 
 ### Новое

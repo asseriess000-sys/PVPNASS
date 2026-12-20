@@ -131,6 +131,57 @@ class AppLocalizationsEn extends AppLocalizations {
       'Local rules apply on the next connection. The subscription JSON takes priority.';
 
   @override
+  String get systemInstaller => 'Android installer';
+
+  @override
+  String get useInstaller => 'Open installer';
+
+  @override
+  String get installFallback =>
+      'Automatic installation failed. Open the verified file in the Android installer? No new download is needed.';
+
+  @override
+  String get forgetSub => 'Remove subscription';
+
+  @override
+  String get pickRemoval => 'Which subscription do you want to remove?';
+
+  @override
+  String get forgetWarning =>
+      'This removes the subscription and its servers from this device. You’ll need the link to add it again. Your plan with the provider stays active.';
+
+  @override
+  String get forgetActive =>
+      'Disconnect from this subscription’s server first.';
+
+  @override
+  String get forgetDone => 'Subscription removed from this device';
+
+  @override
+  String get chooseSub => 'Choose a subscription';
+
+  @override
+  String get subDetails => 'Subscription details';
+
+  @override
+  String get subAdd => 'Add subscription';
+
+  @override
+  String get subCurrent => 'Selected';
+
+  @override
+  String get subKeep => 'Keep';
+
+  @override
+  String get subGone =>
+      'The list of subscriptions has changed. Reopen the menu.';
+
+  @override
+  String subNumber(String number) {
+    return 'Subscription #$number';
+  }
+
+  @override
   String get releaseHistory => 'What’s new';
 
   @override

@@ -5,7 +5,7 @@ publish_to: 'none'
 
 # MAJOR.MINOR.PATCH+build (план §8.6). На Windows build-номер идёт в FileVersion,
 # на Android — в versionCode.
-version: 1.0.3+11
+version: 1.0.4+12
 
 environment:
   sdk: ^3.14.0

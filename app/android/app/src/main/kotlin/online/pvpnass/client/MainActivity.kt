@@ -88,7 +88,8 @@ class MainActivity : FlutterActivity() {
         })
         MethodChannel(messenger, "pvpnass/vpn").setMethodCallHandler { call, result ->
             when (call.method) {
-                "installUpdate" -> ReleaseInstaller.begin(this, call.argument<String>("path"), result)
+                "installUpdate" -> ReleaseInstaller.begin(this, call.argument<String>("path"),
+                    call.argument<Boolean>("system") == true, result)
                 "updates" -> result.success(runCatching {
                     ReleaseJob.configure(applicationContext, call.arguments as Map<*, *>)
                 }.getOrDefault(false))
@@ -212,6 +213,7 @@ class MainActivity : FlutterActivity() {
     }
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         if (code == ReleaseInstaller.ACCESS) ReleaseInstaller.resume(this)
+        else if (code == ReleaseInstaller.CONFIRM) ReleaseInstaller.confirmed(this, result)
         else if (code != 401) super.onActivityResult(code, result, data)
         else if (waiting != null) {
             if (result == RESULT_OK) requestAccess() else deny()

@@ -221,6 +221,30 @@ Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
                         engine.current.error != VpnError.cleanupFailed,
                 installing: () => refresh(() => installing = true),
                 closeWindow: () => desktop?.window.close(),
+                confirmSystem: () async =>
+                    await showDialog<bool>(
+                      context: ctx,
+                      builder: (prompt) => AlertDialog(
+                        scrollable: true,
+                        icon: const Icon(Icons.system_update_rounded),
+                        title: Text(l.systemInstaller),
+                        content: Text(l.installFallback),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(prompt, false),
+                            child: Text(
+                              MaterialLocalizations.of(prompt)
+                                  .cancelButtonLabel,
+                            ),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(prompt, true),
+                            child: Text(l.useInstaller),
+                          ),
+                        ],
+                      ),
+                    ) ??
+                    false,
               );
               if (!ctx.mounted || cancelled) return;
               if (status == InstallStatus.started) {

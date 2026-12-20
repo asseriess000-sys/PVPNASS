@@ -132,6 +132,55 @@ class AppLocalizationsRu extends AppLocalizations {
       'Правила приложения применяются при следующем запуске. У маршрутизации из JSON подписки приоритет.';
 
   @override
+  String get systemInstaller => 'Установщик Android';
+
+  @override
+  String get useInstaller => 'Открыть установщик';
+
+  @override
+  String get installFallback =>
+      'Автоматическая установка не удалась. Открыть проверенный файл в системном установщике? Повторно скачивать его не придётся.';
+
+  @override
+  String get forgetSub => 'Удалить подписку';
+
+  @override
+  String get pickRemoval => 'Какую подписку удалить?';
+
+  @override
+  String get forgetWarning =>
+      'С этого устройства исчезнут подписка и её серверы. Для повторного добавления понадобится ссылка. У провайдера подписка останется активной.';
+
+  @override
+  String get forgetActive => 'Сначала отключитесь от сервера этой подписки.';
+
+  @override
+  String get forgetDone => 'Подписка удалена с устройства';
+
+  @override
+  String get chooseSub => 'Выберите подписку';
+
+  @override
+  String get subDetails => 'Параметры подписки';
+
+  @override
+  String get subAdd => 'Добавить подписку';
+
+  @override
+  String get subCurrent => 'Выбрана';
+
+  @override
+  String get subKeep => 'Оставить';
+
+  @override
+  String get subGone => 'Список подписок изменился. Откройте меню заново.';
+
+  @override
+  String subNumber(String number) {
+    return 'Подписка №$number';
+  }
+
+  @override
   String get releaseHistory => 'Что нового';
 
   @override

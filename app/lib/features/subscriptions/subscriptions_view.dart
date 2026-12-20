@@ -5,6 +5,7 @@ import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
+import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
@@ -13,95 +14,258 @@ import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 
-class SubscriptionsView extends ConsumerWidget {
-  const SubscriptionsView({required this.onImport, this.onBack, super.key});
-  final VoidCallback onImport;
-  final VoidCallback? onBack;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l = AppLocalizations.of(context);
-    final counts = <int, int>{};
-    final nodes = ServerGroup.collect(ref.watch(serverListProvider).value ?? [])
-        .map((g) => g.first);
-    for (final n in nodes) {
-      if (n.kind == NodeRows.kindServer && n.subscriptionId != null) {
-        counts.update(n.subscriptionId!, (n) => n + 1, ifAbsent: () => 1);
-      }
-    }
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        12,
-        20,
-        16 + MediaQuery.paddingOf(context).bottom,
-      ),
-      children: [
-        if (onBack case final back?) ...[
-          GlassHeader(
-            l.subsTab,
-            onBack: back,
-            action: PressFeedback(
-              child: Frost(
-                radius: 24,
-                child: IconButton(
-                  tooltip: l.importTitle,
-                  onPressed: onImport,
-                  icon: const Icon(Icons.add),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-        ] else
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+/// Действие всегда привязано к явно выбранной записи. У двух подписок
+/// может быть одно и то же название, а пользователь может сменить сервер
+/// или обновить список, пока диалог открыт.
+Future<bool> showSubscriptionAction(
+  BuildContext context,
+  List<SubscriptionRow> rows, {
+  required bool removing,
+  int? selected,
+}) async {
+  if (rows.isEmpty) return false;
+  final l = AppLocalizations.of(context);
+  final target = rows.length == 1
+      ? rows.single
+      : await showDialog<SubscriptionRow>(
+          context: context,
+          builder: (ctx) => SimpleDialog(
+            title: Text(removing ? l.pickRemoval : l.chooseSub),
             children: [
-              Text(
-                l.subsTab,
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-              FilledButton.icon(
-                onPressed: onImport,
-                icon: const Icon(Icons.add),
-                label: Text(l.importTitle),
+              for (final row in rows)
+                ListTile(
+                  key: ValueKey('subscription-choice-${row.id}'),
+                  leading: Icon(
+                    row.id == selected
+                        ? Icons.check_circle_outline_rounded
+                        : Icons.link_rounded,
+                  ),
+                  title: Text(row.name),
+                  subtitle: Text(
+                    [
+                      l.subNumber(row.id.toString()),
+                      if (row.id == selected) l.subCurrent,
+                    ].join(' · '),
+                  ),
+                  onTap: () => Navigator.pop(ctx, row),
+                ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
+                ),
               ),
             ],
           ),
-        ...ref
-            .watch(subscriptionsProvider)
-            .when(
-              data: (rows) => [
-                if (rows.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      children: [
-                        const Icon(Icons.subscriptions_outlined, size: 40),
-                        const SizedBox(height: 12),
-                        Text(l.noSubscription, textAlign: TextAlign.center),
-                        const SizedBox(height: 8),
-                        Text(l.homeEmptyBody, textAlign: TextAlign.center),
-                      ],
-                    ),
-                  ),
-                for (final row in rows)
-                  _SubscriptionCard(
-                    key: ValueKey(row.id),
-                    row: row,
-                    count: counts[row.id] ?? 0,
-                  ),
-              ],
-              error: (_, _) => [Text(l.storageFailed)],
-              loading: () => [const LinearProgressIndicator()],
-            ),
+        );
+  if (target == null || !context.mounted) return false;
+  return await showDialog<bool>(
+        context: context,
+        barrierDismissible: !removing,
+        builder: (ctx) => removing
+            ? _RemoveSubscription(row: target, showNumber: rows.length > 1)
+            : _Details(target),
+      ) ??
+      false;
+}
+
+class _Details extends ConsumerWidget {
+  const _Details(this.target);
+  final SubscriptionRow target;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    final row = ref
+        .watch(subscriptionsProvider)
+        .value
+        ?.where(
+          (r) => r.id == target.id && r.urlSecretKey == target.urlSecretKey,
+        )
+        .firstOrNull;
+    final nodes = ref.watch(serverListProvider).value ?? [];
+    final count = ServerGroup.collect(
+      nodes.where((r) => r.subscriptionId == target.id).toList(),
+    ).where((g) => g.first.kind == NodeRows.kindServer).length;
+    return AlertDialog(
+      scrollable: true,
+      title: Text(l.subDetails),
+      contentPadding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      content: SizedBox(
+        width: 460,
+        child: row == null
+            ? Text(l.subGone)
+            : _SubscriptionCard(row: row, count: count),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+        ),
       ],
     );
   }
 }
 
+class _RemoveSubscription extends ConsumerStatefulWidget {
+  const _RemoveSubscription({required this.row, required this.showNumber});
+  final SubscriptionRow row;
+  final bool showNumber;
+  @override
+  ConsumerState<_RemoveSubscription> createState() =>
+      _RemoveSubscriptionState();
+}
+
+class _RemoveSubscriptionState extends ConsumerState<_RemoveSubscription> {
+  bool busy = false;
+  String? failure;
+
+  Future<void> _remove() async {
+    if (busy) return;
+    final l = AppLocalizations.of(context);
+    final row = widget.row;
+    setState(() {
+      busy = true;
+      failure = null;
+    });
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final engine = ref.read(vpnEngineProvider);
+      final repo = ref.read(subscriptionRepositoryProvider);
+      final fresh = await db.subscriptionsDao.byId(row.id);
+      if (!mounted) return;
+      if (fresh == null ||
+          fresh.urlSecretKey != row.urlSecretKey ||
+          fresh.name != row.name) {
+        setState(() => failure = l.subGone);
+        return;
+      }
+      final session = engine.current;
+      final idle =
+          session.phase == VpnPhase.disconnected ||
+          session.phase == VpnPhase.error &&
+              session.error != VpnError.cleanupFailed;
+      if (!idle) {
+        final nodeId = session.nodeId;
+        final blocked =
+            nodeId == null || await db.serverNodesDao.belongsTo(nodeId, row.id);
+        if (!mounted) return;
+        if (blocked || engine.current.nodeId != nodeId) {
+          setState(() => failure = l.forgetActive);
+          return;
+        }
+      }
+      await repo.remove(row.id);
+      if (mounted) Navigator.pop(context, true);
+    } on Object {
+      if (mounted) setState(() => failure = l.storageFailed);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final danger = theme.brightness == Brightness.dark
+        ? const Color(0xffff8993)
+        : const Color(0xffaf2333);
+    return PopScope(
+      canPop: !busy,
+      child: AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 21, vertical: 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: danger.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(Icons.delete_outline_rounded, color: danger),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                l.forgetSub,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 19,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 392,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.row.name,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (widget.showNumber)
+                Text(
+                  l.subNumber(widget.row.id.toString()),
+                  style: theme.textTheme.bodySmall,
+                ),
+              const SizedBox(height: 12),
+              Text(
+                l.forgetWarning,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  height: 1.45,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              if (failure case final message?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      message,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  ),
+                ),
+              if (busy)
+                const Padding(
+                  padding: EdgeInsets.only(top: 16),
+                  child: LinearProgressIndicator(),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: busy ? null : () => Navigator.pop(context, false),
+            child: Text(l.subKeep),
+          ),
+          FilledButton(
+            key: const Key('confirm-remove-subscription'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xffb52b42),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: busy ? null : _remove,
+            child: Text(l.deleteAction),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SubscriptionCard extends ConsumerStatefulWidget {
-  const _SubscriptionCard({required this.row, required this.count, super.key});
+  const _SubscriptionCard({required this.row, required this.count});
   final SubscriptionRow row;
   final int count;
   @override
@@ -186,21 +350,6 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
                   if (n != null && n.isNotEmpty) await repo.rename(r.id, n);
                 }),
                 ?link(r.webPageUrl, l.pageAction, Icons.open_in_new),
-
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.error,
-                  ),
-                  onPressed: busy
-                      ? null
-                      : () => run(() async {
-                          if (await confirmRemoval(context, r.name)) {
-                            await repo.remove(r.id);
-                          }
-                        }),
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  label: Text(l.deleteAction),
-                ),
               ],
             ),
             ExpansionTile(

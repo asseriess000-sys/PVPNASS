@@ -320,6 +320,96 @@ abstract class AppLocalizations {
   /// **'Local rules apply on the next connection. The subscription JSON takes priority.'**
   String get localOptionsHint;
 
+  /// Android installer
+  ///
+  /// In en, this message translates to:
+  /// **'Android installer'**
+  String get systemInstaller;
+
+  /// Open installer
+  ///
+  /// In en, this message translates to:
+  /// **'Open installer'**
+  String get useInstaller;
+
+  /// Automatic installation failed. Open the verified file in the Android installer? No new download is needed.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic installation failed. Open the verified file in the Android installer? No new download is needed.'**
+  String get installFallback;
+
+  /// Remove subscription
+  ///
+  /// In en, this message translates to:
+  /// **'Remove subscription'**
+  String get forgetSub;
+
+  /// Which subscription do you want to remove?
+  ///
+  /// In en, this message translates to:
+  /// **'Which subscription do you want to remove?'**
+  String get pickRemoval;
+
+  /// This removes the subscription and its servers from this device. You’ll need the link to add it again. Your plan with the provider stays active.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes the subscription and its servers from this device. You’ll need the link to add it again. Your plan with the provider stays active.'**
+  String get forgetWarning;
+
+  /// Disconnect from this subscription’s server first.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect from this subscription’s server first.'**
+  String get forgetActive;
+
+  /// Subscription removed from this device
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription removed from this device'**
+  String get forgetDone;
+
+  /// Choose a subscription
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a subscription'**
+  String get chooseSub;
+
+  /// Subscription details
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription details'**
+  String get subDetails;
+
+  /// Add subscription
+  ///
+  /// In en, this message translates to:
+  /// **'Add subscription'**
+  String get subAdd;
+
+  /// Selected
+  ///
+  /// In en, this message translates to:
+  /// **'Selected'**
+  String get subCurrent;
+
+  /// Keep
+  ///
+  /// In en, this message translates to:
+  /// **'Keep'**
+  String get subKeep;
+
+  /// The list of subscriptions has changed. Reopen the menu.
+  ///
+  /// In en, this message translates to:
+  /// **'The list of subscriptions has changed. Reopen the menu.'**
+  String get subGone;
+
+  /// Subscription #{number}
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription #{number}'**
+  String subNumber(String number);
+
   /// What’s new
   ///
   /// In en, this message translates to:

@@ -141,7 +141,7 @@ class DesktopShell {
   }
 
   void subscriptionAction(AppLocalizations l, String? traffic) {
-    final label = [l.subsTab, ?traffic].join(' · ');
+    final label = [l.subCaption, ?traffic].join(' · ');
     if (label == _lastUsage) return;
     _lastUsage = label;
     _usage?.label = label;

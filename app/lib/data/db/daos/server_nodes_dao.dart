@@ -20,6 +20,17 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
   Future<ServerNodeRow?> byId(int id) =>
       (select(serverNodes)..where((n) => n.id.equals(id))).getSingleOrNull();
 
+  // Проверке удаления не нужны данные профиля и содержимое providerJson.
+  Future<bool> belongsTo(int nodeId, int subscriptionId) async {
+    final query = selectOnly(serverNodes)
+      ..addColumns([serverNodes.id])
+      ..where(
+        serverNodes.id.equals(nodeId) &
+            serverNodes.subscriptionId.equals(subscriptionId),
+      );
+    return await query.getSingleOrNull() != null;
+  }
+
   Stream<List<ServerNodeRow>> watchBySubscription(int? subscriptionId) =>
       _bySubscription(subscriptionId).watch();
 

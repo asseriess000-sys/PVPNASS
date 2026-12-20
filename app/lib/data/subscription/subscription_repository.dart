@@ -219,10 +219,14 @@ class SubscriptionRepository {
     final row = await _db.subscriptionsDao.byId(id);
     if (row == null) return;
     await _db.transaction(() async {
-      final nodeIds = (await _db.serverNodesDao.bySubscription(id))
-          .map((n) => n.id);
+      final selected = int.tryParse(
+        await _db.settingsDao.get(selectedNodeKey) ?? '',
+      );
+      if (selected != null &&
+          await _db.serverNodesDao.belongsTo(selected, id)) {
+        await _db.settingsDao.remove(selectedNodeKey);
+      }
       await _db.subscriptionsDao.remove(id);
-      await _clearSelectionIfIn(nodeIds);
     });
     await _secrets.delete(row.urlSecretKey);
   }

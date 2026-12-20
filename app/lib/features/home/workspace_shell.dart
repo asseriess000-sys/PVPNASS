@@ -9,6 +9,7 @@ import 'package:pvpnass/app/app_updates.dart';
 import 'package:pvpnass/app/desktop_shell.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
+import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/floating_navigation.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/import/import_dialog.dart';
@@ -31,7 +32,7 @@ class WorkspaceShell extends ConsumerStatefulWidget {
     super.key,
   });
   static void openSettings(BuildContext context) =>
-      context.findAncestorStateOfType<_WorkspaceShellState>()?._navigate(2);
+      context.findAncestorStateOfType<_WorkspaceShellState>()?._navigate(1);
 
   final VoidCallback? onServers;
   final VoidCallback onHome;
@@ -65,6 +66,44 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     });
   }
 
+  bool _subscriptionDialog = false;
+  Future<void> _subscription({required bool removing}) async {
+    if (_subscriptionDialog || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final sources = ref.read(subscriptionsProvider).value;
+    if (sources == null || sources.isEmpty) {
+      if (!removing) widget.onImport();
+      return;
+    }
+    _subscriptionDialog = true;
+    try {
+      final id = ref.read(selectedServerProvider).value;
+      final selected = ref
+          .read(serverListProvider)
+          .value
+          ?.where((r) => r.id == id)
+          .firstOrNull
+          ?.subscriptionId;
+      final removed = await showSubscriptionAction(
+        context,
+        sources,
+        removing: removing,
+        selected: selected,
+      );
+      if (mounted && removed) {
+        _navigate(0);
+        notice(
+          context,
+          AppLocalizations.of(context).forgetDone,
+          kind: NoticeKind.success,
+        );
+      }
+    } finally {
+      _subscriptionDialog = false;
+    }
+  }
+
   final Key _contentKey = GlobalKey();
   StreamSubscription<Uri>? links;
   Future<void> queue = Future<void>.value();
@@ -82,7 +121,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
         if (dest == 'updates') {
           // Из уведомления берём только назначение. Версию, файл и сумму
           // заново проверяем через GitHub до показа кнопки обновления.
-          _navigate(2, 'about');
+          _navigate(1, 'about');
           _updateRequested = true;
           unawaited(ref.read(updateProvider.notifier).check());
           return;
@@ -158,24 +197,35 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     });
     final desktop = ref.watch(desktopProvider);
     final l = AppLocalizations.of(context);
+    final savedId = ref.watch(selectedServerProvider).value;
+    final sources = ref.watch(subscriptionsProvider).value;
+    final servers = ref.watch(serverListProvider);
+    final rows = servers.value;
+    final saved = savedId == null
+        ? null
+        : rows?.where((r) => r.id == savedId).firstOrNull;
+    final provider = savedId == null && sources?.length == 1
+        ? sources!.single
+        : sources?.where((v) => v.id == saved?.subscriptionId).firstOrNull;
     if (desktop != null) {
       final engine = ref.watch(vpnEngineProvider);
       final phase =
           ref.watch(sessionProvider.select((s) => s.value?.phase)) ??
           engine.current.phase;
-      final saved = ref.watch(selectedServerProvider).value;
-      final rows = ref.watch(serverListProvider).value;
       final active =
           phase == VpnPhase.connected || phase == VpnPhase.connecting;
       final id = active || phase == VpnPhase.disconnecting
           ? engine.current.nodeId
-          : saved;
-      final current = rows?.where((r) => r.id == id).firstOrNull;
+          : savedId;
+      final current = id == savedId
+          ? saved
+          : rows?.where((r) => r.id == id).firstOrNull;
       final selected = current?.id;
-      final subs = ref.watch(subscriptionsProvider).value;
-      final sub = current == null && id == null && subs?.length == 1
-          ? subs!.single
-          : subs?.where((s) => s.id == current?.subscriptionId).firstOrNull;
+      final sub = id == savedId
+          ? provider
+          : id == null && sources?.length == 1
+          ? sources!.single
+          : sources?.where((s) => s.id == current?.subscriptionId).firstOrNull;
       desktop
         ..releaseAction(
           l,
@@ -187,8 +237,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
         )
         ..onSubscriptions = () {
           if (mounted) {
-            _navigate(1);
             desktop.show();
+            unawaited(_subscription(removing: false));
           }
         }
         ..connectionAction(
@@ -211,30 +261,18 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
           }
         };
     }
-    final savedId = ref.watch(selectedServerProvider).value;
-    final sources = ref.watch(subscriptionsProvider).value;
-    final sourceId = ref
-        .watch(serverListProvider)
-        .value
-        ?.where((r) => r.id == savedId)
-        .firstOrNull
-        ?.subscriptionId;
-    final provider = savedId == null && sources?.length == 1
-        ? sources!.single
-        : sources?.where((v) => v.id == sourceId).firstOrNull;
     final destinations = [
       (Icons.home_outlined, l.homeTab),
-      (Icons.confirmation_number_outlined, l.subsTab),
       (Icons.settings_outlined, l.settingsTab),
     ];
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final aura = ref.watch(auraProvider);
     final welcome =
         MediaQuery.sizeOf(context).width < 680 &&
-        ref.watch(serverListProvider).asData?.value.isEmpty == true;
+        servers.asData?.value.isEmpty == true;
     final compact =
         (welcome && index == 0) || (aura && widget.onServers != null);
-    final focus = compact || (!wide && index == 2 && _section != null);
+    final focus = compact || (!wide && index == 1 && _section != null);
     final direct = switch (_section) {
       'routing' => l.routingSettings,
       'dns' => l.dnsSettings,
@@ -245,11 +283,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     final floating =
         !wide && Theme.of(context).platform == TargetPlatform.android;
     final view = switch (index) {
-      1 => SubscriptionsView(
-        onImport: widget.onImport,
-        onBack: compact ? _back : null,
-      ),
-      2 => SettingsView(
+      1 => SettingsView(
         initialSection: direct,
         page: compact ? _pages.lastOrNull : null,
         onPage: compact ? (i) => setState(() => _pages.add(i)) : null,
@@ -331,15 +365,12 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
       },
     );
     final selectable =
-        ref
-            .watch(serverListProvider)
-            .value
-            ?.any(
-              (row) =>
-                  row.kind == 'server' &&
-                  !row.rawSource.trimLeft().startsWith('{') &&
-                  row.address != 'demo.invalid',
-            ) ??
+        rows?.any(
+          (row) =>
+              row.kind == 'server' &&
+              !row.rawSource.trimLeft().startsWith('{') &&
+              row.address != 'demo.invalid',
+        ) ??
         false;
     final account = providerLink(provider?.webPageUrl);
     final support = providerLink(provider?.supportUrl);
@@ -458,16 +489,22 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
                                     ),
                                   ),
                                   const SizedBox(height: 24),
-                                  if (compact)
+                                  if (!welcome)
                                     shortcut(
-                                      Icons.confirmation_number_outlined,
-                                      l.subsTab,
-                                      () => _navigate(1),
+                                      Icons.add_link_rounded,
+                                      l.subAdd,
+                                      widget.onImport,
+                                    ),
+                                  if (sources?.isNotEmpty ?? false)
+                                    shortcut(
+                                      Icons.manage_accounts_outlined,
+                                      l.subDetails,
+                                      () => _subscription(removing: false),
                                     ),
                                   shortcut(
                                     Icons.route_outlined,
                                     l.routingSettings,
-                                    () => _navigate(2, 'routing'),
+                                    () => _navigate(1, 'routing'),
                                   ),
                                   if (selectable)
                                     shortcut(
@@ -478,12 +515,12 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
                                   shortcut(
                                     Icons.dns_outlined,
                                     l.dnsSettings,
-                                    () => _navigate(2, 'dns'),
+                                    () => _navigate(1, 'dns'),
                                   ),
                                   shortcut(
                                     Icons.speed_outlined,
                                     l.pingSettings,
-                                    () => _navigate(2, 'ping'),
+                                    () => _navigate(1, 'ping'),
                                   ),
                                   if (support != null && support != account)
                                     shortcut(
@@ -496,21 +533,54 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
                                     shortcut(
                                       Icons.settings_outlined,
                                       l.settingsTab,
-                                      () => _navigate(2),
+                                      () => _navigate(1),
                                     ),
                                   const SizedBox(height: 20),
                                 ],
                               ),
-                              if (account != null)
+                              if (account != null ||
+                                  (sources?.isNotEmpty ?? false))
                                 Column(
                                   children: [
                                     const Divider(height: 24),
-                                    shortcut(
-                                      Icons.person_outline_rounded,
-                                      l.accountLink,
-                                      () => openProviderLink(context, account),
-                                      external: true,
-                                    ),
+                                    if (account != null)
+                                      shortcut(
+                                        Icons.person_outline_rounded,
+                                        l.accountLink,
+                                        () =>
+                                            openProviderLink(context, account),
+                                        external: true,
+                                      ),
+                                    if (sources?.isNotEmpty ?? false)
+                                      ListTile(
+                                        key: const Key('remove-subscription'),
+                                        minTileHeight: 60,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                            ),
+                                        horizontalTitleGap: 14,
+                                        textColor:
+                                            Theme.of(context).brightness ==
+                                                Brightness.dark
+                                            ? const Color(0xffff8993)
+                                            : const Color(0xffaf2333),
+                                        iconColor:
+                                            Theme.of(context).brightness ==
+                                                Brightness.dark
+                                            ? const Color(0xffff8993)
+                                            : const Color(0xffaf2333),
+                                        leading: const Icon(
+                                          Icons.delete_outline_rounded,
+                                        ),
+                                        title: Text(l.forgetSub),
+                                        onTap: () {
+                                          Navigator.pop(context);
+                                          unawaited(
+                                            _subscription(removing: true),
+                                          );
+                                        },
+                                      ),
                                   ],
                                 ),
                             ],
