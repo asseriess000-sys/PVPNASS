@@ -68,6 +68,204 @@ class SubscriptionSummary extends ConsumerWidget {
     final schedule = interval == 'off'
         ? l.refreshOff
         : l.autoInterval(period.inHours);
+    if (!home) {
+      final c = theme.colorScheme;
+      final accent = c.secondary;
+      final tint = usage.full ? c.error : accent;
+      final ratio = usage.ratio;
+      final stroke = c.onSurface.withValues(alpha: .11);
+      final updatedLabel = updated == null
+          ? null
+          : [
+              mat.formatCompactDate(updated),
+              mat.formatTimeOfDay(
+                TimeOfDay.fromDateTime(updated),
+                alwaysUse24HourFormat: true,
+              ),
+            ].join('  ');
+      Widget detail(IconData icon, String text, {bool warning = false}) {
+        final tone = warning ? c.error : c.onSurfaceVariant;
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Row(
+            children: [
+              Icon(icon, color: warning ? c.error : accent, size: 18),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tone,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              border: Border.all(color: accent.withValues(alpha: .24)),
+              borderRadius: BorderRadius.circular(20),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  accent.withValues(alpha: .14),
+                  accent.withValues(alpha: .04),
+                ],
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: .15),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(Icons.link_rounded, size: 24, color: accent),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            row.name,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 18,
+                              letterSpacing: -.3,
+                            ),
+                          ),
+                          if (count case final n?)
+                            Text(
+                              l.rowCount(n),
+                              style: style?.copyWith(color: c.onSurfaceVariant),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (usage.label case final label?) ...[
+                  Divider(height: 25, color: stroke),
+                  InkWell(
+                    onTap: () => usage.show(context),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(l.trafficCaption, style: style),
+                            ),
+                            if (ratio != null)
+                              Text(
+                                usage.percentage(context)!,
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  color: tint,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            const SizedBox(width: 7),
+                            Icon(
+                              Icons.info_outline_rounded,
+                              semanticLabel: l.usageDetails,
+                              size: 17,
+                              color: c.onSurfaceVariant,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          label,
+                          semanticsLabel: usage.spokenLabel,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            fontWeight: FontWeight.w600,
+                            fontSize: 17,
+                          ),
+                        ),
+                        if (ratio != null) ...[
+                          const SizedBox(height: 10),
+                          LinearProgressIndicator(
+                            key: const Key('subscription-usage'),
+                            value: ratio,
+                            color: tint,
+                            backgroundColor: c.onSurface.withValues(alpha: .10),
+                            borderRadius: BorderRadius.circular(6),
+                            minHeight: 6,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                if (usage.full)
+                  detail(
+                    Icons.warning_amber_rounded,
+                    l.trafficExhausted,
+                    warning: true,
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (row.neverExpires)
+            detail(Icons.event_available_outlined, l.neverExpires)
+          else if (expiry != null)
+            detail(
+              Icons.event_outlined,
+              expired
+                  ? l.expiredOn(mat.formatCompactDate(expiry))
+                  : l.expiryDate(mat.formatCompactDate(expiry)),
+              warning: expired,
+            ),
+          if (row.refillAt case final refill?)
+            detail(
+              Icons.data_usage_outlined,
+              l.trafficReset(mat.formatCompactDate(refill.toLocal())),
+            ),
+          if (updatedLabel != null)
+            detail(Icons.history_rounded, l.updatedDate(updatedLabel)),
+          Semantics(
+            hint: l.refreshHint,
+            child: detail(Icons.autorenew_rounded, schedule),
+          ),
+          if (announce.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(
+                    width: 2,
+                    color: accent.withValues(alpha: .62),
+                  ),
+                ),
+              ),
+              padding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
+              child: SelectableText(
+                announce,
+                style: theme.textTheme.bodyMedium?.copyWith(fontSize: 13),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -85,14 +283,10 @@ class SubscriptionSummary extends ConsumerWidget {
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
-                          maxLines: home ? 1 : null,
-                          overflow: home ? TextOverflow.ellipsis : null,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (count case final n?) ...[
-                        const SizedBox(width: 10),
-                        Flexible(child: Text(l.rowCount(n), style: style)),
-                      ],
                     ],
                   ),
                   const SizedBox(height: 3),
@@ -111,7 +305,7 @@ class SubscriptionSummary extends ConsumerWidget {
                           ].join('  '),
                           style: style,
                         ),
-                      if (!home || updated == null)
+                      if (updated == null)
                         Semantics(
                           hint: l.refreshHint,
                           child: Text(schedule, style: style),
@@ -124,7 +318,7 @@ class SubscriptionSummary extends ConsumerWidget {
             ?actions,
           ],
         ),
-        if (home && row.lastError != null)
+        if (row.lastError != null)
           Text(
             l.refreshWarning,
             style: style?.copyWith(color: theme.colorScheme.error),
@@ -195,13 +389,7 @@ class SubscriptionSummary extends ConsumerWidget {
         if (announce.isNotEmpty) ...[
           const Divider(height: 16),
           Center(
-            child: home
-                ? _Announcement(key: ValueKey(row.id), text: announce)
-                : SelectableText(
-                    announce,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium,
-                  ),
+            child: _Announcement(key: ValueKey(row.id), text: announce),
           ),
         ],
       ],
@@ -321,6 +509,15 @@ class TrafficUsage {
   final String? spokenLabel;
   final double? ratio;
   bool get full => ratio == 1;
+  String? percentage(BuildContext context) {
+    final value = ratio;
+    if (value == null) return null;
+    // Округление вниз не должно превращать 29/100 в 28 процентов.
+    return NumberFormat.percentPattern(
+      Localizations.localeOf(context).toLanguageTag(),
+    ).format(full ? 1 : (value * 100 + 1e-10).floor().clamp(0, 99) / 100);
+  }
+
   Future<void> show(BuildContext context) => showDialog<void>(
     context: context,
     builder: (ctx) {
@@ -372,14 +569,7 @@ class _TrafficMeter extends StatelessWidget {
     final colors = theme.colorScheme;
     final tint = usage.full ? colors.error : colors.secondary;
     final ratio = usage.ratio;
-    final percentage = ratio == null
-        ? null
-        : NumberFormat.percentPattern(
-            Localizations.localeOf(context).toLanguageTag(),
-            // Например, 29/100 в double может оказаться чуть меньше 0,29.
-          ).format(
-            usage.full ? 1 : (ratio * 100 + 1e-10).floor().clamp(0, 99) / 100,
-          );
+    final percentage = usage.percentage(context);
     final radius = BorderRadius.circular(PvRadii.md);
 
     return Semantics(

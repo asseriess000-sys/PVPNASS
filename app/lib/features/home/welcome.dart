@@ -21,8 +21,10 @@ class WelcomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    final canvas = dark ? const Color(0xff090911) : const Color(0xfff8f7ff);
+    final canvas = Color.alphaBlend(
+      theme.colorScheme.secondary.withValues(alpha: .038),
+      theme.scaffoldBackgroundColor,
+    );
     final l = AppLocalizations.of(context);
     final narrow = MediaQuery.sizeOf(context).width < 680;
     final asset = ref.watch(updateProvider.select((state) => state.asset));
@@ -160,7 +162,14 @@ class WelcomeScreen extends ConsumerWidget {
                                 canvas,
                                 canvas.withValues(alpha: 0),
                                 canvas.withValues(alpha: 0),
-                                if (wide) const Color(0xff090913) else canvas,
+                                if (wide)
+                                  Color.lerp(
+                                    Colors.black,
+                                    theme.colorScheme.secondary,
+                                    .09,
+                                  )!
+                                else
+                                  canvas,
                               ],
                               stops: const [0, .23, .57, 1],
                             ),
@@ -335,7 +344,6 @@ class _WelcomeFormState extends State<_WelcomeForm> {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context);
     final c = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
     final mobile = theme.platform == TargetPlatform.android;
     final big = MediaQuery.textScalerOf(context).scale(14) > 20;
     final stroke = c.onSurface.withValues(alpha: .17);
@@ -394,7 +402,7 @@ class _WelcomeFormState extends State<_WelcomeForm> {
         DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            color: dark ? const Color(0xff191923) : Colors.white,
+            color: c.surface,
             border: Border.all(color: stroke),
           ),
           child: Padding(
@@ -466,10 +474,8 @@ class _WelcomeFormState extends State<_WelcomeForm> {
           style: FilledButton.styleFrom(
             shape: shape,
             minimumSize: const Size(0, 54),
-            backgroundColor: dark
-                ? const Color(0xffc7b8ff)
-                : const Color(0xff6645cb),
-            foregroundColor: dark ? const Color(0xff1a1033) : Colors.white,
+            backgroundColor: c.secondary,
+            foregroundColor: c.onSecondary,
             disabledBackgroundColor: c.onSurface.withValues(alpha: .12),
             disabledForegroundColor: c.onSurface.withValues(alpha: .57),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

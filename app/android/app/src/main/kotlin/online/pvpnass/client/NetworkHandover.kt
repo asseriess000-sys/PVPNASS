@@ -15,6 +15,11 @@ internal fun sampleInterval(visible: Boolean, interactive: Boolean, speed: Boole
     else -> 15L
 }
 
+// Тариф и признак VALIDATED не определяют тип сети. У VPN и Wi-Fi
+// может быть несколько транспортов сразу, поэтому не угадываем их тип.
+internal fun isCellularPath(cellular: Boolean, wifi: Boolean, vpn: Boolean) =
+    cellular && !wifi && !vpn
+
 // Все вызовы, включая отложенные, выполняются на одном потоке службы.
 // Устаревший таймер не должен перезапускать ядро следующего сеанса.
 internal class NetworkHandover<T : Any>(
@@ -24,15 +29,34 @@ internal class NetworkHandover<T : Any>(
     private val resume: () -> Unit,
     private val restart: () -> Unit,
 ) {
-    private var current: T? = null
-    private var settled: T? = null
+    private data class Path<T>(val network: T, val cellular: Boolean)
+    private var current: Path<T>? = null
+    private var settled: Path<T>? = null
+    val cellular get() = settled?.cellular == true
     private var revision = 0L
 
-    fun available(next: T) {
+    // Снимок перед первым запуском, включая восстановление из плитки.
+    fun start(network: T, cellular: Boolean) {
+        revision++
+        current = Path(network, cellular)
+        settled = current
+        bind(network)
+    }
+
+    fun available(network: T) {
+        if (current?.network == network) return
+        update(Path(network, cellular))
+    }
+
+    fun capabilities(network: T, cellular: Boolean) {
+        if (current?.network == network) update(Path(network, cellular))
+    }
+
+    private fun update(next: Path<T>) {
         if (current == next) return
         val ticket = ++revision
+        if (current?.network != next.network) bind(next.network)
         current = next
-        bind(next)
         if (settled == null) settled = next
         if (settled == next) {
             resume()
@@ -47,7 +71,7 @@ internal class NetworkHandover<T : Any>(
     }
 
     fun lost(previous: T) {
-        if (current != previous) return
+        if (current?.network != previous) return
         val ticket = ++revision
         current = null
         bind(null)

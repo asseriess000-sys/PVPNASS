@@ -58,7 +58,7 @@ class Frost extends ConsumerWidget {
         : menu
         ? .33
         : ((flat ? .17 : .07) + (100 - transparency) * .006);
-    final base = (dark ? const Color(0xff110f20) : Colors.white);
+    final base = colors.surface;
     final tone = Color.lerp(base, tint, highlight ? .16 : .035)!;
     final top = Color.alphaBlend(
       Colors.white.withValues(alpha: dark ? (menu ? .068 : .043) : .48),

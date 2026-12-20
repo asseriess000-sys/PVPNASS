@@ -199,14 +199,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         semanticLabel: l.updateReady,
                                       ),
                                     ),
-                                if (!aura)
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.tune,
-                                      semanticLabel: l.appearance,
-                                    ),
-                                    onPressed: appearance,
-                                  ),
                                 Builder(
                                   builder: (ctx) => IconButton.outlined(
                                     style: IconButton.styleFrom(

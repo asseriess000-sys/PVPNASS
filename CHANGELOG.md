@@ -1,5 +1,44 @@
 # История выпусков PVPNASS
 
+## [1.0.5](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.5) · 20 декабря 2026
+
+### Новое
+
+- **Параметры подписки** — в одной карточке видны название, количество серверов и расход трафика. Ниже расположены срок действия, время обновления и действия с подпиской.
+
+### Улучшения
+
+- **Мобильная сеть Android** — для совместимых JSON с одной группой автовыбора приложение использует серверы провайдера без фоновых запросов к проверочному сайту. Если данные уходят без ответа, следующие соединения могут перейти на другой сервер той же группы.
+- **Смена сети** — при возврате на Wi-Fi снова действует исходный автовыбор подписки. Ручной замер доступности остаётся по запросу.
+
+### Исправления
+
+- **Малина** — с главного экрана убрана лишняя кнопка оформления.
+- **Цвета тем** — окно обновления, первый запуск и карточки используют цвета выбранной темы.
+
+### New
+
+- **Subscription details** — see the name, server count and traffic usage together. Expiration, refresh times and subscription actions appear below.
+
+### Improvements
+
+- **Cellular data on Android** — compatible JSON profiles with one automatic selection group use provider servers without background requests to a test site. If traffic goes unanswered, new connections can use the next server in the same group.
+- **Network changes** — returning to Wi-Fi restores the provider’s original selection policy. Manual latency tests remain available.
+
+### Fixes
+
+- **Berry** — removed the duplicate appearance shortcut from the home screen.
+- **Theme colors** — updates, the welcome screen and cards follow the selected theme.
+
+| Платформа | 1.0.4 | 1.0.5 |
+| --- | --- | --- |
+| Windows x64 | 1.0.4+12 | 1.0.5+13 |
+| Android ARM64 | 2012 | 2013 |
+| Android ARMv7 | 1012 | 1013 |
+| Android x86-64 | 4012 | 4013 |
+
+Сохранённые профили не меняются. Поведение в сети конкретного оператора требует проверки с SIM-картой.
+
 ## [1.0.4](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.4) · 20 декабря 2026
 
 ### Новое

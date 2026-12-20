@@ -17,11 +17,13 @@ import (
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/features/routing"
 	"github.com/xtls/xray-core/features/stats"
 )
 
 var mu sync.Mutex
 var running *core.Instance
+var mobile *mobilePool
 var invalid = errors.New("profile")
 var probes sync.Map
 
@@ -35,23 +37,34 @@ func Test(config string) bool {
 	return err == nil
 }
 
-func open(config string) (*core.Instance, error) {
+func open(config string, cellular bool) (*core.Instance, *mobilePool, error) {
 	c, err := core.LoadConfig("json", strings.NewReader(config))
 	if err != nil {
-		return nil, invalid
+		return nil, nil, invalid
+	}
+	var pool *mobilePool
+	if cellular {
+		pool = prepareMobile(c)
 	}
 	s, err := core.New(c)
 	if err != nil {
-		return nil, invalid
+		return nil, nil, invalid
+	}
+	if pool != nil {
+		r, _ := s.GetFeature(routing.RouterType()).(routing.BalancerOverrider)
+		if pool.bind(r) != nil {
+			_ = s.Close()
+			return nil, nil, invalid
+		}
 	}
 	if err = s.Start(); err != nil {
 		_ = s.Close()
-		return nil, invalid
+		return nil, nil, invalid
 	}
-	return s, nil
+	return s, pool, nil
 }
 
-func Start(config string, fd int) error {
+func Start(config string, fd int, cellular bool) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if running != nil || fd <= 0 {
@@ -62,7 +75,7 @@ func Start(config string, fd int) error {
 	}
 	defer os.Unsetenv("XRAY_TUN_FD")
 	var err error
-	running, err = open(config)
+	running, mobile, err = open(config, cellular)
 	return err
 }
 
@@ -73,7 +86,7 @@ func Stop() error {
 		return nil
 	}
 	s := running
-	running = nil
+	running, mobile = nil, nil
 	if s.Close() != nil {
 		return errors.New("stop")
 	}
@@ -91,14 +104,24 @@ func QueryStats(up bool) int64 {
 	if !ok {
 		return 0
 	}
-	suffix := ">>>traffic>>>downlink"
+	read := func(direction string) int64 {
+		if count := m.GetCounter("inbound>>>tun-in>>>traffic>>>" + direction); count != nil {
+			return count.Value()
+		}
+		return 0
+	}
 	if up {
-		suffix = ">>>traffic>>>uplink"
+		return read("uplink")
 	}
-	if count := m.GetCounter("inbound>>>tun-in" + suffix); count != nil {
-		return count.Value()
+	down := read("downlink")
+	if mobile != nil {
+		tag := mobile.targets[mobile.index]
+		received := m.GetCounter("outbound>>>" + tag + ">>>traffic>>>downlink")
+		if received == nil || !mobile.sample(time.Now(), read("uplink"), down, received.Value()) {
+			mobile = nil
+		}
 	}
-	return 0
+	return down
 }
 
 func CancelProbes() {
@@ -114,7 +137,7 @@ func MeasureDelay(config, tag, method, service, mode string, balanced bool, samp
 	probes.Store(ctx, cancel)
 	defer probes.Delete(ctx)
 	defer cancel()
-	s, err := open(config)
+	s, _, err := open(config, false)
 	if err != nil {
 		return -1
 	}

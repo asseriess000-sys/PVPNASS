@@ -33,9 +33,19 @@ class PvpnVpnService : VpnService() {
         resume = { if (retry?.isDone != false) reportAfterReturn() },
         restart = { scheduleRestart(0) },
     )
+    private fun cellular(caps: NetworkCapabilities?) = isCellularPath(
+        caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true,
+        caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
+        caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
+    )
+
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) {
             worker.execute { if (tun != null) networks.available(n) }
+        }
+        override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) {
+            val mobile = cellular(caps)
+            worker.execute { if (tun != null) networks.capabilities(n, mobile) }
         }
         override fun onLost(n: Network) {
             worker.execute { if (tun != null) networks.lost(n) }
@@ -99,7 +109,14 @@ class PvpnVpnService : VpnService() {
                     if (only) builder.addAllowedApplication(id)
                     else builder.addDisallowedApplication(id)
                 }
+                // Сначала обычная сеть приложения, пока собственный VPN ещё
+                // не создан. Изменения после снимка придут через callback.
+                val initial = runCatching { cm.activeNetwork }.getOrNull()
+                val mobile = initial?.let {
+                    runCatching { cellular(cm.getNetworkCapabilities(it)) }.getOrDefault(false)
+                } ?: false
                 tun = checkNotNull(builder.establish())
+                if (initial != null) networks.start(initial, mobile)
                 startTime = SystemClock.elapsedRealtime()
                 runCore()
                 LastSession.save(this, r)
@@ -119,7 +136,7 @@ class PvpnVpnService : VpnService() {
     }
 
     private fun runCore() {
-        Bridge.start(request!!.getString("config"), tun!!.fd.toLong())
+        Bridge.start(request!!.getString("config"), tun!!.fd.toLong(), networks.cellular)
         attempts = 0
         lastTime = SystemClock.elapsedRealtime()
         lastUp = 0

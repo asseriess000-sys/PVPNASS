@@ -12,7 +12,7 @@ import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
-import 'package:pvpnass/ui/widgets/frost.dart';
+import 'package:pvpnass/ui/theme/studio.dart';
 
 /// Действие всегда привязано к явно выбранной записи. У двух подписок
 /// может быть одно и то же название, а пользователь может сменить сервер
@@ -87,22 +87,90 @@ class _Details extends ConsumerWidget {
     final count = ServerGroup.collect(
       nodes.where((r) => r.subscriptionId == target.id).toList(),
     ).where((g) => g.first.kind == NodeRows.kindServer).length;
-    return AlertDialog(
-      scrollable: true,
-      title: Text(l.subDetails),
-      contentPadding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-      content: SizedBox(
-        width: 460,
-        child: row == null
-            ? Text(l.subGone)
-            : _SubscriptionCard(row: row, count: count),
-      ),
-      actions: [
-        TextButton(
+    final theme = Theme.of(context);
+    final c = theme.colorScheme;
+    final radius = studioRadius(ref.watch(studioProvider), 28);
+    final inset = MediaQuery.sizeOf(context).width < 380 ? 14.0 : 20.0;
+    final title = Row(
+      children: [
+        Expanded(
+          child: Text(
+            l.subDetails,
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        IconButton(
+          key: const Key('close-subscription'),
+          style: IconButton.styleFrom(
+            backgroundColor: c.onSurface.withValues(alpha: .065),
+          ),
           onPressed: () => Navigator.pop(context),
-          child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+          tooltip: MaterialLocalizations.of(context).closeButtonLabel,
+          icon: const Icon(Icons.close_rounded, size: 20),
         ),
       ],
+    );
+    final body = row == null
+        ? Text(l.subGone)
+        : _SubscriptionCard(row: row, count: count);
+    return Dialog(
+      key: const Key('subscription-details'),
+      backgroundColor: c.surface,
+      elevation: 0,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: BorderSide(color: c.onSurface.withValues(alpha: .13)),
+      ),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
+      constraints: const BoxConstraints(maxWidth: 476, maxHeight: 780),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              c.secondary.withValues(alpha: .085),
+              c.surface.withValues(alpha: 0),
+              c.secondary.withValues(alpha: .035),
+            ],
+          ),
+        ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            final all =
+                box.maxHeight < 360 * scale || box.maxWidth < 220 * scale;
+            final header = Padding(
+              padding: EdgeInsets.fromLTRB(inset, 12, 12, 12),
+              child: title,
+            );
+            final content = Padding(
+              padding: EdgeInsets.fromLTRB(inset, 0, inset, 18),
+              child: body,
+            );
+            if (all) {
+              return SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [header, content],
+                ),
+              );
+            }
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                header,
+                Flexible(child: SingleChildScrollView(child: content)),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 }
@@ -305,93 +373,155 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
     final error = SubscriptionFailureCode.values
         .where((v) => v.name == r.lastError)
         .firstOrNull;
-    Widget action(String label, IconData icon, Future<void> Function() fn) =>
-        TextButton.icon(
-          onPressed: busy ? null : () => run(fn),
-          icon: Icon(icon, size: 18),
-          label: Text(label),
-        );
-    Widget? link(String? raw, String label, IconData icon) {
-      final u = providerLink(raw);
-      return u == null
-          ? null
-          : action(label, icon, () => openProviderLink(context, u));
+    final theme = Theme.of(context);
+    final c = theme.colorScheme;
+    final support = providerLink(r.supportUrl);
+    final page = providerLink(r.webPageUrl);
+    Future<void> refresh() async {
+      await repo.refresh(r.id);
+      if (context.mounted) {
+        notice(context, l.refreshDone(r.name), kind: NoticeKind.success);
+      }
     }
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Frost(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SubscriptionSummary(r, count: widget.count),
-            const Divider(height: 24),
-            if (error != null)
-              Text(
-                subscriptionFailureText(l, SubscriptionFailure(error)).title,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            if (busy) const LinearProgressIndicator(),
-            Wrap(
-              children: [
-                action(l.refreshAction, Icons.refresh, () async {
-                  await repo.refresh(r.id);
-                  if (context.mounted) {
-                    notice(
-                      context,
-                      l.refreshDone(r.name),
-                      kind: NoticeKind.success,
-                    );
-                  }
-                }),
-                action(l.renameAction, Icons.edit, () async {
-                  final n = await editText(context, l.renameAction, r.name);
-                  if (n != null && n.isNotEmpty) await repo.rename(r.id, n);
-                }),
-                ?link(r.webPageUrl, l.pageAction, Icons.open_in_new),
-              ],
-            ),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              leading: const Icon(Icons.tune_rounded),
-              title: Text(l.advancedSettings),
-              children: [
-                SwitchListTile(
-                  title: Text(l.hwidLabel),
-                  subtitle: Text(l.hwidHint),
-                  value: r.hwidEnabled,
-                  onChanged: busy
-                      ? null
-                      : (v) => run(() => repo.setHwidEnabled(r.id, enabled: v)),
-                ),
-                ListTile(
-                  title: Text(l.agentLabel),
-                  subtitle: Text(r.userAgentOverride ?? l.providerDefault),
-                  onTap: busy
-                      ? null
-                      : () => run(() async {
-                          final db = ref.read(appDatabaseProvider);
-                          final v = await editText(
-                            context,
-                            l.agentLabel,
-                            r.userAgentOverride ?? '',
-                          );
-                          if (v != null && !v.contains(RegExp(r'[\r\n]'))) {
-                            await db.subscriptionsDao.patch(
-                              r.id,
-                              SubscriptionsCompanion(
-                                userAgentOverride: Value(v.isEmpty ? null : v),
-                              ),
-                            );
-                          }
-                        }),
-                ),
-              ],
-            ),
-          ],
-        ),
+    Future<void> rename() async {
+      final n = await editText(context, l.renameAction, r.name);
+      if (n != null && n.isNotEmpty) await repo.rename(r.id, n);
+    }
+
+    Widget link(Uri uri, String label, IconData icon) => ListTile(
+      leading: Icon(icon, size: 21, color: c.secondary),
+      title: Text(label),
+      trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      onTap: busy ? null : () => run(() => openProviderLink(context, uri)),
+    );
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(15),
+    );
+    final update = FilledButton.icon(
+      key: const Key('subscription-refresh'),
+      onPressed: busy ? null : () => run(refresh),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 49),
+        backgroundColor: c.secondary,
+        foregroundColor: c.onSecondary,
+        shape: shape,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       ),
+      icon: const Icon(Icons.refresh_rounded, size: 19),
+      label: Text(l.refreshAction, textAlign: TextAlign.center),
+    );
+    final edit = OutlinedButton.icon(
+      onPressed: busy ? null : () => run(rename),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: c.onSurface,
+        shape: shape,
+        side: BorderSide(color: c.onSurface.withValues(alpha: .17)),
+        minimumSize: const Size(0, 49),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 12),
+      ),
+      icon: const Icon(Icons.edit_outlined, size: 18),
+      label: Text(l.renameAction, textAlign: TextAlign.center),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SubscriptionSummary(r, count: widget.count),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              subscriptionFailureText(l, SubscriptionFailure(error)).title,
+              style: TextStyle(color: c.error),
+            ),
+          ),
+        if (busy) const LinearProgressIndicator(),
+        const SizedBox(height: 16),
+        LayoutBuilder(
+          builder: (context, box) {
+            if (box.maxWidth <
+                292 * MediaQuery.textScalerOf(context).scale(14) / 14) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [update, const SizedBox(height: 8), edit],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(flex: 45, child: update),
+                const SizedBox(width: 9),
+                Expanded(flex: 55, child: edit),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 14),
+        Material(
+          color: c.onSurface.withValues(alpha: .045),
+          borderRadius: BorderRadius.circular(18),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              if (support != null)
+                link(support, l.supportAction, Icons.support_agent_rounded),
+              if (page != null && page != support)
+                link(page, l.pageAction, Icons.open_in_new_rounded),
+              if (page != null || support != null)
+                Divider(
+                  indent: 12,
+                  endIndent: 12,
+                  color: c.onSurface.withValues(alpha: .09),
+                ),
+              ExpansionTile(
+                shape: const Border(),
+                collapsedShape: const Border(),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+                childrenPadding: const EdgeInsets.only(bottom: 8),
+                iconColor: c.secondary,
+                leading: Icon(Icons.tune_rounded, size: 21, color: c.secondary),
+                title: Text(l.advancedSettings),
+                children: [
+                  SwitchListTile(
+                    title: Text(l.hwidLabel),
+                    subtitle: Text(l.hwidHint),
+                    value: r.hwidEnabled,
+                    onChanged: busy
+                        ? null
+                        : (v) =>
+                              run(() => repo.setHwidEnabled(r.id, enabled: v)),
+                  ),
+                  ListTile(
+                    title: Text(l.agentLabel),
+                    subtitle: Text(r.userAgentOverride ?? l.providerDefault),
+                    onTap: busy
+                        ? null
+                        : () => run(() async {
+                            final db = ref.read(appDatabaseProvider);
+                            final v = await editText(
+                              context,
+                              l.agentLabel,
+                              r.userAgentOverride ?? '',
+                            );
+                            if (v != null && !v.contains(RegExp(r'[\r\n]'))) {
+                              await db.subscriptionsDao.patch(
+                                r.id,
+                                SubscriptionsCompanion(
+                                  userAgentOverride: Value(
+                                    v.isEmpty ? null : v,
+                                  ),
+                                ),
+                              );
+                            }
+                          }),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

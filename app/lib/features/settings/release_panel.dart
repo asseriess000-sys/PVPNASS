@@ -72,10 +72,10 @@ class _ReleasePanelState extends State<ReleasePanel> {
     final mat = MaterialLocalizations.of(context);
     final asset = widget.asset;
     final canClose = !widget.installing ? widget.onClose : null;
-    final accent = dark ? const Color(0xffc7b6ff) : const Color(0xff5736b5);
-    final button = dark ? const Color(0xffbda9ff) : const Color(0xff6742d4);
-    final ink = dark ? const Color(0xfff6f5ff) : const Color(0xff191727);
-    final muted = dark ? const Color(0xffc8c6d6) : const Color(0xff514e62);
+    final accent = c.secondary;
+    final button = c.secondary;
+    final ink = c.onSurface;
+    final muted = c.onSurfaceVariant;
     final border = ink.withValues(alpha: .10);
     final hint = theme.platform == TargetPlatform.android
         ? l.releaseHint
@@ -269,7 +269,7 @@ class _ReleasePanelState extends State<ReleasePanel> {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: button,
-              foregroundColor: dark ? const Color(0xff201638) : Colors.white,
+              foregroundColor: c.onSecondary,
               minimumSize: const Size(0, 51),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               textStyle: theme.textTheme.titleMedium?.copyWith(
@@ -306,17 +306,14 @@ class _ReleasePanelState extends State<ReleasePanel> {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: dark
-                ? const [
-                    Color(0xff242138),
-                    Color(0xff181723),
-                    Color(0xff1a1927),
-                  ]
-                : const [
-                    Color(0xffefebff),
-                    Color(0xfffbfaff),
-                    Color(0xfff6f4ff),
-                  ],
+            colors: [
+              Color.alphaBlend(
+                accent.withValues(alpha: dark ? .11 : .08),
+                c.surface,
+              ),
+              c.surface,
+              Color.alphaBlend(accent.withValues(alpha: .045), c.surface),
+            ],
           ),
           border: Border.all(color: border),
           borderRadius: BorderRadius.circular(27),
@@ -337,7 +334,11 @@ class _ReleasePanelState extends State<ReleasePanel> {
                 scale > 1.4;
             Widget inset(Widget child) => Container(
               decoration: BoxDecoration(
-                color: dark ? const Color(0xff12111c) : const Color(0xfffefeff),
+                color: Color.lerp(
+                  c.surface,
+                  dark ? Colors.black : Colors.white,
+                  .34,
+                ),
                 border: Border.all(color: border),
                 borderRadius: BorderRadius.circular(17),
               ),
