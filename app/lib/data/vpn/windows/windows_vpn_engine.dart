@@ -48,6 +48,7 @@ class WindowsVpnEngine implements SessionEngine {
   Future<void> _opening = Future.value();
   Timer? _timer;
   int _generation = 0;
+  final _firstReply = FirstReplyWatch();
   int _lastUp = 0;
   int _lastDown = 0;
   int _lastMs = 0;
@@ -157,6 +158,7 @@ class WindowsVpnEngine implements SessionEngine {
       _clock
         ..reset()
         ..start();
+      _firstReply.reset();
       _lastUp = 0;
       _lastDown = 0;
       _lastMs = 0;
@@ -225,6 +227,7 @@ class WindowsVpnEngine implements SessionEngine {
       // stats запускает отдельный процесс Xray. Пока окно скрыто, достаточно
       // проверять состояние сеанса. После возврата заново берём точку отсчёта.
       if (showRates?.call() == false) {
+        _firstReply.reset();
         _lastMs = -1;
         _schedule(id, generation);
         return;
@@ -248,6 +251,11 @@ class WindowsVpnEngine implements SessionEngine {
           VpnPhase.connected,
           nodeId: id,
           seconds: ms ~/ 1000,
+          waitingForReply: _firstReply.sample(
+            seconds: ms ~/ 1000,
+            sent: counts?['up'] as int?,
+            received: counts?['down'] as int?,
+          ),
           downloadKiB: rate(down, _lastDown),
           uploadKiB: rate(up, _lastUp),
         ),

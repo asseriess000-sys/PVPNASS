@@ -1,5 +1,54 @@
 # История выпусков PVPNASS
 
+## [1.0.6](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.6) · 20 декабря 2026
+
+### Новое
+
+- **Первый запуск** — выберите язык, вставьте ссылку или используйте QR-код. Проверьте адрес провайдера перед добавлением. После импорта можно сразу нажать кнопку подключения.
+- **Оформление** — окна и меню учитывают стиль карточек, скругление и уровень эффектов. Матовые темы обходятся без размытия.
+
+### Улучшения
+
+- **Смена сети на Android** — при смене Wi-Fi или переходе на мобильную сеть приложение сохраняет таймер и проверяет, к какой сети привязан VPN. Открытые соединения могут прерваться.
+- **Пинг** — названия Keepalive, Default и Double одинаковы во всех языках. Для TCP и ICMP доступен запасной IP-адрес. На Android при смене сети проверка останавливается.
+- **Подписки** — большие ответы обрабатываются отдельно от интерфейса. Запросы к одной панели могут использовать общее соединение.
+
+### Исправления
+
+- **Загрузка страниц** — исправлено зависание соседних запросов во время медленной загрузки на Android в профилях VLESS с WebSocket, TLS, Mux и отдельным XUDP.
+- **Работа в фоне** — на Android смахивание окна не останавливает службу VPN. Ошибка при обновлении скорости в уведомлении больше не прерывает сеанс.
+- **Мобильный интернет** — в совместимых группах автовыбора ответ сервера без передачи данных в туннель больше не завершает подбор сам по себе.
+- **Ссылки** — параметры вложенной подписки и символ @ в настройках транспорта больше не меняют адрес назначения.
+- **Статус VPN** — если через восемь секунд после начала передачи нет входящих данных, приложение покажет, что ждёт ответ. Для ссылки с парным профилем можно выбрать автовыбор JSON.
+
+### New
+
+- **First launch** — choose a language, paste a subscription link or use a QR code. Check the provider address before adding it. The first usable server is ready to connect.
+- **Appearance** — menus and dialogs follow the card style, corner radius and effects setting. Matte themes skip blur.
+
+### Improvements
+
+- **Network changes on Android** — the app keeps the session timer and checks the network used by the VPN when switching between Wi-Fi networks or to mobile data. Open connections may be interrupted.
+- **Latency** — Keepalive, Default and Double have the same names in both languages. TCP and ICMP can try an alternate IP address. Android stops a running test when the network changes.
+- **Subscriptions** — large responses are parsed off the UI thread. Requests to the same panel can reuse a connection.
+
+### Fixes
+
+- **Page loads** — fixed a stall affecting other requests during a slow download on Android for VLESS profiles using WebSocket, TLS, Mux and separate XUDP.
+- **Background operation** — swiping the app away on Android leaves the VPN service running. A failed notification speed refresh no longer ends the session.
+- **Mobile data** — for compatible automatic groups, a server reply with no tunnel delivery no longer stops selection on its own.
+- **Links** — nested subscription parameters and @ signs in transport settings no longer change the destination.
+- **VPN status** — if no data comes back within eight seconds of sending traffic, the app shows that it is waiting for a reply. A matching automatic JSON profile can be selected when available.
+
+| Платформа | 1.0.5 | 1.0.6 |
+| --- | --- | --- |
+| Windows x64 | 1.0.5+13 | 1.0.6+15 |
+| Android ARM64 | 2013 | 2015 |
+| Android ARMv7 | 1013 | 1015 |
+| Android x86-64 | 4013 | 4015 |
+
+В некоторых сетях возможны задержки первых запросов и нестабильная скорость одиночных загрузок.
+
 ## [1.0.5](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.5) · 20 декабря 2026
 
 ### Новое

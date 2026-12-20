@@ -10,20 +10,25 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/import/import_service.dart';
+import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
+import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/import/qr_image.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 enum ImportSource { input, clipboard, file, qr }
 
 class ImportDialog extends ConsumerStatefulWidget {
   const ImportDialog({
     this.initial,
+    this.subscriptionOnly = false,
     this.source = ImportSource.input,
     super.key,
   });
+  final bool subscriptionOnly;
   final ImportSource source;
   final String? initial;
 
@@ -155,12 +160,20 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
 
   void _analyze() {
     if (_tooLarge(_input.text)) return;
-    final result = ImportService.analyze(_input.text);
+    final result = widget.subscriptionOnly
+        ? ImportService.singleSubscription(_input.text)
+        : ImportService.analyze(_input.text);
     final l = AppLocalizations.of(context);
     setState(() {
       _preview = result is ImportFailure ? null : result;
       _error = result is ImportFailure
-          ? importFailureText(l, result.code)
+          ? widget.subscriptionOnly &&
+                    result.code == ImportFailureCode.invalidDeepLink
+                ? FailureText(
+                    l.failSubInvalidUrlTitle,
+                    l.failSubInvalidUrlAction,
+                  )
+                : importFailureText(l, result.code)
           : null;
     });
   }
@@ -186,6 +199,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
     final result = _preview;
     var saved = 0;
     final repository = ref.read(subscriptionRepositoryProvider);
+    final db = ref.read(appDatabaseProvider);
     setState(() {
       _saving = true;
       _error = null;
@@ -207,8 +221,22 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
           }
         case ImportSubscriptions(:final links):
           for (final link in links) {
-            await repository.add(link.url, name: link.name);
+            final imported = await repository.add(link.url, name: link.name);
             saved++;
+            if (widget.subscriptionOnly) {
+              await db.transaction(() async {
+                const key = SubscriptionRepository.selectedNodeKey;
+                if (await db.settingsDao.get(key) != null ||
+                    (await db.subscriptionsDao.all()).length != 1) {
+                  return;
+                }
+                final rows = await db.serverNodesDao.bySubscription(
+                  imported.subscriptionId,
+                );
+                final id = ServerGroup.firstUsable(rows);
+                if (id != null) await db.settingsDao.put(key, id.toString());
+              });
+            }
           }
         default:
           return;
@@ -261,139 +289,225 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
     };
     return PopScope(
       canPop: !_saving,
-      child: GlassSheet(
-        title: Row(
-          children: [
-            Icon(
-              Icons.add_link_rounded,
-              color: Theme.of(context).colorScheme.secondary,
-            ),
-            const SizedBox(width: 10),
-            Expanded(child: Text(l.importTitle)),
-          ],
-        ),
-        content: SizedBox(
-          width: 440,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_clipboard != null)
-                ActionChip(
-                  label: Text(l.clipboardFound),
-                  onPressed: _saving ? null : () => _accept(_clipboard!),
-                ),
-              TextField(
-                controller: _input,
-                autofocus: widget.source == ImportSource.input,
-                keyboardType: TextInputType.multiline,
-                enableIMEPersonalizedLearning: false,
-                enabled: !_saving,
-                minLines: 2,
-                maxLines: 4,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: InputDecoration(labelText: l.inputLabel),
-                onChanged: (_) => setState(() {
-                  _partial = false;
-                  _clipboard = null;
-                  _preview = null;
-                  _error = null;
-                }),
+      child: widget.subscriptionOnly
+          ? GlassSheet(
+              title: Text(
+                widget.source == ImportSource.qr && preview == null
+                    ? l.qrAction
+                    : l.homeEmptyTitle,
               ),
-              Wrap(
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TextButton.icon(
-                    onPressed: _saving ? null : () => _pick(qr: false),
-                    icon: const Icon(Icons.folder_open),
-                    label: Text(l.filesAction),
-                  ),
-                  TextButton.icon(
-                    onPressed: _saving ? null : () => _pick(qr: true),
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: Text(l.qrAction),
-                  ),
-                  if (Platform.isAndroid)
-                    TextButton.icon(
-                      onPressed: _saving
-                          ? null
-                          : () => _pick(qr: true, gallery: true),
-                      icon: const Icon(Icons.photo_outlined),
-                      label: Text(l.qrImage),
+                  if (preview is ImportSubscriptions) ...[
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.link_rounded,
+                          color: Theme.of(context).colorScheme.secondary,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            Uri.parse(preview.links.single.url).host,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ],
                     ),
-                  if (Platform.isWindows)
-                    Semantics(
-                      hint: l.qrScreenHint,
-                      child: TextButton.icon(
-                        onPressed: _saving
-                            ? null
-                            : () => _pick(qr: true, clipboard: true),
+                    const SizedBox(height: 10),
+                    Text(l.linkCount(1)),
+                  ] else if (!_saving && widget.source == ImportSource.qr) ...[
+                    TextButton.icon(
+                      onPressed: () => _pick(qr: true),
+                      icon: const Icon(Icons.qr_code_scanner),
+                      label: Text(Platform.isAndroid ? l.qrAction : l.qrImage),
+                    ),
+                    if (Platform.isAndroid)
+                      TextButton.icon(
+                        onPressed: () => _pick(qr: true, gallery: true),
+                        icon: const Icon(Icons.photo_outlined),
+                        label: Text(l.qrImage),
+                      ),
+                    if (Platform.isWindows)
+                      TextButton.icon(
+                        onPressed: () => _pick(qr: true, clipboard: true),
                         icon: const Icon(Icons.screenshot_monitor),
                         label: Text(l.clipboardQr),
                       ),
+                  ],
+                  if (_error case final error?) ...[
+                    const SizedBox(height: 8),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        error.title,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
                     ),
-                  TextButton.icon(
-                    onPressed: _saving ? null : _paste,
-                    icon: const Icon(Icons.content_paste),
-                    label: Text(l.pasteAction),
-                  ),
-                  TextButton.icon(
-                    icon: const Icon(Icons.science_outlined),
-                    onPressed: _saving
-                        ? null
-                        : () {
-                            _accept(
-                              'socks://demo.invalid:1080#${Uri.encodeComponent(l.sampleName)}',
-                            );
-                          },
-                    label: Text(l.sampleAction),
-                  ),
+                    if (error.action.isNotEmpty) Text(error.action),
+                  ],
+                  if (_saving)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 14),
+                      child: LinearProgressIndicator(),
+                    ),
                 ],
               ),
-              const Divider(height: 20),
-              if (_partial) Text(l.partialImport),
-              if (summary != null)
-                Row(
-                  children: [
-                    Icon(
-                      Icons.check_circle_outline_rounded,
-                      color: Theme.of(context).colorScheme.secondary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(summary)),
-                  ],
-                )
-              else if (_error == null)
-                Text(
-                  l.privateLink,
-                  style: Theme.of(context).textTheme.bodySmall,
+              actions: [
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.pop(context),
+                  child: Text(
+                    MaterialLocalizations.of(context).cancelButtonLabel,
+                  ),
                 ),
-              if (_error case final error?) ...[
-                Text(
-                  error.title,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-                if (error.action.isNotEmpty) Text(error.action),
+                if (preview is ImportSubscriptions)
+                  FilledButton(
+                    onPressed: _saving ? null : _save,
+                    child: Text(l.addAction),
+                  ),
               ],
-              if (_saving) const LinearProgressIndicator(),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _saving ? null : () => Navigator.pop(context),
-            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-          ),
-          FilledButton(
-            onPressed: _saving
-                ? null
-                : preview == null
-                ? _analyze
-                : _save,
-            child: Text(preview == null ? l.previewAction : l.addAction),
-          ),
-        ],
-      ),
+            )
+          : GlassSheet(
+              title: Row(
+                children: [
+                  Icon(
+                    Icons.add_link_rounded,
+                    color: Theme.of(context).colorScheme.secondary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(l.importTitle)),
+                ],
+              ),
+              content: SizedBox(
+                width: 440,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_clipboard != null)
+                      ActionChip(
+                        label: Text(l.clipboardFound),
+                        onPressed: _saving ? null : () => _accept(_clipboard!),
+                      ),
+                    TextField(
+                      controller: _input,
+                      autofocus: widget.source == ImportSource.input,
+                      keyboardType: TextInputType.multiline,
+                      enableIMEPersonalizedLearning: false,
+                      enabled: !_saving,
+                      minLines: 2,
+                      maxLines: 4,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: InputDecoration(labelText: l.inputLabel),
+                      onChanged: (_) => setState(() {
+                        _partial = false;
+                        _clipboard = null;
+                        _preview = null;
+                        _error = null;
+                      }),
+                    ),
+                    Wrap(
+                      children: [
+                        TextButton.icon(
+                          onPressed: _saving ? null : () => _pick(qr: false),
+                          icon: const Icon(Icons.folder_open),
+                          label: Text(l.filesAction),
+                        ),
+                        TextButton.icon(
+                          onPressed: _saving ? null : () => _pick(qr: true),
+                          icon: const Icon(Icons.qr_code_scanner),
+                          label: Text(l.qrAction),
+                        ),
+                        if (Platform.isAndroid)
+                          TextButton.icon(
+                            onPressed: _saving
+                                ? null
+                                : () => _pick(qr: true, gallery: true),
+                            icon: const Icon(Icons.photo_outlined),
+                            label: Text(l.qrImage),
+                          ),
+                        if (Platform.isWindows)
+                          Semantics(
+                            hint: l.qrScreenHint,
+                            child: TextButton.icon(
+                              onPressed: _saving
+                                  ? null
+                                  : () => _pick(qr: true, clipboard: true),
+                              icon: const Icon(Icons.screenshot_monitor),
+                              label: Text(l.clipboardQr),
+                            ),
+                          ),
+                        TextButton.icon(
+                          onPressed: _saving ? null : _paste,
+                          icon: const Icon(Icons.content_paste),
+                          label: Text(l.pasteAction),
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.science_outlined),
+                          onPressed: _saving
+                              ? null
+                              : () {
+                                  _accept(
+                                    'socks://demo.invalid:1080#${Uri.encodeComponent(l.sampleName)}',
+                                  );
+                                },
+                          label: Text(l.sampleAction),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 20),
+                    if (_partial) Text(l.partialImport),
+                    if (summary != null)
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.check_circle_outline_rounded,
+                            color: Theme.of(context).colorScheme.secondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text(summary)),
+                        ],
+                      )
+                    else if (_error == null)
+                      Text(
+                        l.privateLink,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    if (_error case final error?) ...[
+                      Text(
+                        error.title,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                      if (error.action.isNotEmpty) Text(error.action),
+                    ],
+                    if (_saving) const LinearProgressIndicator(),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.pop(context),
+                  child: Text(
+                    MaterialLocalizations.of(context).cancelButtonLabel,
+                  ),
+                ),
+                FilledButton(
+                  onPressed: _saving
+                      ? null
+                      : preview == null
+                      ? _analyze
+                      : _save,
+                  child: Text(preview == null ? l.previewAction : l.addAction),
+                ),
+              ],
+            ),
     );
   }
 }
@@ -407,7 +521,7 @@ class _CameraDialog extends StatefulWidget {
 class _CameraDialogState extends State<_CameraDialog> {
   bool _done = false;
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => SurfaceAlert(
     title: Text(AppLocalizations.of(context).qrAction),
     content: SizedBox(
       width: 320,

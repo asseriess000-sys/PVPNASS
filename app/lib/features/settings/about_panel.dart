@@ -18,6 +18,7 @@ import 'package:pvpnass/features/settings/release_panel.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 final coreBuildProvider = Provider<String>((ref) {
   const core = String.fromEnvironment('PVPNASS_XRAY_VERSION');
@@ -224,8 +225,7 @@ Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
                 confirmSystem: () async =>
                     await showDialog<bool>(
                       context: ctx,
-                      builder: (prompt) => AlertDialog(
-                        scrollable: true,
+                      builder: (prompt) => SurfaceAlert(
                         icon: const Icon(Icons.system_update_rounded),
                         title: Text(l.systemInstaller),
                         content: Text(l.installFallback),

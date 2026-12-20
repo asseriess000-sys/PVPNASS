@@ -33,13 +33,16 @@ class LinkUri {
     }
 
     // 2. userinfo — до ПОСЛЕДНЕЙ '@' (в пароле может оказаться '@').
-    final at = rest.lastIndexOf('@');
+    // В path, host и заголовках транспорта тоже бывает буквальный @.
+    // Сначала отделяем query, чтобы он не заменил адрес назначения.
+    final queryAt = rest.indexOf('?');
+    final at = rest.lastIndexOf('@', queryAt < 0 ? rest.length : queryAt);
     final rawUserInfo = at >= 0 ? rest.substring(0, at) : null;
     final afterUser = at + 1;
 
     // 3. Параметры после '?', путь — после первого '/' за userinfo.
     var queryString = '';
-    final q = rest.indexOf('?', afterUser);
+    final q = queryAt;
     if (q >= 0) {
       queryString = rest.substring(q + 1);
       rest = rest.substring(0, q);
@@ -60,6 +63,7 @@ class LinkUri {
       if (close < 0) return null;
       host = hostPort.substring(1, close);
       final tail = hostPort.substring(close + 1);
+      if (tail.isNotEmpty && !tail.startsWith(':')) return null;
       if (tail.startsWith(':')) rawPort = tail.substring(1);
     } else {
       final colon = hostPort.indexOf(':');

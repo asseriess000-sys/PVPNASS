@@ -27,17 +27,24 @@ class GlassCard extends ConsumerWidget {
     final sigma = level == GlassQuality.high ? PvBlur.panel : PvBlur.balanced;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final style = ref.watch(studioProvider);
+    final blur = usesGlass(style) && level != GlassQuality.low;
     final radius = BorderRadius.circular(studioRadius(style, corner));
     final content = DecoratedBox(
       decoration: BoxDecoration(
-        color:
-            tint ??
-            (style.containsKey('card') || style.containsKey('transparency')
-                ? panelColor(style, Theme.of(context).colorScheme.surface, .53)
-                : (dark ? PvColors.glassFill : PvLightColors.glassFill)),
+        color: !blur
+            ? Theme.of(context).colorScheme.surface
+            : tint ??
+                  (style.containsKey('card') ||
+                          style.containsKey('transparency')
+                      ? panelColor(
+                          style,
+                          Theme.of(context).colorScheme.surface,
+                          .53,
+                        )
+                      : (dark ? PvColors.glassFill : PvLightColors.glassFill)),
         borderRadius: radius,
         border: Border.all(
-          color: dark
+          color: dark && blur
               ? PvColors.glassEdgeTop
               : Theme.of(context).colorScheme.outlineVariant,
         ),
@@ -49,7 +56,7 @@ class GlassCard extends ConsumerWidget {
     );
     return ClipRRect(
       borderRadius: radius,
-      child: level == GlassQuality.low || style['blur'] == 'off'
+      child: !blur
           ? content
           : BackdropFilter.grouped(
               filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),

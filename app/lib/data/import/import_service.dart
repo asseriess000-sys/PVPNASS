@@ -98,6 +98,21 @@ abstract final class ImportService {
     'shadowrocket',
   };
 
+  // У первого экрана узкий контракт. Для произвольного QR не запускаем
+  // разбор списка из сотен серверов и не отправляем запрос до подтверждения.
+  static ImportResult singleSubscription(String input) {
+    const invalid = ImportFailure(ImportFailureCode.invalidDeepLink);
+    if (input.length > 65536) return invalid;
+    final text = input.trim();
+    if (text.isEmpty || text.contains(RegExp(r'[\r\n]'))) return invalid;
+    if (_isHttpUrl(text)) return ImportSubscriptions([SubscriptionLink(text)]);
+    if (!deepLinkSchemes.contains(LinkParser.schemeOf(text))) return invalid;
+    final result = _deepLink(text, const EntryRules(), subscriptionOnly: true);
+    return result is ImportSubscriptions || result is ImportFailure
+        ? result
+        : invalid;
+  }
+
   static ImportResult analyze(
     String input, {
     EntryRules rules = const EntryRules(),
@@ -105,6 +120,7 @@ abstract final class ImportService {
     final text = input.replaceFirst('﻿', '').trim();
     if (text.isEmpty) return const ImportFailure(ImportFailureCode.empty);
 
+    if (_isHttpUrl(text)) return ImportSubscriptions([SubscriptionLink(text)]);
     final scheme = LinkParser.schemeOf(text);
     final lines = text
         .split(RegExp(r'\r?\n'))
@@ -117,8 +133,10 @@ abstract final class ImportService {
     }
 
     // Только ссылки http(s) — это адреса подписок.
-    if (lines.every(_isHttpUrl)) {
-      return ImportSubscriptions([for (final l in lines) SubscriptionLink(l)]);
+    if (lines.length > 1 && lines.every(_isHttpUrl)) {
+      return ImportSubscriptions([
+        for (final l in lines.toSet()) SubscriptionLink(l),
+      ]);
     }
 
     try {
@@ -142,17 +160,27 @@ abstract final class ImportService {
   }
 
   static bool _isHttpUrl(String line) {
+    if (line.length < 8 ||
+        line.substring(0, 4).toLowerCase() != 'http' ||
+        line.contains(RegExp(r'[\x00-\x20\\\x7f]'))) {
+      return false;
+    }
     final u = Uri.tryParse(line);
     return u != null &&
         (u.scheme == 'http' || u.scheme == 'https') &&
         u.host.isNotEmpty &&
-        !line.contains(' ');
+        u.port >= 1 &&
+        u.port <= 65535;
   }
 
   /// `pvpnass://add?url=<…>&name=<…>`, `happ://add/<url>`,
   /// `v2raytun://import/<url>`, `sing-box://import-remote-profile?url=<…>#имя`,
   /// `clash://install-config?url=<…>&name=<…>` и т.п.
-  static ImportResult _deepLink(String link, EntryRules rules) {
+  static ImportResult _deepLink(
+    String link,
+    EntryRules rules, {
+    bool subscriptionOnly = false,
+  }) {
     final scheme = LinkParser.schemeOf(link)!;
     final rest = link.substring(link.indexOf('://') + 3);
     if (scheme == 'happ' && rest.toLowerCase().startsWith('crypt')) {
@@ -163,9 +191,15 @@ abstract final class ImportService {
     final fragment = hash >= 0
         ? TextCodecs.percentDecode(rest.substring(hash + 1)).trim()
         : null;
-    final q = rest.indexOf('?');
+    final pathPart = hash >= 0 ? rest.substring(0, hash) : rest;
+    final q = pathPart.indexOf('?');
+    final slash = pathPart.indexOf('/');
+    // У add/https://… параметры после ? принадлежат вложенной подписке.
+    // Ее собственный url= или name= не должен менять адрес импорта.
+    final inPath =
+        slash >= 0 && (q < 0 || slash < q) && (q < 0 || slash + 1 < q);
     final query = QueryParams.parse(
-      q >= 0 ? rest.substring(q + 1, hash > q ? hash : rest.length) : '',
+      q >= 0 && !inPath ? pathPart.substring(q + 1) : '',
     );
     final name =
         query.get('name', ['remark', 'remarks']) ??
@@ -175,9 +209,7 @@ abstract final class ImportService {
     var payload = query.get('url', ['link', 'config', 'sub', 'subscription']);
     // 2) Иначе — всё, что после «действия»: add/<url>, import/<url>…
     if (payload == null) {
-      final pathPart = (hash >= 0 ? rest.substring(0, hash) : rest);
-      final slash = pathPart.indexOf('/');
-      if (slash >= 0) {
+      if (inPath) {
         final candidate = pathPart.substring(slash + 1);
         // Ссылку внутри иногда кодируют целиком: https%3A%2F%2F…
         payload = candidate.contains('://')
@@ -195,7 +227,8 @@ abstract final class ImportService {
     }
     // Внутри может быть ссылка сервера или base64 — разбираем как обычный ввод
     // (но не deep link повторно: защита от бесконечной вложенности).
-    if (deepLinkSchemes.contains(LinkParser.schemeOf(payload))) {
+    if (subscriptionOnly ||
+        deepLinkSchemes.contains(LinkParser.schemeOf(payload))) {
       return const ImportFailure(ImportFailureCode.invalidDeepLink);
     }
     final inner = analyze(payload, rules: rules);

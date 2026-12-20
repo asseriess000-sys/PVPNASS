@@ -32,6 +32,8 @@ class ConnectionCard extends ConsumerWidget {
     this.pingCurrent,
     this.delay,
     this.balanced = false,
+    this.waitingForReply = false,
+    this.tryBalanced,
     super.key,
   });
   final Widget actions;
@@ -41,7 +43,28 @@ class ConnectionCard extends ConsumerWidget {
   final SubscriptionRow? subscription;
   final int? delay;
   final bool balanced;
+  final bool waitingForReply;
+  final VoidCallback? tryBalanced;
   final ServerNodeRow? node;
+
+  Widget recoveryAction(BuildContext context, {Widget? fallback}) =>
+      AnimatedSize(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 170),
+        curve: Curves.easeOutCubic,
+        child: tryBalanced == null
+            ? fallback ?? const SizedBox.shrink()
+            : TextButton.icon(
+                key: const Key('try-balanced-profile'),
+                onPressed: tryBalanced,
+                icon: const Icon(Icons.swap_horiz_rounded, size: 20),
+                label: Text(
+                  AppLocalizations.of(context).tryBalanced,
+                  textAlign: TextAlign.center,
+                ),
+              ),
+      );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -72,7 +95,7 @@ class ConnectionCard extends ConsumerWidget {
     final label = switch (phase) {
       VpnPhase.disconnected => l.statusOff,
       VpnPhase.connecting => l.statusBusy,
-      VpnPhase.connected => l.statusOn,
+      VpnPhase.connected => waitingForReply ? l.statusNoReply : l.statusOn,
       VpnPhase.disconnecting => l.statusStopping,
       VpnPhase.error => switch (session.error) {
         VpnError.connectionFailed when mode == 'android' => l.androidFailure,
@@ -217,14 +240,18 @@ class ConnectionCard extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (connected) ...[
-                Icon(Icons.circle, size: 12, color: signal),
+                Icon(
+                  waitingForReply ? Icons.info_outline : Icons.circle,
+                  size: waitingForReply ? 17 : 12,
+                  color: waitingForReply ? colors.error : signal,
+                ),
                 const SizedBox(width: 8),
               ],
               Flexible(
                 child: Text(
                   label,
                   textAlign: TextAlign.center,
-                  style: phase == VpnPhase.error
+                  style: phase == VpnPhase.error || waitingForReply
                       ? theme.textTheme.titleMedium?.copyWith(
                           color: colors.error,
                         )
@@ -239,6 +266,7 @@ class ConnectionCard extends ConsumerWidget {
         ),
         SizedBox(height: compact ? 4 : 10),
         if (connected) _LiveRates(compact: compact),
+        recoveryAction(context),
         if (sub == null) actions,
       ],
     );
@@ -515,15 +543,10 @@ class _CurrentServer extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final radius = BorderRadius.circular(20);
     final compact = MediaQuery.sizeOf(context).width < 380;
-    return Container(
+    return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 510),
-      decoration: BoxDecoration(
-        border: Border.all(color: c.outlineVariant),
-        borderRadius: radius,
-        color: c.surface.withValues(alpha: .82),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
+      child: Frost(
+        radius: 20,
         child: Row(
           children: [
             Expanded(

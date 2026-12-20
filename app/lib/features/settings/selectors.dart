@@ -14,6 +14,7 @@ import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 void openSelectors(BuildContext context) =>
     Navigator.of(context)
@@ -335,17 +336,13 @@ class _EditorState extends State<_Editor> {
                     maxLength: 64,
                     decoration: InputDecoration(labelText: l.selName),
                   ),
-                  DropdownButtonFormField<int>(
-                    initialValue: id,
-                    isExpanded: true,
-                    decoration: InputDecoration(labelText: l.selDest),
-                    items: [
+                  SurfaceDropdown<int>(
+                    value: id,
+                    label: l.selDest,
+                    items: {
                       for (final e in widget.servers.entries)
-                        DropdownMenuItem(
-                          value: e.key,
-                          child: ServerName(e.value.name, maxLines: 1),
-                        ),
-                    ],
+                        e.key: ServerName(e.value.name, maxLines: 1),
+                    },
                     onChanged: (v) => setState(() => id = v),
                   ),
                   const SizedBox(height: 22),

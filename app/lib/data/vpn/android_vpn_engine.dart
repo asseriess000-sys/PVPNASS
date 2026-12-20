@@ -16,6 +16,7 @@ import 'package:pvpnass/data/xray/xray_config_builder.dart';
 import 'package:pvpnass/domain/config/site_selector.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
+import 'package:pvpnass/domain/settings/app_preferences.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 
@@ -192,6 +193,8 @@ class AndroidVpnEngine implements SessionEngine {
   late final StreamSubscription<List<ServerNodeRow>> _rows;
   int _serial = 0;
   int _probe = 0;
+  final _paths = StreamController<int>.broadcast();
+  Stream<int> get pathChanges => _paths.stream;
 
   static Future<AndroidVpnEngine> create(
     AppDatabase db, {
@@ -218,14 +221,36 @@ class AndroidVpnEngine implements SessionEngine {
   @override
   bool? profileRules;
 
+  final _firstReply = FirstReplyWatch();
+
   void _accept(Object? event) {
     if (event is! Map<Object?, Object?>) return;
+    if (event['pathChanged'] == true) {
+      _firstReply.reset();
+      _invalidateProbes();
+      _paths.add(_probe);
+      unawaited(db.serverNodesDao.clearDelays().catchError((Object _) {}));
+      return;
+    }
+    final phase = VpnPhase.values.byName(event['phase']! as String);
+    final nodeId = event['node'] as int?;
+    final seconds = event['seconds'] as int? ?? 0;
+    if (phase != VpnPhase.connected || nodeId != current.nodeId) {
+      _firstReply.reset();
+    }
     profileRules = event['profile'] as bool?;
     _emit(
       VpnSession(
-        VpnPhase.values.byName(event['phase']! as String),
-        nodeId: event['node'] as int?,
-        seconds: event['seconds'] as int? ?? 0,
+        phase,
+        nodeId: nodeId,
+        seconds: seconds,
+        waitingForReply:
+            phase == VpnPhase.connected &&
+            _firstReply.sample(
+              seconds: seconds,
+              sent: event['sentBytes'] as int?,
+              received: event['receivedBytes'] as int?,
+            ),
         uploadKiB: event['up'] as int? ?? 0,
         downloadKiB: event['down'] as int? ?? 0,
         error: VpnError.values
@@ -254,7 +279,11 @@ class AndroidVpnEngine implements SessionEngine {
   Future<void> _start(int id, int serial) async {
     var failure = VpnError.unsupportedProfile;
     try {
-      final row = await db.serverNodesDao.byId(id);
+      final (row, settings) = await (
+        db.serverNodesDao.byId(id),
+        db.settingsDao.all(),
+      ).wait;
+      if (serial != _serial) return;
       if (row == null) throw const FormatException();
       if (row.address == 'demo.invalid') {
         failure = VpnError.sampleNode;
@@ -262,10 +291,10 @@ class AndroidVpnEngine implements SessionEngine {
       }
       final node = NodeRows.toNode(row);
       if (node == null || !node.isSupported) throw const FormatException();
-      final settings = await db.settingsDao.all();
-      final language = (await SettingsRepository(
-        db.settingsDao,
-      ).load()).language.languageCode;
+      final language = LanguagePreference.values
+          .where((v) => v.name == settings[SettingsRepository.languageKey])
+          .firstOrNull
+          ?.languageCode;
       final l = await AppLocalizations.delegate.load(
         language == null
             ? resolveLocale(
@@ -275,6 +304,7 @@ class AndroidVpnEngine implements SessionEngine {
             : Locale(language),
       );
       final selectors = await resolveSelectors(db, settings, node);
+      if (serial != _serial) return;
       final config = AndroidProfile.build(node, settings, selectors: selectors);
       final mode = settings['android.mode'] ?? 'all';
       final packages = mode == 'all'
@@ -326,13 +356,17 @@ class AndroidVpnEngine implements SessionEngine {
   }
 
   final _direct = <EndpointProbe>{};
-  @override
-  void cancelMeasurements() {
+  void _invalidateProbes() {
     for (final probe in _direct) {
       probe.cancel();
     }
 
     ++_probe;
+  }
+
+  @override
+  void cancelMeasurements() {
+    _invalidateProbes();
     unawaited(channel.invokeMethod<void>('cancel'));
   }
 
@@ -408,7 +442,9 @@ class AndroidVpnEngine implements SessionEngine {
   }
 
   Future<void> dispose() async {
+    cancelMeasurements();
     await _eventsSub.cancel();
+    await _paths.close();
     await _rows.cancel();
     await _stream.close();
   }

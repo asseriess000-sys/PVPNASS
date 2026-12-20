@@ -26,14 +26,13 @@ import 'package:pvpnass/ui/widgets/glow_background.dart';
 class WorkspaceShell extends ConsumerStatefulWidget {
   const WorkspaceShell({
     required this.home,
+    required this.unlocked,
     required this.onImport,
     required this.onServers,
     required this.onHome,
     super.key,
   });
-  static void openSettings(BuildContext context) =>
-      context.findAncestorStateOfType<_WorkspaceShellState>()?._navigate(1);
-
+  final bool unlocked;
   final VoidCallback? onServers;
   final VoidCallback onHome;
   final Widget home;
@@ -58,12 +57,25 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
   }
 
   void _navigate(int tab, [String? section]) {
+    if (!widget.unlocked && tab != 0) return;
     if (tab == 0) widget.onHome();
     setState(() {
       index = tab;
       _section = section;
       _pages.clear();
     });
+  }
+
+  @override
+  void didUpdateWidget(WorkspaceShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.unlocked && !widget.unlocked) {
+      index = 0;
+      _drawerVisible = false;
+      _updateRequested = false;
+      _section = null;
+      _pages.clear();
+    }
   }
 
   bool _subscriptionDialog = false;
@@ -73,7 +85,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     }
     final sources = ref.read(subscriptionsProvider).value;
     if (sources == null || sources.isEmpty) {
-      if (!removing) widget.onImport();
+      if (!removing && widget.unlocked) widget.onImport();
       return;
     }
     _subscriptionDialog = true;
@@ -114,10 +126,11 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     try {
       final dest = await _shortcuts.invokeMethod<String>('take');
       if (!mounted || dest == null) return;
-      if (dest == 'servers') await ref.read(serverListProvider.future);
+      await ref.read(serverListProvider.future);
       if (!mounted) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        if (!widget.unlocked) return;
         if (dest == 'updates') {
           // Из уведомления берём только назначение. Версию, файл и сумму
           // заново проверяем через GitHub до показа кнопки обновления.
@@ -152,7 +165,10 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
           await showDialog<void>(
             context: context,
             barrierDismissible: false,
-            builder: (_) => ImportDialog(initial: uri.toString()),
+            builder: (_) => ImportDialog(
+              initial: uri.toString(),
+              subscriptionOnly: !widget.unlocked,
+            ),
           );
         });
       });
@@ -267,11 +283,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     ];
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final aura = ref.watch(auraProvider);
-    final welcome =
-        MediaQuery.sizeOf(context).width < 680 &&
-        servers.asData?.value.isEmpty == true;
-    final compact =
-        (welcome && index == 0) || (aura && widget.onServers != null);
+    final welcome = !widget.unlocked;
+    final compact = welcome || (aura && widget.onServers != null);
     final focus = compact || (!wide && index == 1 && _section != null);
     final direct = switch (_section) {
       'routing' => l.routingSettings,
@@ -420,170 +433,198 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
         extendBody: floating,
         drawerScrimColor: Colors.black.withValues(alpha: .28),
         endDrawerEnableOpenDragGesture: false,
-        endDrawer: Drawer(
-          width: (MediaQuery.sizeOf(context).width * .85).clamp(0, 366),
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(2, 8, 10, 8),
-              child: Frost(
-                menu: true,
-                radius: 29,
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: LayoutBuilder(
-                    builder: (context, box) => SingleChildScrollView(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(minHeight: box.maxHeight),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(left: 8),
-                                    child: Row(
+        endDrawer: welcome
+            ? null
+            : Drawer(
+                width: (MediaQuery.sizeOf(context).width * .85).clamp(0, 366),
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(2, 8, 10, 8),
+                    child: Frost(
+                      menu: true,
+                      radius: 29,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: LayoutBuilder(
+                          builder: (context, box) => SingleChildScrollView(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: box.maxHeight,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  14,
+                                  10,
+                                  14,
+                                  14,
+                                ),
+                                child: Column(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Column(
                                       children: [
-                                        Image.asset(
-                                          'assets/images/logo.png',
-                                          cacheWidth:
-                                              (48 *
-                                                      MediaQuery.devicePixelRatioOf(
-                                                        context,
-                                                      ))
-                                                  .ceil(),
-                                          width: 30,
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            alignment: Alignment.centerLeft,
-                                            child: Text(
-                                              l.appTitle,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .titleMedium
-                                                  ?.copyWith(
-                                                    letterSpacing: .75,
-                                                    fontWeight: FontWeight.w600,
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 8,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Image.asset(
+                                                'assets/images/logo.png',
+                                                cacheWidth:
+                                                    (48 *
+                                                            MediaQuery.devicePixelRatioOf(
+                                                              context,
+                                                            ))
+                                                        .ceil(),
+                                                width: 30,
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  alignment:
+                                                      Alignment.centerLeft,
+                                                  child: Text(
+                                                    l.appTitle,
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .titleMedium
+                                                        ?.copyWith(
+                                                          letterSpacing: .75,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
                                                   ),
+                                                ),
+                                              ),
+                                              IconButton.outlined(
+                                                tooltip:
+                                                    MaterialLocalizations.of(
+                                                      context,
+                                                    ).closeButtonTooltip,
+                                                icon: const Icon(
+                                                  Icons.close_rounded,
+                                                  size: 18,
+                                                ),
+                                                onPressed: () =>
+                                                    Navigator.pop(context),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(height: 24),
+                                        shortcut(
+                                          Icons.add_link_rounded,
+                                          l.subAdd,
+                                          widget.onImport,
+                                        ),
+                                        if (sources?.isNotEmpty ?? false)
+                                          shortcut(
+                                            Icons.manage_accounts_outlined,
+                                            l.subDetails,
+                                            () =>
+                                                _subscription(removing: false),
+                                          ),
+                                        shortcut(
+                                          Icons.route_outlined,
+                                          l.routingSettings,
+                                          () => _navigate(1, 'routing'),
+                                        ),
+                                        if (selectable)
+                                          shortcut(
+                                            Icons.alt_route_rounded,
+                                            l.selTitle,
+                                            () => openSelectors(context),
+                                          ),
+                                        shortcut(
+                                          Icons.dns_outlined,
+                                          l.dnsSettings,
+                                          () => _navigate(1, 'dns'),
+                                        ),
+                                        shortcut(
+                                          Icons.speed_outlined,
+                                          l.pingSettings,
+                                          () => _navigate(1, 'ping'),
+                                        ),
+                                        if (support != null &&
+                                            support != account)
+                                          shortcut(
+                                            Icons.chat_bubble_outline_rounded,
+                                            l.supportAction,
+                                            () => openProviderLink(
+                                              context,
+                                              support,
                                             ),
+                                            external: true,
                                           ),
-                                        ),
-                                        IconButton.outlined(
-                                          tooltip: MaterialLocalizations.of(
-                                            context,
-                                          ).closeButtonTooltip,
-                                          icon: const Icon(
-                                            Icons.close_rounded,
-                                            size: 18,
+                                        if (compact)
+                                          shortcut(
+                                            Icons.settings_outlined,
+                                            l.settingsTab,
+                                            () => _navigate(1),
                                           ),
-                                          onPressed: () =>
-                                              Navigator.pop(context),
-                                        ),
+                                        const SizedBox(height: 20),
                                       ],
                                     ),
-                                  ),
-                                  const SizedBox(height: 24),
-                                  if (!welcome)
-                                    shortcut(
-                                      Icons.add_link_rounded,
-                                      l.subAdd,
-                                      widget.onImport,
-                                    ),
-                                  if (sources?.isNotEmpty ?? false)
-                                    shortcut(
-                                      Icons.manage_accounts_outlined,
-                                      l.subDetails,
-                                      () => _subscription(removing: false),
-                                    ),
-                                  shortcut(
-                                    Icons.route_outlined,
-                                    l.routingSettings,
-                                    () => _navigate(1, 'routing'),
-                                  ),
-                                  if (selectable)
-                                    shortcut(
-                                      Icons.alt_route_rounded,
-                                      l.selTitle,
-                                      () => openSelectors(context),
-                                    ),
-                                  shortcut(
-                                    Icons.dns_outlined,
-                                    l.dnsSettings,
-                                    () => _navigate(1, 'dns'),
-                                  ),
-                                  shortcut(
-                                    Icons.speed_outlined,
-                                    l.pingSettings,
-                                    () => _navigate(1, 'ping'),
-                                  ),
-                                  if (support != null && support != account)
-                                    shortcut(
-                                      Icons.chat_bubble_outline_rounded,
-                                      l.supportAction,
-                                      () => openProviderLink(context, support),
-                                      external: true,
-                                    ),
-                                  if (compact)
-                                    shortcut(
-                                      Icons.settings_outlined,
-                                      l.settingsTab,
-                                      () => _navigate(1),
-                                    ),
-                                  const SizedBox(height: 20),
-                                ],
-                              ),
-                              if (account != null ||
-                                  (sources?.isNotEmpty ?? false))
-                                Column(
-                                  children: [
-                                    const Divider(height: 24),
-                                    if (account != null)
-                                      shortcut(
-                                        Icons.person_outline_rounded,
-                                        l.accountLink,
-                                        () =>
-                                            openProviderLink(context, account),
-                                        external: true,
-                                      ),
-                                    if (sources?.isNotEmpty ?? false)
-                                      ListTile(
-                                        key: const Key('remove-subscription'),
-                                        minTileHeight: 60,
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 12,
+                                    if (account != null ||
+                                        (sources?.isNotEmpty ?? false))
+                                      Column(
+                                        children: [
+                                          const Divider(height: 24),
+                                          if (account != null)
+                                            shortcut(
+                                              Icons.person_outline_rounded,
+                                              l.accountLink,
+                                              () => openProviderLink(
+                                                context,
+                                                account,
+                                              ),
+                                              external: true,
                                             ),
-                                        horizontalTitleGap: 14,
-                                        textColor:
-                                            Theme.of(context).brightness ==
-                                                Brightness.dark
-                                            ? const Color(0xffff8993)
-                                            : const Color(0xffaf2333),
-                                        iconColor:
-                                            Theme.of(context).brightness ==
-                                                Brightness.dark
-                                            ? const Color(0xffff8993)
-                                            : const Color(0xffaf2333),
-                                        leading: const Icon(
-                                          Icons.delete_outline_rounded,
-                                        ),
-                                        title: Text(l.forgetSub),
-                                        onTap: () {
-                                          Navigator.pop(context);
-                                          unawaited(
-                                            _subscription(removing: true),
-                                          );
-                                        },
+                                          if (sources?.isNotEmpty ?? false)
+                                            ListTile(
+                                              key: const Key(
+                                                'remove-subscription',
+                                              ),
+                                              minTileHeight: 60,
+                                              contentPadding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 12,
+                                                  ),
+                                              horizontalTitleGap: 14,
+                                              textColor:
+                                                  Theme.of(context)
+                                                          .brightness ==
+                                                      Brightness.dark
+                                                  ? const Color(0xffff8993)
+                                                  : const Color(0xffaf2333),
+                                              iconColor:
+                                                  Theme.of(context)
+                                                          .brightness ==
+                                                      Brightness.dark
+                                                  ? const Color(0xffff8993)
+                                                  : const Color(0xffaf2333),
+                                              leading: const Icon(
+                                                Icons.delete_outline_rounded,
+                                              ),
+                                              title: Text(l.forgetSub),
+                                              onTap: () {
+                                                Navigator.pop(context);
+                                                unawaited(
+                                                  _subscription(removing: true),
+                                                );
+                                              },
+                                            ),
+                                        ],
                                       ),
                                   ],
                                 ),
-                            ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -591,10 +632,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
                   ),
                 ),
               ),
-            ),
-          ),
-        ),
-        body: wide
+        body: wide && !welcome
             ? Row(
                 children: [
                   SizedBox(

@@ -52,6 +52,7 @@
             </intent-filter>
         </activity>
         <service android:name=".PvpnVpnService" android:exported="true"
+            android:stopWithTask="false"
             android:permission="android.permission.BIND_VPN_SERVICE"
             android:foregroundServiceType="systemExempted">
             <intent-filter><action android:name="android.net.VpnService"/></intent-filter>

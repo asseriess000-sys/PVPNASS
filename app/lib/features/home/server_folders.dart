@@ -11,6 +11,7 @@ import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 /// Синхронизация сохраняет id знакомого узла. Две одноимённые строки
 /// разных подписок и варианты «ссылка / балансировка» остаются независимыми.
@@ -118,7 +119,8 @@ Future<ServerFolders?> editServerFolder(
         final shown = nodes
             .where((r) => r.name.toLowerCase().contains(query))
             .toList();
-        return AlertDialog(
+        return SurfaceAlert(
+          scrollable: false,
           title: Text(name == null ? l.newFolder : l.editFolder),
           content: SizedBox(
             width: 440,

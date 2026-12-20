@@ -56,11 +56,15 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
   Widget build(BuildContext context) {
     final style =
         widget.preview ?? ref.watch<Map<String, String>>(studioProvider);
-    final kind = style['power'];
+    final quality = ref.watch(glassQualityProvider);
+    final kind =
+        style['power'] == 'glass' &&
+            (!usesGlass(style) || quality == GlassQuality.low)
+        ? 'solid'
+        : style['power'];
     final sticker = stickerStyles.contains(kind);
     final success = studioColor(style, 'onColor', PvColors.signal);
     final haptics = ref.watch(optionProvider('ui.haptics')).value != 'off';
-    final quality = ref.watch(glassQualityProvider);
     final connected = widget.phase == VpnPhase.connected;
     final busy =
         widget.phase == VpnPhase.connecting ||

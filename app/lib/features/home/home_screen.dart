@@ -13,7 +13,6 @@ import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
-import 'package:pvpnass/features/home/appearance_settings.dart';
 import 'package:pvpnass/features/home/choose_server.dart';
 import 'package:pvpnass/features/home/connection_card.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
@@ -31,6 +30,7 @@ import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -60,20 +60,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       barrierDismissible: false,
       builder: (_) => ImportDialog(source: source, initial: initial),
     );
-    Future<void> appearance() => showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(AppLocalizations.of(context).appearance),
-        scrollable: true,
-        content: const SizedBox(width: 440, child: AppearanceSettings()),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(MaterialLocalizations.of(context).closeButtonLabel),
-          ),
-        ],
-      ),
-    );
+    final hasData =
+        servers.value?.isNotEmpty == true ||
+        ref.watch(subscriptionsProvider).value?.isNotEmpty == true;
+    final loaded =
+        servers.hasValue && ref.watch(subscriptionsProvider).hasValue;
+    if (_serversOpen && !hasData && loaded) _serversOpen = false;
     final narrow = MediaQuery.sizeOf(context).width < 680;
     final aura =
         ref.watch(auraProvider) && (servers.value?.isNotEmpty ?? false);
@@ -86,9 +78,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ? _showServers
           : null,
       onHome: _showHome,
+      unlocked: hasData,
       onImport: openImport,
-      home: servers.asData?.value.isEmpty == true
-          ? WelcomeScreen(onImport: openImport, onAppearance: appearance)
+      home: !hasData
+          ? loaded
+                ? WelcomeScreen(
+                    onImport: (source, [initial]) => showDialog<void>(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (_) => ImportDialog(
+                        initial: initial,
+                        source: source,
+                        subscriptionOnly: true,
+                      ),
+                    ),
+                  )
+                : Center(
+                    child:
+                        servers.hasError ||
+                            ref.watch(subscriptionsProvider).hasError
+                        ? Text(l.storageFailed)
+                        : const CircularProgressIndicator(),
+                  )
           : GlowBackground(
               child: SafeArea(
                 bottom:
@@ -174,7 +185,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           ],
                                         ),
                                 ),
-                                if (ref.watch(updateProvider).asset
+                                if (ref.watch(
+                                      updateProvider.select((s) => s.asset),
+                                    )
                                     case final asset?)
                                   if (MediaQuery.sizeOf(context).width >= 550)
                                     FilledButton.icon(
@@ -315,7 +328,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         ? subs.single
         : await showDialog<SubscriptionRow>(
             context: context,
-            builder: (ctx) => SimpleDialog(
+            builder: (ctx) => SurfaceChoices(
               title: Text(l.refreshSubscription),
               children: [
                 for (final sub in subs)
@@ -464,6 +477,12 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     final selected = ref.watch(selectedServerProvider).value;
     final engine = ref.watch(vpnEngineProvider);
     _probes = engine is SessionEngine ? engine : null;
+    ref.listen(pathChangesProvider, (_, next) {
+      if (_measuring && next.hasValue) {
+        _cancel();
+        notice(context, l.pingNetworkChanged);
+      }
+    });
     for (final key in ProbeSettings.keys) {
       ref.listen(optionProvider(key), (previous, next) {
         if (!_measuring || previous?.hasValue != true || !next.hasValue) return;
@@ -485,9 +504,12 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       return ms;
     }
 
-    final phase =
-        ref.watch(sessionProvider.select((s) => s.value?.phase)) ??
-        engine.current.phase;
+    ref.watch(
+      sessionProvider.select(
+        (s) => (s.value?.phase, s.value?.nodeId, s.value?.waitingForReply),
+      ),
+    );
+    final phase = engine.current.phase;
     final active =
         phase == VpnPhase.connected ||
         phase == VpnPhase.connecting ||
@@ -736,7 +758,45 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         ),
       ],
     );
+    final waitingForReply =
+        phase == VpnPhase.connected && engine.current.waitingForReply;
+    final failedProbe =
+        current != null &&
+        current.lastDelayAt != null &&
+        current.lastDelayMs == null;
+    // Никогда не меняем правила маршрутизации и вариант, выбранный вручную,
+    // без действия пользователя. Отсутствие результата пинга не меняет статус VPN.
+    VoidCallback? tryBalanced;
+    if (current != null &&
+        (waitingForReply || failedProbe) &&
+        !_measuring &&
+        !_refreshing &&
+        (phase == VpnPhase.connected ||
+            phase == VpnPhase.disconnected ||
+            phase == VpnPhase.error) &&
+        ref
+                .watch(optionProvider('vpn.useProfileRules'))
+                .whenData((value) => value != 'off')
+                .value ==
+            true) {
+      final pair = _groups.where((g) => g.first.id == current.id).firstOrNull;
+      final alternative = pair?.balancer;
+      if (alternative != null &&
+          alternative.address != 'demo.invalid' &&
+          NodeRows.toNode(alternative)?.isSupported == true) {
+        tryBalanced = () async {
+          if (engine.current.phase != phase ||
+              (active && engine.current.nodeId != current.id) ||
+              _byId[alternative.id]?.rawSource != alternative.rawSource) {
+            return;
+          }
+          await chooseServer(context, ref, alternative.id, null);
+        };
+      }
+    }
     final connection = ConnectionCard(
+      waitingForReply: waitingForReply,
+      tryBalanced: tryBalanced,
       node: current,
       openServers: widget.openServers,
       pingCurrent:
@@ -819,7 +879,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                 ),
               if (sources.length > 1 &&
                   (!widget.listOpen || MediaQuery.sizeOf(context).width >= 410))
-                PopupMenuButton<int>(
+                SurfaceMenuButton<int>(
                   icon: Icon(
                     Icons.filter_list,
                     semanticLabel: l.sourceTooltip,
@@ -863,21 +923,17 @@ class _DashboardState extends ConsumerState<_Dashboard> {
           if (sources.length > 1 &&
               widget.listOpen &&
               MediaQuery.sizeOf(context).width < 410)
-            DropdownButton<int>(
-              isExpanded: true,
+            SurfaceDropdown<int>(
               value: _group,
-              items: [
+              items: {
                 for (final item in {-1: l.allGroups, ...sources}.entries)
-                  DropdownMenuItem(
-                    value: item.key,
-                    child: Text(
-                      item.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                  item.key: Text(
+                    item.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-              ],
-              onChanged: (v) => setState(() => _group = v ?? -1),
+              },
+              onChanged: (v) => setState(() => _group = v),
             ),
           if (_measuring) ...[
             Align(

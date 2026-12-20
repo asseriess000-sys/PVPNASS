@@ -14,6 +14,7 @@ import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/import/qr_image.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 import 'package:share_plus/share_plus.dart';
 
 enum NodeAction {
@@ -77,9 +78,8 @@ List<String> profileFields(ServerNodeRow row) {
   final security = row.security?.toUpperCase();
   return [
     if (hysteria) 'Hysteria2' else protocol.toUpperCase(),
-    if (hysteria)
-      'HYSTERIA'
-    else if (network != null &&
+    if (!hysteria &&
+        network != null &&
         network.isNotEmpty &&
         network != 'NONE' &&
         !(network == 'RAW' &&
@@ -112,23 +112,8 @@ Future<void> showNodeActions(
 }) async {
   final l = AppLocalizations.of(context);
   final colors = Theme.of(context).colorScheme;
-  final box = context.findRenderObject()! as RenderBox;
-  final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
-  final corner = box.localToGlobal(
-    Offset(box.size.width - 10, box.size.height * .45),
-    ancestor: overlay,
-  );
-  final result = await showMenu<NodeAction>(
+  final result = await showSurfaceMenu<NodeAction>(
     context: context,
-    position: RelativeRect.fromRect(
-      Rect.fromLTWH(corner.dx, corner.dy, 0, 0),
-      Offset.zero & overlay.size,
-    ),
-    color: colors.surfaceContainerHighest.withValues(alpha: .98),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(color: colors.outlineVariant),
-    ),
     items: [
       for (final (action, icon, label, enabled) in [
         if (!more) ...[
@@ -239,7 +224,7 @@ Future<void> runNodeAction(
       if (context.mounted) {
         await showDialog<void>(
           context: context,
-          builder: (ctx) => AlertDialog(
+          builder: (ctx) => SurfaceAlert(
             title: Text(l.showQr),
             content: Image.memory(bytes, filterQuality: FilterQuality.none),
             actions: [
@@ -299,9 +284,9 @@ Future<void> runNodeAction(
         }
         await showDialog<void>(
           context: context,
-          builder: (ctx) => AlertDialog(
+          builder: (ctx) => SurfaceAlert(
             title: Text(json ? l.viewJson : l.profileLink),
-            scrollable: true,
+
             content: SizedBox(
               width: 550,
               child: Column(

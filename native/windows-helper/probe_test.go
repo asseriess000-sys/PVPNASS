@@ -164,3 +164,29 @@ func TestAppleRequiresSuccessAndRestrictsTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestRewarmAfterBrokenTransportIsBounded(t *testing.T) {
+	for _, mode := range []string{"keepAlive", "double"} {
+		for _, broken := range []bool{false, true} {
+			var clock time.Time
+			var conn net.Conn
+			calls := 0
+			trip := offlineTrip(func(req *http.Request) (*http.Response, error) {
+				calls++
+				if calls%2 == 0 && (calls == 2 || broken) {
+					return nil, io.ErrUnexpectedEOF
+				}
+				if calls%2 == 1 {
+					conn = new(net.TCPConn)
+				}
+				httptrace.ContextClientTrace(req.Context()).GotConn(httptrace.GotConnInfo{Conn: conn, Reused: calls%2 == 0})
+				clock = clock.Add(time.Duration(calls) * time.Millisecond)
+				return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
+			})
+			got, err := probe.Measure(context.Background(), trip, probeOptions{Mode: mode, Samples: 1, Timeout: 5}, func() time.Time { return clock })
+			if calls != 4 || (err != nil) != broken || (!broken && got != 4) {
+				t.Fatalf("%s broken=%v calls=%d got=%d err=%v", mode, broken, calls, got, err)
+			}
+		}
+	}
+}

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -123,7 +124,9 @@ class SubscriptionClient {
     final uri = Uri.tryParse(url.trim());
     if (uri == null ||
         !(uri.scheme == 'http' || uri.scheme == 'https') ||
-        uri.host.isEmpty) {
+        uri.host.isEmpty ||
+        uri.port < 1 ||
+        uri.port > 65535) {
       throw const SubscriptionFailure(SubscriptionFailureCode.invalidUrl);
     }
     final headers = <String, String>{
@@ -158,7 +161,24 @@ class SubscriptionClient {
     LocalHttpProxy? proxy,
     CancelToken? cancelToken,
   ) async {
-    final base = await _withRetries(uri, headers, proxy, cancelToken);
+    // Оба ответа одной панели обычно приходят по одному HTTPS-соединению.
+    // Держим его только в пределах этой операции, без общего кэша HWID.
+    final dio = _dio(proxy);
+    try {
+      return await _download(dio, uri, headers, proxy, cancelToken);
+    } finally {
+      dio.close(force: true);
+    }
+  }
+
+  Future<SubscriptionResponse> _download(
+    Dio dio,
+    Uri uri,
+    Map<String, String> headers,
+    LocalHttpProxy? proxy,
+    CancelToken? cancelToken,
+  ) async {
+    final base = await _withRetries(dio, uri, headers, proxy, cancelToken);
     final links = base.parsed.nodes;
     if (links.first.node is! LinkNode ||
         !(base.metadata.hwid.active || base.metadata.refillAt != null) ||
@@ -172,7 +192,7 @@ class SubscriptionClient {
     final jsonUri = uri.replace(pathSegments: [...segments, 'json']);
     final SubscriptionResponse extra;
     try {
-      extra = await _once(jsonUri, headers, proxy, cancelToken);
+      extra = await _once(dio, jsonUri, headers, proxy, cancelToken);
     } on SubscriptionFailure catch (e) {
       // Панели без /json по-прежнему могут выдавать обычные ссылки.
       if (e.code == SubscriptionFailureCode.notFound ||
@@ -258,6 +278,7 @@ class SubscriptionClient {
   }
 
   Future<SubscriptionResponse> _withRetries(
+    Dio dio,
     Uri uri,
     Map<String, String> headers,
     LocalHttpProxy? proxy,
@@ -265,7 +286,7 @@ class SubscriptionClient {
   ) async {
     for (var attempt = 0; ; attempt++) {
       try {
-        return await _once(uri, headers, proxy, cancelToken);
+        return await _once(dio, uri, headers, proxy, cancelToken);
       } on SubscriptionFailure catch (f) {
         const retryable = {
           SubscriptionFailureCode.noConnection,
@@ -277,18 +298,32 @@ class SubscriptionClient {
             attempt >= options.retryDelays.length) {
           rethrow;
         }
-        await _sleep(options.retryDelays[attempt]);
+        final delay = _sleep(options.retryDelays[attempt]);
+        if (cancelToken == null) {
+          await delay;
+        } else {
+          await Future.any<void>([
+            delay,
+            cancelToken.whenCancel.then<void>((_) {}),
+          ]);
+          if (cancelToken.isCancelled) {
+            throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+          }
+        }
       }
     }
   }
 
   Future<SubscriptionResponse> _once(
+    Dio dio,
     Uri uri,
     Map<String, String> headers,
     LocalHttpProxy? proxy,
     CancelToken? cancelToken,
   ) async {
-    final dio = _dio(proxy);
+    if (cancelToken?.isCancelled ?? false) {
+      throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+    }
     try {
       var target = uri;
       late Response<ResponseBody> response;
@@ -338,13 +373,15 @@ class SubscriptionClient {
       final body = await _readLimited(response.data!);
       return SubscriptionResponse(
         metadata: metadata,
-        parsed: _interpret(body, metadata),
+        parsed: body.length < 65536
+            ? _interpret(body, metadata, rules)
+            : await _parseLarge(body, metadata, rules),
         viaLocalProxy: proxy != null,
       );
     } on DioException catch (e) {
       throw mapError(e);
-    } finally {
-      dio.close(force: true);
+    } on TimeoutException {
+      throw const SubscriptionFailure(SubscriptionFailureCode.timeout);
     }
   }
 
@@ -386,7 +423,7 @@ class SubscriptionClient {
       throw const SubscriptionFailure(SubscriptionFailureCode.tooLarge);
     }
     final bytes = BytesBuilder(copy: false);
-    await for (final chunk in body.stream) {
+    await for (final chunk in body.stream.timeout(options.receiveTimeout)) {
       bytes.add(chunk);
       if (bytes.length > options.maxBytes) {
         // Выход из цикла отменяет загрузку остатка.
@@ -397,7 +434,19 @@ class SubscriptionClient {
   }
 
   /// Успешный HTTP-ответ → серверы, с распознаванием заглушек HWID.
-  ParsedSubscription _interpret(String body, SubscriptionMetadata metadata) {
+  // В изолят передаём только текст и правила. Не захватываем HTTP-клиент,
+  // открытые сокеты или объект базы данных вместе с замыканием.
+  static Future<ParsedSubscription> _parseLarge(
+    String body,
+    SubscriptionMetadata metadata,
+    EntryRules rules,
+  ) => Isolate.run(() => _interpret(body, metadata, rules));
+
+  static ParsedSubscription _interpret(
+    String body,
+    SubscriptionMetadata metadata,
+    EntryRules rules,
+  ) {
     if (metadata.hwid.limitReached) {
       throw const SubscriptionFailure(SubscriptionFailureCode.hwidLimitReached);
     }

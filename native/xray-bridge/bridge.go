@@ -17,8 +17,10 @@ import (
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/features/outbound"
 	"github.com/xtls/xray-core/features/routing"
 	"github.com/xtls/xray-core/features/stats"
+	"google.golang.org/protobuf/proto"
 )
 
 var mu sync.Mutex
@@ -31,28 +33,47 @@ func Version() string { return xray.XrayVersion() }
 
 func SetAssets(path string) error { return os.Setenv("XRAY_LOCATION_ASSET", path) }
 
-// Только разбор, без core.New: конструкторы TUN и WireGuard меняют состояние.
-func Test(config string) bool {
-	_, err := core.LoadConfig("json", strings.NewReader(config))
-	return err == nil
+// Profile живёт ровно один сеанс службы. До получения TUN возможен только
+// разбор. На смене сети копируем protobuf, чтобы заново не читать JSON
+// и не переносить изменённый мобильный балансировщик в профиль Wi-Fi.
+type Profile struct {
+	config *core.Config
 }
 
-func open(config string, cellular bool) (*core.Instance, *mobilePool, error) {
+func Prepare(config string) *Profile {
 	c, err := core.LoadConfig("json", strings.NewReader(config))
-	if err != nil {
-		return nil, nil, invalid
+	if err != nil || c == nil {
+		return nil
 	}
+	return &Profile{config: c}
+}
+
+func Test(config string) bool { return Prepare(config) != nil }
+
+func (p *Profile) copyConfig() *core.Config {
+	return proto.Clone(p.config).(*core.Config)
+}
+
+func open(c *core.Config, adaptive, providerFirst bool) (*core.Instance, *mobilePool, error) {
 	var pool *mobilePool
-	if cellular {
-		pool = prepareMobile(c)
+	if adaptive {
+		pool = preparePool(c, providerFirst)
 	}
+	reusable := isolateWebSocketTCP(c)
 	s, err := core.New(c)
 	if err != nil {
 		return nil, nil, invalid
 	}
+	m, _ := s.GetFeature(outbound.ManagerType()).(outbound.Manager)
+	for _, tag := range reusable {
+		if wrapHandler(m, tag, withReuse) != nil {
+			_ = s.Close()
+			return nil, nil, invalid
+		}
+	}
 	if pool != nil {
 		r, _ := s.GetFeature(routing.RouterType()).(routing.BalancerOverrider)
-		if pool.bind(r) != nil {
+		if pool.bind(r) != nil || pool.observe(m) != nil {
 			_ = s.Close()
 			return nil, nil, invalid
 		}
@@ -64,10 +85,10 @@ func open(config string, cellular bool) (*core.Instance, *mobilePool, error) {
 	return s, pool, nil
 }
 
-func Start(config string, fd int, cellular bool) error {
+func (p *Profile) Start(fd int, adaptive, providerFirst bool) error {
 	mu.Lock()
 	defer mu.Unlock()
-	if running != nil || fd <= 0 {
+	if running != nil || fd <= 0 || p == nil || p.config == nil {
 		return invalid
 	}
 	if err := os.Setenv("XRAY_TUN_FD", strconv.Itoa(fd)); err != nil {
@@ -75,7 +96,7 @@ func Start(config string, fd int, cellular bool) error {
 	}
 	defer os.Unsetenv("XRAY_TUN_FD")
 	var err error
-	running, mobile, err = open(config, cellular)
+	running, mobile, err = open(p.copyConfig(), adaptive, providerFirst)
 	return err
 }
 
@@ -115,13 +136,40 @@ func QueryStats(up bool) int64 {
 	}
 	down := read("downlink")
 	if mobile != nil {
-		tag := mobile.targets[mobile.index]
-		received := m.GetCounter("outbound>>>" + tag + ">>>traffic>>>downlink")
-		if received == nil || !mobile.sample(time.Now(), read("uplink"), down, received.Value()) {
-			mobile = nil
+		var sent, received int64
+		if !mobile.tracking {
+			sent = read("uplink")
+			tag := mobile.targets[mobile.index]
+			if c := m.GetCounter("outbound>>>" + tag + ">>>traffic>>>downlink"); c != nil {
+				received = c.Value()
+			}
 		}
+		mobile.fast = mobile.sample(time.Now(), sent, down, received)
 	}
 	return down
+}
+
+// Ускоренный опрос нужен при старте или нескольких попытках без ответа.
+func Selecting() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return mobile != nil && mobile.fast
+}
+
+// Только режим, число переходов и факт первой успешной доставки в TUN.
+// Не возвращаем теги, адреса, данные соединения или имена сетей.
+func RouteStatus() string {
+	mu.Lock()
+	defer mu.Unlock()
+	if mobile == nil {
+		return "provider"
+	}
+	confirmed, _, _, _ := mobile.current.Load().state(time.Now())
+	status := "waiting"
+	if confirmed {
+		status = "ready"
+	}
+	return status + " changes=" + strconv.Itoa(mobile.switches)
 }
 
 func CancelProbes() {
@@ -137,7 +185,11 @@ func MeasureDelay(config, tag, method, service, mode string, balanced bool, samp
 	probes.Store(ctx, cancel)
 	defer probes.Delete(ctx)
 	defer cancel()
-	s, _, err := open(config, false)
+	profile := Prepare(config)
+	if profile == nil || ctx.Err() != nil {
+		return -1
+	}
+	s, _, err := open(profile.config, false, false)
 	if err != nil {
 		return -1
 	}

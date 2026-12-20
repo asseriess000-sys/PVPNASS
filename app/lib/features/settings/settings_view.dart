@@ -934,7 +934,6 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
               autofocus: compact && searching && search.text.isEmpty,
               controller: search,
               decoration: InputDecoration(
-                fillColor: theme.colorScheme.surface,
                 prefixIcon: const Icon(Icons.search_rounded),
                 hintText: l.settingsSearch,
                 suffixIcon: search.text.isEmpty

@@ -6,6 +6,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.VpnService
 import android.os.Build
 import android.provider.Settings
@@ -23,6 +25,35 @@ class MainActivity : FlutterActivity() {
     private var events: EventChannel.EventSink? = null
     private var navigation: MethodChannel? = null
     private var destination: String? = null
+    private val probeEpoch = java.util.concurrent.atomic.AtomicLong()
+    private var paths: ConnectivityManager.NetworkCallback? = null
+
+    // Замеры работают и при выключенном VPN. Смена транспорта инвалидирует
+    // общую очередь, уже сохранённые результаты и ещё не начатые задания.
+    private fun watchPaths() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        var current = cm.activeNetwork
+        val listener = object : ConnectivityManager.NetworkCallback() {
+            private fun changed(next: Network?, lost: Network? = null) {
+                VpnState.main.post {
+                    if (paths !== this || current == next ||
+                        (lost != null && lost != current)) return@post
+                    current = next
+                    cancelProbes()
+                    events?.success(mapOf("pathChanged" to true))
+                }
+            }
+            override fun onAvailable(n: Network) = changed(n)
+            override fun onLost(n: Network) = changed(null, n)
+        }
+        paths = listener
+        runCatching { cm.registerDefaultNetworkCallback(listener) }
+    }
+
+    private fun cancelProbes() {
+        probeEpoch.incrementAndGet()
+        Bridge.cancelProbes()
+    }
     override fun onStart() {
         super.onStart()
         VpnState.visible = true
@@ -83,6 +114,7 @@ class MainActivity : FlutterActivity() {
                 events = sink
                 VpnState.sink = sink
                 sink.success(VpnState.snapshot)
+                if (paths == null) watchPaths()
             }
             override fun onCancel(args: Any?) { detach() }
         })
@@ -151,19 +183,23 @@ class MainActivity : FlutterActivity() {
                     VpnState.main.post { result.success(apps) }
                 }
                 "cancel" -> {
-                    Bridge.cancelProbes()
+                    cancelProbes()
                     result.success(null)
                 }
-                "measure" -> VpnState.probes.execute {
-                    val ms = runCatching {
-                        VpnState.assets(applicationContext)
-                        Bridge.measureDelay(call.argument<String>("config")!!,
-                            call.argument<String>("tag")!!, call.argument<String>("method")!!,
-                            call.argument<String>("service")!!, call.argument<String>("mode")!!,
-                            call.argument<Boolean>("balanced")!!,
-                            call.argument<Int>("samples")!!.toLong(), call.argument<Int>("timeout")!!.toLong())
-                    }.getOrDefault(-1L)
-                    VpnState.main.post { result.success(ms) }
+                "measure" -> {
+                    val ticket = probeEpoch.get()
+                    VpnState.probes.execute {
+                        val ms = runCatching {
+                            VpnState.assets(applicationContext)
+                            if (ticket != probeEpoch.get()) return@runCatching -1L
+                            Bridge.measureDelay(call.argument<String>("config")!!,
+                                call.argument<String>("tag")!!, call.argument<String>("method")!!,
+                                call.argument<String>("service")!!, call.argument<String>("mode")!!,
+                                call.argument<Boolean>("balanced")!!,
+                                call.argument<Int>("samples")!!.toLong(), call.argument<Int>("timeout")!!.toLong())
+                        }.getOrDefault(-1L)
+                        VpnState.main.post { result.success(if (ticket == probeEpoch.get()) ms else -1L) }
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -171,11 +207,18 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun detach() {
+        paths?.let { listener ->
+            runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(listener) }
+        }
+        paths = null
         if (VpnState.sink === events) VpnState.sink = null
         events = null
     }
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
         ReleaseInstaller.detach(this)
+        // Очередь пинга принадлежит окну. Не держим старые ядра замеров
+        // после удаления задачи из недавних. Сам TUN принадлежит службе.
+        if (events != null && VpnState.sink === events) cancelProbes()
         navigation?.setMethodCallHandler(null)
         navigation = null
         detach()

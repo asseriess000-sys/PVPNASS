@@ -12,7 +12,7 @@ import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
-import 'package:pvpnass/ui/theme/studio.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 /// Действие всегда привязано к явно выбранной записи. У двух подписок
 /// может быть одно и то же название, а пользователь может сменить сервер
@@ -29,7 +29,7 @@ Future<bool> showSubscriptionAction(
       ? rows.single
       : await showDialog<SubscriptionRow>(
           context: context,
-          builder: (ctx) => SimpleDialog(
+          builder: (ctx) => SurfaceChoices(
             title: Text(removing ? l.pickRemoval : l.chooseSub),
             children: [
               for (final row in rows)
@@ -89,7 +89,6 @@ class _Details extends ConsumerWidget {
     ).where((g) => g.first.kind == NodeRows.kindServer).length;
     final theme = Theme.of(context);
     final c = theme.colorScheme;
-    final radius = studioRadius(ref.watch(studioProvider), 28);
     final inset = MediaQuery.sizeOf(context).width < 380 ? 14.0 : 20.0;
     final title = Row(
       children: [
@@ -117,29 +116,12 @@ class _Details extends ConsumerWidget {
     final body = row == null
         ? Text(l.subGone)
         : _SubscriptionCard(row: row, count: count);
-    return Dialog(
+    return SurfaceDialog(
       key: const Key('subscription-details'),
-      backgroundColor: c.surface,
-      elevation: 0,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(radius),
-        side: BorderSide(color: c.onSurface.withValues(alpha: .13)),
-      ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
       constraints: const BoxConstraints(maxWidth: 476, maxHeight: 780),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              c.secondary.withValues(alpha: .085),
-              c.surface.withValues(alpha: 0),
-              c.secondary.withValues(alpha: .035),
-            ],
-          ),
-        ),
+      child: Padding(
+        padding: EdgeInsets.zero,
         child: LayoutBuilder(
           builder: (context, box) {
             final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
@@ -241,10 +223,8 @@ class _RemoveSubscriptionState extends ConsumerState<_RemoveSubscription> {
         : const Color(0xffaf2333);
     return PopScope(
       canPop: !busy,
-      child: AlertDialog(
-        scrollable: true,
+      child: SurfaceAlert(
         insetPadding: const EdgeInsets.symmetric(horizontal: 21, vertical: 24),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
         title: Row(
           children: [
             Container(

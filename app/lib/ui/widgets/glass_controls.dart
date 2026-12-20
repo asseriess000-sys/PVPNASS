@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 class GlassButton extends StatelessWidget {
   const GlassButton({
@@ -68,17 +69,11 @@ class GlassSheet extends StatelessWidget {
   final bool scrollable;
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return AlertDialog(
+    return SurfaceAlert(
       scrollable: scrollable,
       title: title,
       content: content,
       actions: actions,
-      backgroundColor: scheme.surface.withValues(alpha: 0.97),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PvRadii.md),
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
     );
   }
 }

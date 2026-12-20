@@ -216,6 +216,9 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String get pingNetworkChanged => 'Сеть изменилась. Запустите замер заново.';
+
+  @override
   String get welcomeLink => 'Ссылка на подписку';
 
   @override
@@ -223,7 +226,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get welcomeDescription =>
-      'Вставьте ссылку от провайдера или добавьте отдельный сервер.';
+      'Вставьте ссылку от провайдера или используйте QR-код.';
 
   @override
   String get releaseCheckFile => 'Проверяем файл…';
@@ -831,6 +834,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get tapStop => 'Нажмите для отключения';
+
+  @override
+  String get expiryCaption => 'Срок действия';
+
+  @override
+  String get expiryEnded => 'Срок истёк';
 
   @override
   String get subCaption => 'Подписка';
@@ -1546,6 +1555,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get statusBusy => 'Подключение…';
+
+  @override
+  String get statusNoReply => 'VPN включён, пока нет ответа';
+
+  @override
+  String get tryBalanced => 'Перейти на автовыбор JSON';
 
   @override
   String get statusOn => 'Подключено';

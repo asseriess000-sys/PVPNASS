@@ -73,6 +73,8 @@ class StudioCatalog {
           'scheme': light ? 'day' : 'night',
           if (stickerStyles.contains(power)) 'dynamic': 'on',
           if (id == 'business') 'radius': 'sharp',
+          if (const {'business', 'titan', 'terminal', 'obsidian'}.contains(id))
+            'card': id == 'terminal' ? 'outline' : 'minimal',
           if (id == 'terminal') 'clock': 'tech',
         },
       ),

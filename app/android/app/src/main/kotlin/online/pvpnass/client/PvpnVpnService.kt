@@ -5,6 +5,7 @@ import android.content.*
 import android.net.*
 import android.os.*
 import bridge.Bridge
+import bridge.Profile
 import org.json.JSONObject
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -20,17 +21,32 @@ class PvpnVpnService : VpnService() {
     private var lastTime = 0L
     private var lastUp = 0L
     private var lastDown = 0L
-    private var watching = false
+    private var watcher: ConnectivityManager.NetworkCallback? = null
+    private var prepared: Profile? = null
+    private var coreRunning = false
+    private var nextPathCheck = 0L
+    private var bindingFailed = false
+    private var saved = false
+    private var lastRouteStatus = ""
     private var attempts = 0
     private var lastNotification: List<Any?>? = null
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val cm by lazy { getSystemService(ConnectivityManager::class.java) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private val networks = NetworkHandover<Network>(
-        later = { action -> worker.schedule({ action() }, 1800, TimeUnit.MILLISECONDS) },
-        bind = { n -> runCatching { setUnderlyingNetworks(n?.let { arrayOf(it) }) } },
-        waiting = { VpnState.emit("connecting", request, seconds = elapsed()); show() },
-        resume = { if (retry?.isDone != false) reportAfterReturn() },
+        later = { action -> worker.schedule({ action() }, 650, TimeUnit.MILLISECONDS) },
+        bind = ::bindPath,
+        waiting = {
+            retry?.cancel(false)
+            nextPathCheck = 0
+            sampleIn(2)
+            VpnState.emit("connecting", request, seconds = elapsed())
+            show()
+        },
+        resume = {
+            if (!coreRunning || attempts > 0) scheduleRestart(0)
+            else if (retry?.isDone != false) reportAfterReturn()
+        },
         restart = { scheduleRestart(0) },
     )
     private fun cellular(caps: NetworkCapabilities?) = isCellularPath(
@@ -39,22 +55,81 @@ class PvpnVpnService : VpnService() {
         caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
     )
 
-    private val callback = object : ConnectivityManager.NetworkCallback() {
+    private fun bindPath(n: Network?) {
+        bindingFailed = !runCatching {
+            setUnderlyingNetworks(n?.let { arrayOf(it) } ?: emptyArray())
+        }.getOrDefault(false)
+    }
+
+    // На некоторых прошивках default callback остаётся на VPN, пока
+    // меняется физическая сеть. Проверка не открывает сетевых соединений.
+    // Обычно нужен один вызов activeNetwork раз в несколько секунд.
+    @Suppress("DEPRECATION")
+    private fun checkPath() {
+        val now = SystemClock.elapsedRealtime()
+        if (now < nextPathCheck) return
+        nextPathCheck = now + 2500
+        val current = networks.currentNetwork
+        if (bindingFailed) bindPath(current)
+        try {
+            val active = cm.activeNetwork
+            if (current != null && active == current) return
+            fun physical(n: Network): NetworkCapabilities? =
+                cm.getNetworkCapabilities(n)?.takeIf {
+                    it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        it.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                        !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                }
+            val caps = active?.let(::physical)
+            if (active != null && caps != null) {
+                networks.reconcile(active, cellular(caps))
+                return
+            }
+            // Если ОС вернула VPN, при нескольких реальных сетях
+            // не выбираем между Wi-Fi и SIM по порядку перечисления.
+            if (current != null && physical(current) != null) return
+            val only = cm.allNetworks.mapNotNull { n -> physical(n)?.let { n to it } }.singleOrNull()
+            if (only != null) {
+                networks.reconcile(only.first, cellular(only.second))
+            } else if (current != null) {
+                networks.lost(current)
+            }
+        } catch (_: RuntimeException) {
+            // Отказ системного сервиса не означает разрыв VPN.
+        }
+    }
+
+    // После остановки службы уже поставленное в очередь событие Android
+    // может прийти позже нового connect. У каждого сеанса свой наблюдатель.
+    private fun newWatcher() = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) {
-            worker.execute { if (tun != null) networks.available(n) }
+            worker.execute {
+                if (watcher !== this || tun == null) return@execute
+                // На Android 7 сообщение со свойствами может запоздать.
+                // Снимок берём в очереди службы вне сетевого callback.
+                val caps = runCatching { cm.getNetworkCapabilities(n) }.getOrNull()
+                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return@execute
+                networks.available(n)
+                if (caps != null) networks.capabilities(n, cellular(caps))
+            }
         }
         override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) {
             val mobile = cellular(caps)
-            worker.execute { if (tun != null) networks.capabilities(n, mobile) }
+            val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            worker.execute {
+                if (watcher !== this || tun == null) return@execute
+                if (vpn) networks.lost(n) else networks.capabilities(n, mobile)
+            }
         }
         override fun onLost(n: Network) {
-            worker.execute { if (tun != null) networks.lost(n) }
+            worker.execute { if (watcher === this && tun != null) networks.lost(n) }
         }
     }
 
     private fun elapsed() = sessionSeconds(startTime, SystemClock.elapsedRealtime())
 
     private fun reportAfterReturn() {
+        sampleIn(1)
         if (VpnState.snapshot["phase"] == "connecting") {
             VpnState.emit("connected", request, seconds = elapsed())
             show()
@@ -62,6 +137,12 @@ class PvpnVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // START_STICKY может доставить пустой Intent после выгрузки
+        // процесса. Не восстанавливаем явно выключенное подключение.
+        if (intent == null && !LastSession.prefs(this).getBoolean("active", false)) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (intent?.action == "stop") {
             worker.execute { finishSession(null, startId) }
             return START_NOT_STICKY
@@ -90,7 +171,7 @@ class PvpnVpnService : VpnService() {
                 show()
                 check(prepare(this) == null)
                 VpnState.assets(this)
-                require(Bridge.test(r.getString("config")))
+                prepared = requireNotNull(Bridge.prepare(r.getString("config")))
                 val mtu = r.optInt("mtu", 1500)
                 require(mtu in setOf(1280, 1380, 1400, 1420, 1500))
                 val builder = Builder().setSession("PVPNASS").setMtu(mtu)
@@ -109,21 +190,29 @@ class PvpnVpnService : VpnService() {
                     if (only) builder.addAllowedApplication(id)
                     else builder.addDisallowedApplication(id)
                 }
-                // Сначала обычная сеть приложения, пока собственный VPN ещё
-                // не создан. Изменения после снимка придут через callback.
-                val initial = runCatching { cm.activeNetwork }.getOrNull()
-                val mobile = initial?.let {
-                    runCatching { cellular(cm.getNetworkCapabilities(it)) }.getOrDefault(false)
-                } ?: false
                 tun = checkNotNull(builder.establish())
-                if (initial != null) networks.start(initial, mobile)
                 startTime = SystemClock.elapsedRealtime()
-                runCore()
-                LastSession.save(this, r)
-                cm.registerDefaultNetworkCallback(callback)
-                watching = true
-                VpnState.refreshStats = { worker.execute { if (tun != null) sampleIn(0) } }
-                sampleIn(1)
+                // Сначала регистрируем наблюдение: потеря сети между снимком
+                // и стартом Xray иначе останется незамеченной. Собственное
+                // приложение исключено из VPN, берём его фактическую сеть.
+                val listener = newWatcher()
+                watcher = listener
+                cm.registerDefaultNetworkCallback(listener)
+                val initial = cm.activeNetwork
+                val caps = initial?.let { cm.getNetworkCapabilities(it) }
+                if (initial == null || caps == null ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    networks.startOffline()
+                } else {
+                    networks.start(initial, cellular(caps))
+                    runCore()
+                }
+                VpnState.refreshStats = { worker.execute {
+                    if (tun != null) {
+                        nextPathCheck = 0
+                        sampleIn(0)
+                    }
+                } }
             } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
                 finishSession("appMissing", startId)
             } catch (_: IllegalArgumentException) {
@@ -135,13 +224,46 @@ class PvpnVpnService : VpnService() {
         return START_STICKY
     }
 
+    private fun currentGroupMode(): GroupMode {
+        val caps = networks.network?.let { runCatching { cm.getNetworkCapabilities(it) }.getOrNull() }
+            ?: return if (networks.cellular) GroupMode.MOBILE else GroupMode.PROVIDER
+        return groupMode(
+            cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+            wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+            vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+            metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+            validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            portal = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+            internet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+        )
+    }
+
+    private fun updateRouteStatus() {
+        val status = Bridge.routeStatus()
+        if (lastRouteStatus != status) {
+            lastRouteStatus = status
+            android.util.Log.i("PVPNASS-Session", status)
+        }
+    }
+
     private fun runCore() {
-        Bridge.start(request!!.getString("config"), tun!!.fd.toLong(), networks.cellular)
+        val mode = currentGroupMode()
+        checkNotNull(prepared).start(tun!!.fd.toLong(),
+            mode != GroupMode.PROVIDER, mode == GroupMode.WATCH_PROVIDER)
+        coreRunning = true
+        // Ожидание сети не должно затереть последнюю рабочую сессию.
+        if (!saved) {
+            LastSession.save(this, checkNotNull(request))
+            saved = true
+        }
         attempts = 0
         lastTime = SystemClock.elapsedRealtime()
+        lastRouteStatus = ""
+        updateRouteStatus()
         lastUp = 0
         lastDown = 0
         VpnState.emit("connected", request, seconds = elapsed())
+        sampleIn(1)
         show()
     }
 
@@ -151,9 +273,12 @@ class PvpnVpnService : VpnService() {
         VpnState.emit("connecting", request, seconds = elapsed())
         show()
         retry = worker.schedule({
-            if (tun != null) {
+            if (tun != null && networks.ready) {
                 try {
-                    Bridge.stop()
+                    if (coreRunning) {
+                        coreRunning = false
+                        Bridge.stop()
+                    }
                     runCore()
                 } catch (_: Exception) {
                     if (++attempts >= 4) finishSession("connectionLost")
@@ -170,9 +295,17 @@ class PvpnVpnService : VpnService() {
         tick = worker.schedule({
             if (tun == null) return@schedule
             runCatching {
+                checkPath()
+                if (!networks.ready) {
+                    sampleIn(if (power.isInteractive) 3 else 15)
+                    return@schedule
+                }
                 report()
+                val watching = lastRouteStatus != "provider"
+                if (watching) updateRouteStatus()
                 sampleIn(sampleInterval(VpnState.visible, power.isInteractive,
-                    LastSession.prefs(this).getBoolean("android.showSpeed", true)))
+                    LastSession.prefs(this).getBoolean("android.showSpeed", true),
+                    selecting = watching && Bridge.selecting(), watching = watching))
             }.onFailure { finishSession("connectionLost") }
         }, seconds, TimeUnit.SECONDS)
     }
@@ -182,14 +315,19 @@ class PvpnVpnService : VpnService() {
         val now = SystemClock.elapsedRealtime()
         val up = Bridge.queryStats(true)
         val down = Bridge.queryStats(false)
-        if (up < 0 || down < 0) { scheduleRestart(1000); return }
+        if (up < 0 || down < 0) {
+            attempts = 1
+            scheduleRestart(1000)
+            return
+        }
         fun rate(delta: Long) = delta.coerceAtLeast(0) * 1000 / (now - lastTime).coerceAtLeast(1) / 1024
         val u = rate(up - lastUp)
         val d = rate(down - lastDown)
         lastTime = now
         lastUp = up
         lastDown = down
-        VpnState.emit("connected", request, seconds = sessionSeconds(startTime, now), up = u, down = d)
+        VpnState.emit("connected", request, seconds = sessionSeconds(startTime, now), up = u, down = d,
+            sentBytes = up, receivedBytes = down)
         show(u, d)
     }
 
@@ -198,14 +336,20 @@ class PvpnVpnService : VpnService() {
         lastNotification = null
         tick?.cancel(false)
         retry?.cancel(false)
-        if (watching) runCatching { cm.unregisterNetworkCallback(callback) }
-        watching = false
+        watcher?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+        watcher = null
+        saved = false
+        coreRunning = false
+        attempts = 0
         networks.reset()
+        nextPathCheck = 0
+        bindingFailed = false
         if (tun != null) {
             runCatching { Bridge.stop() }
             runCatching { tun?.close() }
         }
         tun = null
+        prepared = null
         request = null
     }
 
@@ -241,14 +385,20 @@ class PvpnVpnService : VpnService() {
             prefs.getBoolean("android.showDelay", false),
             prefs.getBoolean("android.showSwitch", true))
         if (next == lastNotification) return
-        notifications.notify(1, notification(request, up, down))
-        lastNotification = next
+        // Первичный startForeground обязателен. Ошибка последующего
+        // обновления цифр в шторке не должна завершить работающий VPN.
+        if (refreshNotification { notifications.notify(1, notification(request, up, down)) }) {
+            lastNotification = next
+        }
     }
 
     @Suppress("DEPRECATION")
     private fun notification(r: JSONObject?, up: Long? = null, down: Long? = null): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "vpn")
             else Notification.Builder(this)
+        if (Build.VERSION.SDK_INT >= 31) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
         val stop = PendingIntent.getService(this, 1,
             Intent(this, PvpnVpnService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         val status = if (VpnState.snapshot["phase"] == "connected") "on" else "busy"

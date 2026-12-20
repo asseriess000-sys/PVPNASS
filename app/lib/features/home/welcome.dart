@@ -1,22 +1,16 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pvpnass/app/app_updates.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
-import 'package:pvpnass/features/home/workspace_shell.dart';
 import 'package:pvpnass/features/import/import_dialog.dart';
-import 'package:pvpnass/features/settings/about_panel.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/frost.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 class WelcomeScreen extends ConsumerWidget {
-  const WelcomeScreen({
-    required this.onImport,
-    required this.onAppearance,
-    super.key,
-  });
+  const WelcomeScreen({required this.onImport, super.key});
   final Future<void> Function(ImportSource, [String?]) onImport;
-  final VoidCallback onAppearance;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -27,7 +21,6 @@ class WelcomeScreen extends ConsumerWidget {
     );
     final l = AppLocalizations.of(context);
     final narrow = MediaQuery.sizeOf(context).width < 680;
-    final asset = ref.watch(updateProvider.select((state) => state.asset));
     final header = Padding(
       padding: EdgeInsets.fromLTRB(narrow ? 18 : 28, 10, narrow ? 8 : 20, 6),
       child: Row(
@@ -72,16 +65,7 @@ class WelcomeScreen extends ConsumerWidget {
               ),
             ),
           ),
-          if (asset != null)
-            IconButton(
-              tooltip: l.updateReady,
-              onPressed: () => showRelease(context, asset),
-              icon: Icon(
-                Icons.system_update_alt_rounded,
-                color: theme.colorScheme.secondary,
-              ),
-            ),
-          PopupMenuButton<LanguagePreference>(
+          SurfaceMenuButton<LanguagePreference>(
             tooltip: l.settingsLanguage,
             initialValue: ref.watch(appPreferencesProvider).language,
             onSelected: ref.read(appPreferencesProvider.notifier).setLanguage,
@@ -99,23 +83,7 @@ class WelcomeScreen extends ConsumerWidget {
                 child: Text(l.languageEnglish),
               ),
             ],
-            icon: const Icon(Icons.language_rounded, size: 21),
-          ),
-          IconButton(
-            onPressed: onAppearance,
-            tooltip: l.appearance,
-            icon: const Icon(Icons.tune, size: 21),
-          ),
-          if (narrow)
-            IconButton(
-              onPressed: () => WorkspaceShell.openSettings(context),
-              tooltip: l.settingsTab,
-              icon: const Icon(Icons.settings_outlined, size: 21),
-            ),
-          IconButton(
-            tooltip: l.quickMenu,
-            icon: const Icon(Icons.menu_rounded, size: 23),
-            onPressed: () => Scaffold.of(context).openEndDrawer(),
+            icon: const Icon(Icons.language_rounded, size: 23),
           ),
         ],
       ),
@@ -240,10 +208,10 @@ class WelcomeScreen extends ConsumerWidget {
                           width: double.infinity,
                           height: keyboard
                               ? 0
-                              : (box.maxHeight - 415)
+                              : (box.maxHeight - 335)
                                     .clamp(
                                       128,
-                                      (box.maxWidth * 1.04).clamp(128, 480),
+                                      (box.maxWidth * 1.22).clamp(128, 540),
                                     )
                                     .toDouble(),
                           child: art,
@@ -257,8 +225,14 @@ class WelcomeScreen extends ConsumerWidget {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   if (!keyboard) ...[
-                                    title,
-                                    const SizedBox(height: 12),
+                                    Text(
+                                      l.homeEmptyTitle,
+                                      style: theme.textTheme.headlineMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                    const SizedBox(height: 10),
                                   ],
                                   form,
                                 ],
@@ -291,6 +265,7 @@ class _WelcomeForm extends StatefulWidget {
 class _WelcomeFormState extends State<_WelcomeForm> {
   final _text = TextEditingController();
   bool _ready = false;
+  bool _opening = false;
   String? _error;
   static const _limit = 65536;
 
@@ -317,7 +292,11 @@ class _WelcomeFormState extends State<_WelcomeForm> {
       if (!mounted) return;
       if (raw != null && raw.trim().isNotEmpty) {
         if (raw.length > _limit || raw.trim().contains('\n')) {
-          await _open(ImportSource.input, raw);
+          setState(
+            () => _error = raw.length > _limit
+                ? l.inputTooLarge
+                : l.failSubInvalidUrlAction,
+          );
         } else {
           _text.text = raw.trim();
           _changed(_text.text);
@@ -331,8 +310,14 @@ class _WelcomeFormState extends State<_WelcomeForm> {
   }
 
   Future<void> _open(ImportSource source, [String? text]) async {
+    if (_opening) return;
+    _opening = true;
     FocusScope.of(context).unfocus();
-    await widget.onImport(source, text);
+    try {
+      await widget.onImport(source, text);
+    } finally {
+      _opening = false;
+    }
   }
 
   Future<void> _continue() async {
@@ -358,8 +343,8 @@ class _WelcomeFormState extends State<_WelcomeForm> {
             }
           : _paste,
       style: FilledButton.styleFrom(
-        backgroundColor: c.onSurface,
-        foregroundColor: c.surface,
+        backgroundColor: _ready ? c.surfaceContainerHighest : c.secondary,
+        foregroundColor: _ready ? c.onSurface : c.onSecondary,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         minimumSize: const Size(0, 40),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -399,12 +384,9 @@ class _WelcomeFormState extends State<_WelcomeForm> {
           ),
         ),
         const SizedBox(height: 21),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            color: c.surface,
-            border: Border.all(color: stroke),
-          ),
+        Frost(
+          radius: 18,
+          menu: true,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(
@@ -453,6 +435,48 @@ class _WelcomeFormState extends State<_WelcomeForm> {
               child: Text(message, style: TextStyle(color: c.error)),
             ),
           ),
+        AnimatedSize(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 170),
+          alignment: Alignment.topCenter,
+          curve: Curves.easeOutCubic,
+          child: _ready
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        shape: shape,
+                        minimumSize: const Size(0, 54),
+                        backgroundColor: c.secondary,
+                        foregroundColor: c.onSecondary,
+                        disabledBackgroundColor: c.onSurface.withValues(
+                          alpha: .12,
+                        ),
+                        disabledForegroundColor: c.onSurface.withValues(
+                          alpha: .57,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                      ),
+                      onPressed: _continue,
+                      child: Text(
+                        l.welcomeContinue,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                )
+              : const SizedBox(width: double.infinity),
+        ),
         const SizedBox(height: 12),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
@@ -468,44 +492,6 @@ class _WelcomeFormState extends State<_WelcomeForm> {
             mobile ? l.qrAction : l.qrImage,
             textAlign: TextAlign.center,
           ),
-        ),
-        const SizedBox(height: 12),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            shape: shape,
-            minimumSize: const Size(0, 54),
-            backgroundColor: c.secondary,
-            foregroundColor: c.onSecondary,
-            disabledBackgroundColor: c.onSurface.withValues(alpha: .12),
-            disabledForegroundColor: c.onSurface.withValues(alpha: .57),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          ),
-          onPressed: _ready ? _continue : null,
-          child: Text(
-            _ready || widget.wide ? l.welcomeContinue : l.homeEmptyTitle,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            textAlign: TextAlign.center,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 4,
-          children: [
-            for (final (source, icon, label) in [
-              (ImportSource.input, Icons.add_link_rounded, l.importTitle),
-              (ImportSource.file, Icons.folder_open_outlined, l.filesAction),
-            ])
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: c.onSurfaceVariant,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                onPressed: () => _open(source),
-                icon: Icon(icon, size: 17),
-                label: Text(label, style: const TextStyle(fontSize: 13)),
-              ),
-          ],
         ),
       ],
     );

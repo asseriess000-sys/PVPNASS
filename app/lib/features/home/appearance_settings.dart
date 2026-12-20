@@ -1,3 +1,5 @@
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoDatePicker, CupertinoDatePickerMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
@@ -7,6 +9,7 @@ import 'package:pvpnass/features/home/theme_studio.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 class AppearanceSettings extends ConsumerWidget {
   const AppearanceSettings({super.key});
@@ -111,9 +114,34 @@ class _DayTimes extends ConsumerWidget {
               ?.copyWith(color: Theme.of(context).colorScheme.secondary),
         ),
         onTap: () async {
-          final choice = await showTimePicker(
+          var selected = time;
+          final choice = await showDialog<TimeOfDay>(
             context: context,
-            initialTime: time,
+            builder: (ctx) => SurfaceAlert(
+              title: Text(day ? l.dayStartAt : l.nightStartAt),
+              content: SizedBox(
+                height: 190,
+                child: CupertinoDatePicker(
+                  mode: CupertinoDatePickerMode.time,
+                  use24hFormat:
+                      MediaQuery.alwaysUse24HourFormatOf(ctx) ||
+                      Localizations.localeOf(ctx).languageCode == 'ru',
+                  initialDateTime: DateTime(2026, 1, 1, time.hour, time.minute),
+                  onDateTimeChanged: (v) =>
+                      selected = TimeOfDay.fromDateTime(v),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, selected),
+                  child: Text(l.saveAction),
+                ),
+              ],
+            ),
           );
           if (choice == null || !context.mounted) return;
           final value = choice.hour * 60 + choice.minute;

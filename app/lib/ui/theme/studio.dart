@@ -283,15 +283,18 @@ double studioRadius(Map<String, String> style, double fallback) =>
       'round' => 28,
       _ => fallback,
     };
+// Карточки, навигация и модальные окна применяют один и тот же выбор.
+bool usesGlass(Map<String, String> style) =>
+    (style['card'] ?? 'liquid') == 'liquid' &&
+    style['blur'] != 'off' &&
+    style['transparency'] != '0';
+
 Color panelColor(Map<String, String> style, Color surface, double fallback) {
+  if (!usesGlass(style)) return surface;
   final opacity = double.tryParse(style['transparency'] ?? '');
-  final alpha = switch (style['card']) {
-    'outline' => .18,
-    'minimal' => .87,
-    'classic' => .72,
-    _ => opacity == null ? fallback : 1 - opacity.clamp(0, 100) * .008,
-  };
-  return surface.withValues(alpha: alpha);
+  return surface.withValues(
+    alpha: opacity == null ? fallback : 1 - opacity.clamp(0, 100) * .008,
+  );
 }
 
 TextStyle clockStyle(Map<String, String> style, TextStyle base, double size) =>

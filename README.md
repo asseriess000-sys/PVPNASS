@@ -1,24 +1,28 @@
 # PVPNASS
 
-Клиент для Windows и Android на базе [Xray-core](https://github.com/XTLS/Xray-core). Для подключения понадобится ваша подписка или отдельный профиль. Интерфейс доступен на русском и английском языках.
+Клиент для Windows и Android на базе [Xray-core](https://github.com/XTLS/Xray-core). Для первого подключения понадобится ссылка подписки или QR-код. Интерфейс доступен на русском и английском языках.
 
-**[1.0.5 · Стабильный выпуск](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.5)** · [Что изменилось](CHANGELOG.md) · [English](#english) · [Все выпуски](https://github.com/asseriess000-sys/PVPNASS/releases)
+**[1.0.6 · Стабильный выпуск](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.6)** · [Что изменилось](CHANGELOG.md) · [English](#english) · [Все выпуски](https://github.com/asseriess000-sys/PVPNASS/releases)
 
 | Платформа | Скачать | Другие варианты | Проверить файл |
 | --- | --- | --- | --- |
-| [Windows 10 / 11 x64](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.5) | **[Установщик EXE](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/PVPNASS-1.0.5-windows-x64-setup.exe)** | [ZIP](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/PVPNASS-1.0.5-windows-x64.zip) | [SHA-256 Windows](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/SHA256SUMS.txt) |
-| [Android 7+](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.5) | **[APK ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/PVPNASS-1.0.5-android-arm64-v8a.apk)** | [ARM 32-бит](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/PVPNASS-1.0.5-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/PVPNASS-1.0.5-android-x86_64.apk) | [SHA-256 Android](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/SHA256SUMS.txt) |
+| [Windows 10 / 11 x64](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.6) | **[Установщик EXE](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/PVPNASS-1.0.6-windows-x64-setup.exe)** | [ZIP](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/PVPNASS-1.0.6-windows-x64.zip) | [SHA-256 Windows](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/SHA256SUMS.txt) |
+| [Android 7+](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.6) | **[APK ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/PVPNASS-1.0.6-android-arm64-v8a.apk)** | [ARM 32-бит](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/PVPNASS-1.0.6-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/PVPNASS-1.0.6-android-x86_64.apk) | [SHA-256 Android](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/SHA256SUMS.txt) |
 
 Для большинства современных телефонов подходит **ARM64**. Для Windows нужен процессор x64 и Windows 10 версии 1809 или новее. Установщик Windows без цифровой подписи. Все три APK подписаны тем же сертификатом, что и Android Beta 1.
 
-## Как установить 1.0.5
+## Как установить 1.0.6
 
 1. Отключите VPN в PVPNASS. Откройте **Настройки → О приложении → Проверить обновления** и нажмите **Обновить**. На версии 1.0.0 откройте скачанный файл вручную.
 2. **Android** может запросить подтверждение. Проверьте название приложения и нажмите **Обновить**. Если предыдущая версия не смогла завершить установку, скачайте APK для своего устройства со страницы выпуска и откройте его из «Загрузок». Для большинства телефонов подходит ARM64. Удалять приложение и подписку не нужно.
 3. **Windows** перезапустит установленный клиент после обновления. При запуске из ZIP откроется мастер установки. Перед ручной установкой закройте клиент из трея. Установщик без цифровой подписи. Для службы TUN нужны права администратора. Если вы используете только системный прокси, при ручной установке можно снять флажок службы.
-4. В разделе **О приложении** проверьте номер **1.0.5**. На Android ARM64 код сборки равен **2013**.
+4. В разделе **О приложении** проверьте номер **1.0.6**. На Android ARM64 код сборки равен **2015**.
 
-**Мобильный интернет на Android.** Если провайдер предлагает два варианта одного сервера, раскройте их стрелкой и выберите **Автовыбор | JSON**. Подключитесь и откройте сайт. Если ответа нет, подождите около 10 секунд с открытым приложением и повторите запрос. Для совместимого профиля новое соединение сможет использовать следующий сервер группы. Проверка на сети конкретного оператора ещё нужна.
+**Первый запуск.** Выберите язык и добавьте подписку по ссылке или QR-коду. Для QR-кода на Windows выберите изображение. Настройки появятся после импорта. Уже добавленные профили останутся доступны.
+
+**Мобильный интернет на Android.** Если VPN включён, а сайты не открываются, проверьте, предлагает ли приложение перейти на «Автовыбор | JSON». Его можно выбрать и стрелкой у сервера. Это отдельный профиль с правилами провайдера.
+
+**Что ещё проверяем.** В некоторых сетях первые запросы после подключения могут завершиться по тайм-ауту. Подождите несколько секунд и обновите страницу. Скорость одиночных загрузок может заметно меняться. На прошивках с ограничениями фоновой работы отдельно проверьте VPN после блокировки экрана.
 
 **Параметры подписки** доступны из бокового меню. Там можно проверить трафик, обновить список серверов и изменить название. Пункт **Удалить подписку** находится отдельно в том же меню. Удаление с устройства требует подтверждения.
 
@@ -64,7 +68,7 @@
 
 ## Первое подключение
 
-1. Установите приложение для своей платформы. На приветственном экране или через **Добавить** выберите ссылку, файл или QR-код от доверенного провайдера.
+1. Установите приложение для своей платформы. На приветственном экране вставьте ссылку подписки или используйте QR-код от доверенного провайдера.
 2. Выберите сервер. Если у него два варианта профиля, откройте список стрелкой рядом с именем. У полного JSON могут быть собственные правила маршрутизации.
 3. Нажмите кнопку подключения. На Android подтвердите системный запрос VPN. На Windows выберите системный прокси или TUN.
 
@@ -80,7 +84,7 @@
 
 ### Частые вопросы
 
-**Как проверить файл?** В Windows откройте PowerShell в папке загрузки и выполните `Get-FileHash .\PVPNASS-1.0.5-windows-x64-setup.exe -Algorithm SHA256`. Для APK или ZIP подставьте его имя. Сравните результат со строкой этого файла в таблице сумм для вашей платформы.
+**Как проверить файл?** В Windows откройте PowerShell в папке загрузки и выполните `Get-FileHash .\PVPNASS-1.0.6-windows-x64-setup.exe -Algorithm SHA256`. Для APK или ZIP подставьте его имя. Сравните результат со строкой этого файла в таблице сумм для вашей платформы.
 
 **Нужно ли включать бета-версии?** Стабильный выпуск доступен при любом положении переключателя. Если GitHub временно ограничил число запросов, повторите проверку позже или скачайте файл из таблицы выше.
 
@@ -96,7 +100,7 @@
 
 ## Сборка из исходников
 
-[Тег v1.0.5](https://github.com/asseriess000-sys/PVPNASS/tree/v1.0.5) содержит исходники обеих платформ. Использованы Flutter 3.50.0, Dart 3.14 и Go 1.27.4. Команды выполняются в PowerShell из корня проекта на Windows. Скрипты сверяют контрольные суммы файлов Xray-core и Wintun по [закреплённой версии](tools/xray-pin.json).
+[Тег v1.0.6](https://github.com/asseriess000-sys/PVPNASS/tree/v1.0.6) содержит исходники обеих платформ. Использованы Flutter 3.50.0, Dart 3.14 и Go 1.27.4. Команды выполняются в PowerShell из корня проекта на Windows. Скрипты сверяют контрольные суммы файлов Xray-core и Wintun по [закреплённой версии](tools/xray-pin.json).
 
 <details>
 <summary>Windows x64 и установщик</summary>
@@ -127,10 +131,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Platform an
 
 ## English
 
-PVPNASS is a free, open-source Xray client for Windows and Android. Bring your own subscription or profile. The current stable release is **1.0.5**. If the previous Android version cannot finish the upgrade, download the APK here, open it in Downloads and choose **Update**. Keep the existing app and subscription. Android may ask for confirmation. On cellular networks, compatible automatic JSON profiles can switch to the next server in the same group when traffic goes unanswered. Carrier-specific results still need confirmation. To manage or remove a subscription, open the side menu. Select **Settings → About → What’s new** to read the release notes offline.
+PVPNASS is a free, open-source Xray client for Windows and Android. Use a subscription from a provider you trust. The current stable release is **1.0.6**. If the previous Android version cannot finish the upgrade, download the APK here, open it in Downloads and choose **Update**. Keep the existing app and subscription. Android may ask for confirmation. Paste a subscription link or use a QR code to get started. Settings appear after import. On Android, if the VPN is on but pages do not load, try the matching automatic JSON profile when offered. Initial requests can time out on some networks. Wait a few seconds and retry. Single-file transfer speeds can vary. Check background operation after locking the screen if your device restricts background apps. To manage or remove a subscription, open the side menu. Select **Settings → About → What’s new** to read the release notes offline.
 
-- **Windows 10 (1809+) / 11 x64** · [Installer](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/PVPNASS-1.0.5-windows-x64-setup.exe) · [ZIP](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/PVPNASS-1.0.5-windows-x64.zip) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/SHA256SUMS.txt). Exit the old client from the tray first. The installer is unsigned and includes the Visual C++ runtime. The optional TUN service is selected by default and requires administrator approval. Deselect it for System Proxy only.
-- **Android 7+** · [ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/PVPNASS-1.0.5-android-arm64-v8a.apk) · [32-bit ARM](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/PVPNASS-1.0.5-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/PVPNASS-1.0.5-android-x86_64.apk) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.5/SHA256SUMS.txt). Install one APK. Most phones use ARM64. Update in place to keep your data. After updating, connect once from the app to refresh the Quick Settings tile.
+- **Windows 10 (1809+) / 11 x64** · [Installer](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/PVPNASS-1.0.6-windows-x64-setup.exe) · [ZIP](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/PVPNASS-1.0.6-windows-x64.zip) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/SHA256SUMS.txt). Exit the old client from the tray first. The installer is unsigned and includes the Visual C++ runtime. The optional TUN service is selected by default and requires administrator approval. Deselect it for System Proxy only.
+- **Android 7+** · [ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/PVPNASS-1.0.6-android-arm64-v8a.apk) · [32-bit ARM](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/PVPNASS-1.0.6-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/PVPNASS-1.0.6-android-x86_64.apk) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.6/SHA256SUMS.txt). Install one APK. Most phones use ARM64. Update in place to keep your data. After updating, connect once from the app to refresh the Quick Settings tile.
 
 Import a trusted subscription, choose a server and press the power button. On Android approve the VPN prompt. JSON routing rules can send traffic directly. Switching servers interrupts the tunnel briefly. Check your report before sharing. Keep credentials, QR codes and profiles out of [public issues](https://github.com/asseriess000-sys/PVPNASS/issues).
 

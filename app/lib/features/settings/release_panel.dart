@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/updates/release_notes.dart';
 import 'package:pvpnass/data/updates/releases.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 /// Одна и та же вёрстка для доступного и уже установленного выпуска.
 /// Наличие пакета, а не содержимое описания, определяет действия.
@@ -295,29 +296,10 @@ class _ReleasePanelState extends State<ReleasePanel> {
           ),
       ],
     );
-    return Dialog(
-      elevation: 0,
-      backgroundColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(27)),
+    return SurfaceDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
       constraints: const BoxConstraints(maxWidth: 492, maxHeight: 694),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color.alphaBlend(
-                accent.withValues(alpha: dark ? .11 : .08),
-                c.surface,
-              ),
-              c.surface,
-              Color.alphaBlend(accent.withValues(alpha: .045), c.surface),
-            ],
-          ),
-          border: Border.all(color: border),
-          borderRadius: BorderRadius.circular(27),
-        ),
+      child: Padding(
         padding: EdgeInsets.fromLTRB(
           small ? 13 : 18,
           20,
@@ -338,7 +320,7 @@ class _ReleasePanelState extends State<ReleasePanel> {
                   c.surface,
                   dark ? Colors.black : Colors.white,
                   .34,
-                ),
+                )!.withValues(alpha: .42),
                 border: Border.all(color: border),
                 borderRadius: BorderRadius.circular(17),
               ),

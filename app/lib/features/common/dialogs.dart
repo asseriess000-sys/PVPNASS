@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:pvpnass/ui/widgets/frost.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 enum NoticeKind { info, success, error }
 
@@ -23,7 +25,8 @@ void notice(
     NoticeKind.info => (Icons.info_outline_rounded, colors.secondary),
   };
   final wide = MediaQuery.sizeOf(context).width > 480;
-  ScaffoldMessenger.of(context)
+  final messenger = ScaffoldMessenger.of(context);
+  messenger
     ..clearSnackBars()
     ..showSnackBar(
       SnackBar(
@@ -36,36 +39,41 @@ void notice(
                     520
             ? const EdgeInsets.fromLTRB(12, 6, 12, 86)
             : null,
-        elevation: 8,
-        action: undo == null
-            ? null
-            : SnackBarAction(
-                label: AppLocalizations.of(context).undoAction,
-                textColor: colors.secondary,
-                onPressed: undo,
-              ),
+        elevation: 0,
         duration: Duration(seconds: kind == NoticeKind.error ? 6 : 3),
-        backgroundColor: colors.surfaceContainerHighest,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PvRadii.lg),
-          side: BorderSide(color: tint.withValues(alpha: .38)),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        content: Row(
-          children: [
-            Icon(icon, size: 20, color: tint),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                text,
-                maxLines: undo == null ? null : 2,
-                overflow: undo == null ? null : TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurface,
+        backgroundColor: Colors.transparent,
+        padding: EdgeInsets.zero,
+        content: Frost(
+          menu: true,
+          radius: PvRadii.lg,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: tint),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: Text(
+                  text,
+                  maxLines: undo == null ? null : 2,
+                  overflow: undo == null ? null : TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurface,
+                  ),
                 ),
               ),
-            ),
-          ],
+              if (undo != null)
+                Flexible(
+                  child: TextButton(
+                    onPressed: () {
+                      messenger.hideCurrentSnackBar();
+                      undo();
+                    },
+                    child: Text(AppLocalizations.of(context).undoAction),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -76,9 +84,9 @@ Future<bool> confirmRemoval(BuildContext context, String name) async =>
       context: context,
       builder: (context) {
         final l = AppLocalizations.of(context);
-        return AlertDialog(
+        return SurfaceAlert(
           title: Text(l.deletePrompt),
-          scrollable: true,
+
           content: Text(name),
           actions: [
             TextButton(
@@ -106,8 +114,7 @@ Future<String?> editText(
   final fieldKey = GlobalKey<FormFieldState<String>>();
   return showDialog<String>(
     context: context,
-    builder: (context) => AlertDialog(
-      scrollable: true,
+    builder: (context) => SurfaceAlert(
       title: Text(title),
       content: SizedBox(
         width: 420,

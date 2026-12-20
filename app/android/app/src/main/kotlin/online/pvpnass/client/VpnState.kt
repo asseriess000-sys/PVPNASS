@@ -31,10 +31,12 @@ internal object VpnState {
     @Volatile var snapshot: Map<String, Any?> = mapOf("phase" to "disconnected")
     val active get() = snapshot["phase"] in listOf("connecting", "connected", "disconnecting")
     fun emit(phase: String, request: JSONObject? = null, error: String? = null,
-             seconds: Long = 0, up: Long = 0, down: Long = 0) {
+             seconds: Long = 0, up: Long = 0, down: Long = 0,
+             sentBytes: Long? = null, receivedBytes: Long? = null) {
         val value = mapOf("phase" to phase, "node" to request?.optLong("node"),
             "profile" to request?.optBoolean("profile"), "error" to error,
-            "seconds" to seconds, "up" to up, "down" to down)
+            "seconds" to seconds, "up" to up, "down" to down,
+            "sentBytes" to sentBytes, "receivedBytes" to receivedBytes)
         val changed = snapshot["phase"] != phase
         snapshot = value
         if (!changed && !visible) return
@@ -150,9 +152,12 @@ class VpnTile : TileService() {
     override fun onStartListening() { VpnState.tile = this; update() }
     override fun onStopListening() { if (VpnState.tile === this) VpnState.tile = null }
     fun update() {
-        qsTile?.apply {
-            state = if (VpnState.active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            updateTile()
+        // Шторку могли закрыть между onStartListening и ответом ядра.
+        refreshNotification {
+            qsTile?.apply {
+                state = if (VpnState.active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                updateTile()
+            }
         }
     }
     override fun onClick() {

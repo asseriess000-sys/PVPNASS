@@ -29,6 +29,21 @@ class ServerGroup {
     );
   }
 
+  // Только для первого импорта. Соблюдаем порядок панели и тот же вариант,
+  // который показывает список. Выбор не запускает сеанс или пинг.
+  static int? firstUsable(List<ServerNodeRow> rows) {
+    for (final group in collect(rows)) {
+      if (group.first.kind != NodeRows.kindServer) continue;
+      for (final row in [?group.balancer, group.first]) {
+        if (row.address != 'demo.invalid' &&
+            NodeRows.toNode(row)?.isSupported == true) {
+          return row.id;
+        }
+      }
+    }
+    return null;
+  }
+
   static List<ServerGroup> collect(List<ServerNodeRow> rows) {
     final byName = <(int, String), List<ServerNodeRow>>{};
     for (final row in rows) {

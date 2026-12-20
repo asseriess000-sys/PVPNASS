@@ -217,6 +217,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get pingNetworkChanged => 'Network changed. Start a new latency test.';
+
+  @override
   String get welcomeLink => 'Subscription link';
 
   @override
@@ -224,7 +227,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get welcomeDescription =>
-      'Paste a link from your provider or add an individual server.';
+      'Paste your provider’s link or use a QR code.';
 
   @override
   String get releaseCheckFile => 'Verifying file…';
@@ -833,6 +836,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tapStop => 'Tap to disconnect';
+
+  @override
+  String get expiryCaption => 'Valid until';
+
+  @override
+  String get expiryEnded => 'Expired';
 
   @override
   String get subCaption => 'Subscription';
@@ -1545,6 +1554,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get statusBusy => 'Connecting…';
+
+  @override
+  String get statusNoReply => 'VPN on, waiting for a reply';
+
+  @override
+  String get tryBalanced => 'Switch to Auto (JSON)';
 
   @override
   String get statusOn => 'Connected';

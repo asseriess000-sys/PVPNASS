@@ -3,6 +3,7 @@ package bridge
 import (
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/xtls/xray-core/app/observatory"
@@ -15,7 +16,7 @@ import (
 )
 
 // Выбор для одного запуска Android. Сохранённый профиль остаётся исходным:
-// после возврата на Wi-Fi снова работает проверка из подписки.
+// на обычном Wi-Fi снова работает проверка из подписки.
 type mobilePool struct {
 	tag                  string
 	targets              []string
@@ -23,6 +24,12 @@ type mobilePool struct {
 	index                int
 	uploaded, downloaded int64
 	pending              time.Time
+	lastReply            int64
+	handshake            time.Time
+	current              atomic.Pointer[deliveryWindow]
+	tracking, fast       bool
+	switches             int
+	nextChange           time.Time
 }
 
 func matchesTag(tag string, selectors []string) bool {
@@ -50,7 +57,7 @@ func isProxy(kind string) bool {
 // Меняем только однозначную группу, у которой проверка доступности и
 // балансировщик обслуживают одни и те же выходы. Маршруты, DNS, параметры
 // транспорта и TLS не редактируем. При неоднозначности сохраняем весь JSON.
-func prepareMobile(c *core.Config) *mobilePool {
+func preparePool(c *core.Config, providerFirst bool) *mobilePool {
 	var config *router.Config
 	var probes []string
 	var counters *policy.Config
@@ -127,7 +134,7 @@ func prepareMobile(c *core.Config) *mobilePool {
 		seen[out.Tag] = true
 		order = append(order, out.Tag)
 	}
-	if len(order) == 0 {
+	if len(order) < 2 {
 		return nil
 	}
 	// Не подменяем явный запрет или выход вне группы. Без fallback Xray
@@ -146,6 +153,13 @@ func prepareMobile(c *core.Config) *mobilePool {
 			break
 		}
 	}
+	// На раздаче сохраняем исходный выбор и проверки провайдера.
+	// Первый выход профиля может быть доступен, но заметно медленнее.
+	if providerFirst {
+		p := &mobilePool{tag: b.Tag, targets: order, tracking: true}
+		p.current.Store(&deliveryWindow{})
+		return p
+	}
 	// Для roundrobin без fallbackTag ядру не требуется observatory.
 	// До старта закрепляем один выход, чтобы DNS и сайты не меняли адрес
 	// между запросами. Override применяется только к новым соединениям.
@@ -156,7 +170,9 @@ func prepareMobile(c *core.Config) *mobilePool {
 	c.App[policyIndex] = serial.ToTypedMessage(counters)
 	c.App[routeIndex] = serial.ToTypedMessage(config)
 	c.App = append(c.App[:observerIndex], c.App[observerIndex+1:]...)
-	return &mobilePool{tag: b.Tag, targets: order}
+	p := &mobilePool{tag: b.Tag, targets: order, fast: true}
+	p.current.Store(&deliveryWindow{tag: order[0]})
+	return p
 }
 
 func (p *mobilePool) bind(r routing.BalancerOverrider) error {
@@ -164,27 +180,84 @@ func (p *mobilePool) bind(r routing.BalancerOverrider) error {
 		return invalid
 	}
 	p.override = r
+	if p.current.Load().tag == "" {
+		return nil
+	}
 	return r.SetOverrideTarget(p.tag, p.targets[0])
 }
 
-// Первый ответ выбранного выхода завершает подбор. Нет дополнительных проб,
-// таймеров или повторной отправки данных пользователя. Следующий кандидат
-// получает только новые запросы. Каждый выход пробуем не более одного раза.
+// Сам по себе ответ транспорта (например, согласование соединения)
+// не подтверждает доставку данных в TUN. Учитываем смежные отсчёты:
+// ядро может записать ответ в TUN чуть позже, чем прочитало из сокета.
+// Никогда не повторяем запрос и не выходим из группы провайдера.
+const mobileWait = 6 * time.Second
+
+// Возвращает необходимость ускоренного опроса. После первого ответа
+// обработчики продолжают наблюдать за новыми соединениями до Stop.
 func (p *mobilePool) sample(now time.Time, up, down, fromTarget int64) bool {
-	if p.index+1 >= len(p.targets) || fromTarget > 0 || up < p.uploaded || down < p.downloaded {
+	confirmed, suspect, stalled, source := p.current.Load().state(now)
+	if confirmed {
+		p.tracking = true
+	}
+	if p.tracking {
+		if stalled && !now.Before(p.nextChange) {
+			if source != "" {
+				i := slices.Index(p.targets, source)
+				if i < 0 {
+					return false
+				}
+				p.index = i
+			}
+			return p.advance(now)
+		}
+		return suspect && !now.Before(p.nextChange)
+	}
+	// До первого ответа поддерживаем и приложения без TCP. Не переносим
+	// результат от старого выхода и не листаем группу после долгого сна.
+	if up < p.uploaded || down < p.downloaded || fromTarget < p.lastReply ||
+		!p.pending.IsZero() && now.Sub(p.pending) > freshAttempt {
+		p.pending, p.handshake = time.Time{}, time.Time{}
+	}
+	if fromTarget > p.lastReply {
+		p.handshake = now
+	}
+	if down > p.downloaded && !p.handshake.IsZero() && now.Sub(p.handshake) <= 3*time.Second {
+		p.tracking = true
 		return false
 	}
 	if up > p.uploaded && down == p.downloaded && p.pending.IsZero() {
 		p.pending = now
 	}
-	p.uploaded, p.downloaded = up, down
-	if p.pending.IsZero() || now.Sub(p.pending) < 8*time.Second {
-		return true
-	}
-	if p.override.SetOverrideTarget(p.tag, p.targets[p.index+1]) != nil {
+	p.uploaded, p.downloaded, p.lastReply = up, down, fromTarget
+	if now.Before(p.nextChange) {
 		return false
 	}
-	p.index++
-	p.pending = time.Time{}
-	return p.index+1 < len(p.targets)
+	if p.pending.IsZero() || now.Sub(p.pending) < mobileWait {
+		return true
+	}
+	return p.advance(now)
+}
+
+func (p *mobilePool) advance(now time.Time) bool {
+	next := (p.index + 1) % len(p.targets)
+	tag := p.targets[next]
+	if p.override == nil || p.override.SetOverrideTarget(p.tag, tag) != nil {
+		p.nextChange = now.Add(30 * time.Second)
+		return false
+	}
+	p.index = next
+	p.switches++
+	p.current.Store(&deliveryWindow{tag: tag})
+	p.pending, p.handshake, p.lastReply = time.Time{}, time.Time{}, 0
+	// Для повторного перехода нужна новая серия попыток на этом выходе.
+	// После полного круга даём сети восстановиться без частых переключений.
+	if p.tracking || next+1 == len(p.targets) {
+		p.tracking = true
+		p.nextChange = now.Add(stallWait)
+		if p.switches%len(p.targets) == 0 {
+			p.nextChange = now.Add(30 * time.Second)
+		}
+		return false
+	}
+	return true
 }

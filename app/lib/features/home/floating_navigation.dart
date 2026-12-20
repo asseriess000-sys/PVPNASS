@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 
@@ -22,16 +23,19 @@ class FloatingNavigation extends ConsumerWidget {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final quality = ref.watch(glassQualityProvider);
-    final blur = quality != GlassQuality.low;
+    final blur =
+        usesGlass(ref.watch(studioProvider)) && quality != GlassQuality.low;
     final sigma = quality == GlassQuality.high ? PvBlur.panel : PvBlur.balanced;
-    final duration = MediaQuery.disableAnimationsOf(context)
+    final duration =
+        ref.watch(optionProvider('ui.motion')).value == 'off' ||
+            MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : PvDurations.fast;
     final width = MediaQuery.sizeOf(context).width;
     const shape = StadiumBorder();
     final surface = Material(
       color: (dark ? colors.surfaceContainerHighest : colors.surface)
-          .withValues(alpha: blur ? .84 : .98),
+          .withValues(alpha: blur ? .70 : 1.0),
       shape: StadiumBorder(
         side: BorderSide(color: colors.onSurface.withValues(alpha: .13)),
       ),

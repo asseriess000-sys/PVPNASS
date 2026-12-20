@@ -33,33 +33,22 @@ class Frost extends ConsumerWidget {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final tint = colors.secondary;
-    final opaque = style['card'] == 'minimal';
-    final outline = style['card'] == 'outline';
-    final classic = style['card'] == 'classic';
-    final blur =
-        !opaque &&
-        !outline &&
-        !classic &&
-        (quality != GlassQuality.low ||
-            (menu && ref.watch(optionProvider('ui.glass')).value != 'low')) &&
-        style['blur'] != 'off';
+    final blur = usesGlass(style) && quality != GlassQuality.low;
+    final opaque = !blur;
     final corner = studioRadius(style, radius);
     final r = BorderRadius.circular(corner);
     final transparency = (double.tryParse(style['transparency'] ?? '') ?? 78)
         .clamp(0, 100);
     final opacity = opaque
-        ? .92
-        : classic
-        ? .61
-        : outline
-        ? .10
-        : !blur
-        ? (menu ? .91 : .52)
+        ? 1.0
         : menu
-        ? .33
+        ? (1 - transparency * (dark ? .0038 : .0028))
         : ((flat ? .17 : .07) + (100 - transparency) * .006);
     final base = colors.surface;
     final tone = Color.lerp(base, tint, highlight ? .16 : .035)!;
+    final matte = style['card'] == 'classic'
+        ? colors.surfaceContainerHighest
+        : tone;
     final top = Color.alphaBlend(
       Colors.white.withValues(alpha: dark ? (menu ? .068 : .043) : .48),
       tone.withValues(alpha: opacity),
@@ -71,17 +60,20 @@ class Frost extends ConsumerWidget {
     final panel = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: r,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          stops: const [0, .23, .7, 1],
-          colors: [
-            top,
-            tone.withValues(alpha: opacity),
-            bottom,
-            tone.withValues(alpha: opacity + .04),
-          ],
-        ),
+        color: opaque ? (highlight ? tone : matte) : null,
+        gradient: opaque
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                stops: const [0, .23, .7, 1],
+                colors: [
+                  top,
+                  tone.withValues(alpha: opacity),
+                  bottom,
+                  tone.withValues(alpha: (opacity + .04).clamp(0, 1)),
+                ],
+              ),
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -89,7 +81,7 @@ class Frost extends ConsumerWidget {
       ),
     );
     final sigma = menu
-        ? 7.0
+        ? (quality == GlassQuality.high ? 19.0 : 13.0)
         : row
         ? 3.5
         : quality == GlassQuality.high
@@ -106,6 +98,7 @@ class Frost extends ConsumerWidget {
         highlight: highlight,
         row: row,
         opaque: opaque,
+        outline: style['card'] == 'outline',
       ),
       child: ClipRRect(
         borderRadius: r,
@@ -127,12 +120,14 @@ class _Lip extends CustomPainter {
     required this.highlight,
     required this.row,
     required this.opaque,
+    required this.outline,
   });
   final double r;
   final bool dark;
   final bool highlight;
   final bool row;
   final bool opaque;
+  final bool outline;
   final Color tint;
   @override
   void paint(Canvas canvas, Size size) {
@@ -151,6 +146,18 @@ class _Lip extends CustomPainter {
         : row
         ? .26
         : .42;
+    if (opaque) {
+      canvas.drawRRect(
+        rect.deflate(.65),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = highlight || outline ? 1.35 : 1
+          ..color = edge.withValues(
+            alpha: outline && !highlight ? .36 : opacity,
+          ),
+      );
+      return;
+    }
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = highlight ? 1.55 : 1.04
@@ -167,7 +174,7 @@ class _Lip extends CustomPainter {
         ],
       ).createShader(box);
     canvas.drawRRect(rect.deflate(.6), paint);
-    if (!opaque && !row) {
+    if (!row) {
       paint
         ..strokeWidth = .92
         ..shader = LinearGradient(
@@ -190,6 +197,7 @@ class _Lip extends CustomPainter {
       old.tint != tint ||
       old.highlight != highlight ||
       old.row != row ||
+      old.outline != outline ||
       old.opaque != opaque;
 }
 
@@ -271,11 +279,14 @@ class _PressFeedbackState extends ConsumerState<PressFeedback> {
 }
 
 /// Свет на кромке и цвет выбранной темы повторяются в меню и настройках.
-class GlassGlyph extends StatelessWidget {
+class GlassGlyph extends ConsumerWidget {
   const GlassGlyph(this.icon, {super.key});
   final IconData icon;
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final glass =
+        usesGlass(ref.watch(studioProvider)) &&
+        ref.watch(glassQualityProvider) != GlassQuality.low;
     final colors = Theme.of(context).colorScheme;
     final accent = colors.secondary;
     return Container(
@@ -283,15 +294,18 @@ class GlassGlyph extends StatelessWidget {
       height: 36,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            colors.onSurface.withValues(alpha: .17),
-            accent.withValues(alpha: .28),
-            accent.withValues(alpha: .09),
-          ],
-        ),
+        color: glass ? null : Color.lerp(colors.surface, accent, .12),
+        gradient: !glass
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  colors.onSurface.withValues(alpha: .17),
+                  accent.withValues(alpha: .28),
+                  accent.withValues(alpha: .09),
+                ],
+              ),
         border: Border.all(
           width: .8,
           color: colors.onSurface.withValues(alpha: .2),

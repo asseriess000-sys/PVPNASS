@@ -78,6 +78,16 @@ func Measure(ctx context.Context, transport http.RoundTripper, o Options, now fu
 		res, err := transport.RoundTrip(req)
 		if err != nil {
 			cancel()
+			// Обрыв уже прогретого канала не равен недоступному узлу.
+			// У пары и Keepalive ровно один новый прогрев в исходном бюджете.
+			if warm != nil && !rewarmed && ctx.Err() == nil {
+				warm = nil
+				rewarmed = true
+				if o.Mode == "keepAlive" {
+					times = times[:0]
+				}
+				continue
+			}
 			if !retry {
 				return 0, err
 			}
@@ -110,6 +120,11 @@ func Measure(ctx context.Context, transport http.RoundTripper, o Options, now fu
 				continue
 			}
 			if warm != info.Conn || !info.Reused {
+				if warm != nil && !rewarmed {
+					warm = nil
+					rewarmed = true
+					continue
+				}
 				return 0, errors.New("unstable pair")
 			}
 			warm = nil

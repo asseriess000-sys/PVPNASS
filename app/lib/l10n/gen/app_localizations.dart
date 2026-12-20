@@ -464,6 +464,12 @@ abstract class AppLocalizations {
   /// **'GitHub temporarily limited requests. Try again after {time}.'**
   String releaseLimited(String time);
 
+  /// A new network invalidated the pending samples.
+  ///
+  /// In en, this message translates to:
+  /// **'Network changed. Start a new latency test.'**
+  String get pingNetworkChanged;
+
   /// Subscription link
   ///
   /// In en, this message translates to:
@@ -476,10 +482,10 @@ abstract class AppLocalizations {
   /// **'Continue'**
   String get welcomeContinue;
 
-  /// Paste a link from your provider or add an individual server.
+  /// Paste your provider’s link or use a QR code.
   ///
   /// In en, this message translates to:
-  /// **'Paste a link from your provider or add an individual server.'**
+  /// **'Paste your provider’s link or use a QR code.'**
   String get welcomeDescription;
 
   /// Verifying file…
@@ -1646,6 +1652,18 @@ abstract class AppLocalizations {
   /// **'Tap to disconnect'**
   String get tapStop;
 
+  /// Expiration date title
+  ///
+  /// In en, this message translates to:
+  /// **'Valid until'**
+  String get expiryCaption;
+
+  /// Expired date title
+  ///
+  /// In en, this message translates to:
+  /// **'Expired'**
+  String get expiryEnded;
+
   /// Subscription
   ///
   /// In en, this message translates to:
@@ -2378,7 +2396,7 @@ abstract class AppLocalizations {
   /// **'HTTPS service'**
   String get pingService;
 
-  /// Double
+  /// Keep the exact English label Double in every language. Latency mode that measures the second request of a pair.
   ///
   /// In en, this message translates to:
   /// **'Double'**
@@ -2528,13 +2546,13 @@ abstract class AppLocalizations {
   /// **'Mode'**
   String get pingMode;
 
-  /// Keepalive
+  /// Keep the exact English label Keepalive in every language. Latency mode that reuses a warmed-up connection.
   ///
   /// In en, this message translates to:
   /// **'Keepalive'**
   String get pingKeep;
 
-  /// Default
+  /// Keep the exact English label Default in every language. Latency mode that opens a new connection per sample.
   ///
   /// In en, this message translates to:
   /// **'Default'**
@@ -2947,6 +2965,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Connecting…'**
   String get statusBusy;
+
+  /// The VPN is on but has not received any data after sending traffic.
+  ///
+  /// In en, this message translates to:
+  /// **'VPN on, waiting for a reply'**
+  String get statusNoReply;
+
+  /// Use the matching automatic JSON profile from this subscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Auto (JSON)'**
+  String get tryBalanced;
 
   /// Stage 3 interface: Connected
   ///

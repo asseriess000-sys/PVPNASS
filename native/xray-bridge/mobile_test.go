@@ -81,7 +81,7 @@ func TestMobileKeepsRulesDNSProxiesAndTransport(t *testing.T) {
 		for _, app := range c.App {
 			apps[app.Type] = encoded(t, app)
 		}
-		p := prepareMobile(c)
+		p := preparePool(c, false)
 		if p == nil || p.tag != "pool" || !reflect.DeepEqual(p.targets, []string{"exit-3", "exit-1", "exit-2", "exit-4"}) {
 			t.Fatal("unexpected candidate set", p)
 		}
@@ -134,19 +134,19 @@ func TestMobileRefusesAmbiguousAndDirectTargets(t *testing.T) {
 	} {
 		c := parseFixture(t, strings.Replace(sampleProfile, pair[0], pair[1], 1))
 		before := encoded(t, c)
-		if prepareMobile(c) != nil || before != encoded(t, c) {
+		if preparePool(c, false) != nil || before != encoded(t, c) {
 			t.Fatalf("profile changed for %s", pair[1])
 		}
 	}
 	c := parseFixture(t, `{"outbounds":[{"protocol":"freedom"}]}`)
-	if prepareMobile(c) != nil {
+	if preparePool(c, false) != nil {
 		t.Fatal("ordinary profile changed")
 	}
 }
 
 func TestMobileActualRouterFallback(t *testing.T) {
 	c := parseFixture(t, sampleProfile)
-	p := prepareMobile(c)
+	p := preparePool(c, false)
 	if p == nil {
 		t.Fatal("missing mobile pool")
 	}
@@ -172,8 +172,8 @@ func TestMobileActualRouterFallback(t *testing.T) {
 	check(45, 0, 0, 0, "exit-3", true)
 	check(48, 100, 60, 0, "exit-3", true) // ответ другого маршрута
 	check(50, 150, 60, 0, "exit-3", true)
-	check(57, 200, 60, 0, "exit-3", true)
-	check(58, 220, 60, 0, "exit-1", true)
+	check(55, 200, 60, 0, "exit-3", true)
+	check(56, 220, 60, 0, "exit-1", true)
 	check(100, 220, 60, 0, "exit-1", true) // без запросов не листаем
 	check(104, 310, 60, 0, "exit-1", true)
 	check(113, 320, 60, 0, "exit-2", true)
@@ -187,7 +187,7 @@ func TestMobileActualRouterFallback(t *testing.T) {
 
 func TestMobileStopsOnActualReply(t *testing.T) {
 	c := parseFixture(t, strings.Replace(sampleProfile, `,"fallbackTag":"exit-3"`, "", 1))
-	p := prepareMobile(c)
+	p := preparePool(c, false)
 	if p == nil || p.targets[0] != "exit-1" {
 		t.Fatal("default target")
 	}
@@ -197,5 +197,46 @@ func TestMobileStopsOnActualReply(t *testing.T) {
 	}
 	if p.index != 0 {
 		t.Fatal("target changed")
+	}
+}
+
+func TestPreparedProfileIsolation(t *testing.T) {
+	profile := Prepare(sampleProfile)
+	if profile == nil || Prepare("{") != nil {
+		t.Fatal("invalid prepare")
+	}
+	before := encoded(t, profile.config)
+	for i := 0; i < 10; i++ {
+		c := profile.copyConfig()
+		if preparePool(c, false) == nil || encoded(t, profile.config) != before || encoded(t, profile.copyConfig()) != before {
+			t.Fatal("cellular profile leaked into Wi-Fi")
+		}
+	}
+	if Selecting() {
+		t.Fatal("parsing started a live session")
+	}
+}
+
+func TestTransportOnlyReplyCannotFreezeSelection(t *testing.T) {
+	c := parseFixture(t, sampleProfile)
+	p := preparePool(c, false)
+	r := new(router.Router)
+	if err := r.Init(context.Background(), mobileRouter(t, c), nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err := p.bind(r); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(100, 0)
+	if !p.sample(now, 60, 0, 0) || !p.sample(now.Add(time.Second), 80, 0, 120) {
+		t.Fatal("only service traffic")
+	}
+	if !p.sample(now.Add(mobileWait), 140, 0, 120) || p.index != 1 {
+		t.Fatal("first candidate stalled")
+	}
+	if !p.sample(now.Add(7*time.Second), 170, 0, 20) ||
+		p.sample(now.Add(8*time.Second), 180, 90, 20) || p.index != 1 {
+		t.Fatal("delayed delivery did not stop selection")
 	}
 }

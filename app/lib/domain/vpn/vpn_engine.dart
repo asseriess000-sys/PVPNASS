@@ -23,6 +23,7 @@ class VpnSession {
     this.seconds = 0,
     this.downloadKiB = 0,
     this.uploadKiB = 0,
+    this.waitingForReply = false,
   });
 
   final VpnPhase phase;
@@ -31,6 +32,9 @@ class VpnSession {
   final int seconds;
   final int downloadKiB;
   final int uploadKiB;
+
+  /// После начала передачи ещё не было входящих данных. Сам VPN запущен.
+  final bool waitingForReply;
 }
 
 abstract interface class VpnEngine {

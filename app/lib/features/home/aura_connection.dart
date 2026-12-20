@@ -32,7 +32,9 @@ class _AuraConnection extends ConsumerWidget {
     final current = card.node;
     final sub = card.subscription;
     final surface = panelColor(style, c.surface, .29);
-    final accent = connected
+    final accent = card.waitingForReply
+        ? c.error
+        : connected
         ? studioColor(
             style,
             'statusColor',
@@ -121,14 +123,18 @@ class _AuraConnection extends ConsumerWidget {
               if (style['timer'] != 'off')
                 const FittedBox(fit: BoxFit.scaleDown, child: _SessionClock()),
               SizedBox(height: lowWindow ? 8 : 16),
-              if (style['status'] != 'off' || phase == VpnPhase.error)
+              if (style['status'] != 'off' ||
+                  phase == VpnPhase.error ||
+                  card.waitingForReply)
                 Semantics(
                   liveRegion: true,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
-                        connected ? Icons.check_circle : Icons.info,
+                        connected && !card.waitingForReply
+                            ? Icons.check_circle
+                            : Icons.info,
                         size: 16,
                         color: connected
                             ? accent
@@ -172,10 +178,15 @@ class _AuraConnection extends ConsumerWidget {
                   style: normal?.copyWith(color: c.onSurface),
                 ),
               const SizedBox(height: 8),
-              if (!phone ||
-                  connected ||
-                  ref.read(vpnEngineProvider) is! SessionEngine)
-                Text(mode, textAlign: TextAlign.center, style: normal),
+              card.recoveryAction(
+                context,
+                fallback:
+                    !phone ||
+                        connected ||
+                        ref.read(vpnEngineProvider) is! SessionEngine
+                    ? Text(mode, textAlign: TextAlign.center, style: normal)
+                    : null,
+              ),
             ],
           ),
           Column(
@@ -410,7 +421,7 @@ class _AuraSummaryState extends State<_AuraSummary> {
               if (!collapsed && (sub.neverExpires || expiry != null))
                 detail(
                   Icons.calendar_today_outlined,
-                  l.subCaption,
+                  expired ? l.expiryEnded : l.expiryCaption,
                   sub.neverExpires
                       ? l.neverExpires
                       : DateFormat.yMMMMd(l.localeName).format(expiry!),

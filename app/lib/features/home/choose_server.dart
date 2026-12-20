@@ -7,6 +7,7 @@ import 'package:pvpnass/data/vpn/server_switch.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 final serverSwitchProvider = Provider<ServerSwitch>((ref) {
   final coordinator = ServerSwitch(ref.watch(vpnEngineProvider));
@@ -49,8 +50,7 @@ Future<void> chooseServer(
         if (prefs['vpn.confirmSwitch'] == 'on') {
           final ok = await showDialog<bool>(
             context: context,
-            builder: (ctx) => AlertDialog(
-              scrollable: true,
+            builder: (ctx) => SurfaceAlert(
               title: Text(l.swapNow),
               content: Text(l.swapHint),
               actions: [

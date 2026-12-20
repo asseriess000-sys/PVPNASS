@@ -7,6 +7,7 @@ import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 Uri? providerLink(String? raw) {
@@ -522,8 +523,7 @@ class TrafficUsage {
     context: context,
     builder: (ctx) {
       final l = AppLocalizations.of(ctx);
-      return AlertDialog(
-        scrollable: true,
+      return SurfaceAlert(
         title: Text(l.usageDetails),
         content: SizedBox(
           width: 340,

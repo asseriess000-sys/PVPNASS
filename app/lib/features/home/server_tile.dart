@@ -17,6 +17,7 @@ import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 class ServerTile extends ConsumerWidget {
   const ServerTile({
@@ -75,6 +76,9 @@ class ServerTile extends ConsumerWidget {
         MediaQuery.textScalerOf(context).scale(14) > 18;
     final mobile = MediaQuery.sizeOf(context).width < 900;
     final liquid = ref.watch(auraProvider);
+    final matte =
+        !usesGlass(ref.watch(studioProvider)) ||
+        ref.watch(glassQualityProvider) == GlassQuality.low;
     final aura = liquid && mobile;
     final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
     final locked = active && selected;
@@ -216,7 +220,13 @@ class ServerTile extends ConsumerWidget {
                     ? BoxDecoration(borderRadius: radius)
                     : BoxDecoration(
                         borderRadius: radius,
-                        color: selected
+                        color: matte
+                            ? Color.lerp(
+                                colors.surface,
+                                tint,
+                                selected ? .14 : .02,
+                              )
+                            : selected
                             ? tint.withValues(alpha: .13)
                             : mobile
                             ? colors.onSurface.withValues(alpha: .055)
@@ -453,7 +463,7 @@ class ServerTile extends ConsumerWidget {
                                 : () => act(NodeAction.ping),
                           ),
                         if (paired && !pickFavorites)
-                          PopupMenuButton<int>(
+                          SurfaceMenuButton<int>(
                             enabled:
                                 !active ||
                                 ref.watch(vpnEngineProvider).current.phase ==
@@ -731,7 +741,7 @@ class ServerTabs extends ConsumerWidget {
                   ),
                 ),
                 if (tabs.length > 1)
-                  PopupMenuButton<int>(
+                  SurfaceMenuButton<int>(
                     key: const Key('folder-menu'),
                     tooltip: l.folderMenu,
                     initialValue: index,
