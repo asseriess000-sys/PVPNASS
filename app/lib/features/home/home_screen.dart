@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +9,6 @@ import 'package:pvpnass/data/settings/probe_settings.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/nodes/node_name.dart';
-import 'package:pvpnass/domain/settings/app_preferences.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
@@ -23,6 +21,7 @@ import 'package:pvpnass/features/home/server_folders.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/features/home/server_tile.dart';
+import 'package:pvpnass/features/home/welcome.dart';
 import 'package:pvpnass/features/home/workspace_shell.dart';
 import 'package:pvpnass/features/import/import_dialog.dart';
 import 'package:pvpnass/features/settings/about_panel.dart';
@@ -30,7 +29,6 @@ import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
-import 'package:pvpnass/ui/widgets/glass_controls.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
 
@@ -54,12 +52,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final servers = ref.watch(serverListProvider);
-    Future<void> openImport([ImportSource source = ImportSource.input]) =>
-        showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (_) => ImportDialog(source: source),
-        );
+    Future<void> openImport([
+      ImportSource source = ImportSource.input,
+      String? initial,
+    ]) => showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ImportDialog(source: source, initial: initial),
+    );
+    Future<void> appearance() => showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(AppLocalizations.of(context).appearance),
+        scrollable: true,
+        content: const SizedBox(width: 440, child: AppearanceSettings()),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(MaterialLocalizations.of(context).closeButtonLabel),
+          ),
+        ],
+      ),
+    );
     final narrow = MediaQuery.sizeOf(context).width < 680;
     final aura =
         ref.watch(auraProvider) && (servers.value?.isNotEmpty ?? false);
@@ -73,372 +87,173 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           : null,
       onHome: _showHome,
       onImport: openImport,
-      home: GlowBackground(
-        child: SafeArea(
-          bottom:
-              !servers.hasValue ||
-              servers.requireValue.isEmpty ||
-              MediaQuery.sizeOf(context).width >= 900,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1280),
-              child: Padding(
-                padding: phone
-                    ? listOpen
-                          ? const EdgeInsets.fromLTRB(16, 10, 16, 0)
-                          : const EdgeInsets.fromLTRB(20, 6, 20, 18)
-                    : const EdgeInsets.all(PvSpace.md),
-                child: Column(
-                  children: [
-                    if (!listOpen)
-                      Row(
+      home: servers.asData?.value.isEmpty == true
+          ? WelcomeScreen(onImport: openImport, onAppearance: appearance)
+          : GlowBackground(
+              child: SafeArea(
+                bottom:
+                    !servers.hasValue ||
+                    servers.requireValue.isEmpty ||
+                    MediaQuery.sizeOf(context).width >= 900,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1280),
+                    child: Padding(
+                      padding: phone
+                          ? listOpen
+                                ? const EdgeInsets.fromLTRB(16, 10, 16, 0)
+                                : const EdgeInsets.fromLTRB(20, 6, 20, 18)
+                          : const EdgeInsets.all(PvSpace.md),
+                      child: Column(
                         children: [
-                          if (!hideBrand)
-                            Image.asset(
-                              'assets/images/logo.png',
-                              cacheWidth:
-                                  (48 * MediaQuery.devicePixelRatioOf(context))
-                                      .ceil(),
-                              width: phone
-                                  ? 30
-                                  : aura
-                                  ? 32
-                                  : 44,
-                              height: phone
-                                  ? 30
-                                  : aura
-                                  ? 32
-                                  : 44,
-                              excludeFromSemantics: true,
-                            ),
-                          SizedBox(width: phone ? 10 : PvSpace.sm),
-                          Expanded(
-                            child: hideBrand
-                                ? const SizedBox.shrink()
-                                : aura
-                                ? Wrap(
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    spacing: 6,
-                                    children: [
-                                      Text(
-                                        l.appTitle,
-                                        style: theme.textTheme.titleMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                              letterSpacing: phone ? .92 : .6,
-                                              fontSize: phone ? 15 : null,
+                          if (!listOpen)
+                            Row(
+                              children: [
+                                if (!hideBrand)
+                                  Image.asset(
+                                    'assets/images/logo.png',
+                                    cacheWidth:
+                                        (48 *
+                                                MediaQuery.devicePixelRatioOf(
+                                                  context,
+                                                ))
+                                            .ceil(),
+                                    width: phone
+                                        ? 30
+                                        : aura
+                                        ? 32
+                                        : 44,
+                                    height: phone
+                                        ? 30
+                                        : aura
+                                        ? 32
+                                        : 44,
+                                    excludeFromSemantics: true,
+                                  ),
+                                SizedBox(width: phone ? 10 : PvSpace.sm),
+                                Expanded(
+                                  child: hideBrand
+                                      ? const SizedBox.shrink()
+                                      : aura
+                                      ? Wrap(
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          spacing: 6,
+                                          children: [
+                                            Text(
+                                              l.appTitle,
+                                              style: theme.textTheme.titleMedium
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                    letterSpacing: phone
+                                                        ? .92
+                                                        : .6,
+                                                    fontSize: phone ? 15 : null,
+                                                  ),
                                             ),
-                                      ),
-                                      Text(
-                                        ref.watch(displayVersionProvider),
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(fontSize: 11),
-                                      ),
-                                    ],
-                                  )
-                                : Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        l.appTitle,
-                                        style: theme.textTheme.titleLarge
-                                            ?.copyWith(fontSize: 22),
-                                      ),
-                                      Text(
-                                        l.appSubtitle,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                          ),
-                          if (ref.watch(updateProvider).asset case final asset?)
-                            if (MediaQuery.sizeOf(context).width >= 550)
-                              FilledButton.icon(
-                                onPressed: () => showRelease(context, asset),
-                                icon: const Icon(
-                                  Icons.system_update_alt_rounded,
+                                            Text(
+                                              ref.watch(displayVersionProvider),
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(fontSize: 11),
+                                            ),
+                                          ],
+                                        )
+                                      : Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              l.appTitle,
+                                              style: theme.textTheme.titleLarge
+                                                  ?.copyWith(fontSize: 22),
+                                            ),
+                                            Text(
+                                              l.appSubtitle,
+                                              style: theme.textTheme.bodySmall,
+                                            ),
+                                          ],
+                                        ),
                                 ),
-                                label: Text(
-                                  [
-                                    l.updateReady,
-                                    asset.version.name,
-                                  ].join(' · '),
-                                ),
-                              )
-                            else
-                              IconButton.filled(
-                                onPressed: () => showRelease(context, asset),
-                                icon: Icon(
-                                  Icons.system_update_alt_rounded,
-                                  semanticLabel: l.updateReady,
-                                ),
-                              ),
-                          if (!aura)
-                            IconButton(
-                              icon: Icon(
-                                Icons.tune,
-                                semanticLabel: l.appearance,
-                              ),
-                              onPressed: () => showDialog<void>(
-                                context: context,
-                                builder: (context) => AlertDialog(
-                                  title: Text(
-                                    AppLocalizations.of(context).appearance,
-                                  ),
-                                  scrollable: true,
-                                  content: const SizedBox(
-                                    width: 440,
-                                    child: AppearanceSettings(),
-                                  ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.pop(context),
-                                      child: Text(
-                                        MaterialLocalizations.of(context)
-                                            .closeButtonLabel,
+                                if (ref.watch(updateProvider).asset
+                                    case final asset?)
+                                  if (MediaQuery.sizeOf(context).width >= 550)
+                                    FilledButton.icon(
+                                      onPressed: () =>
+                                          showRelease(context, asset),
+                                      icon: const Icon(
+                                        Icons.system_update_alt_rounded,
+                                      ),
+                                      label: Text(
+                                        [
+                                          l.updateReady,
+                                          asset.version.name,
+                                        ].join(' · '),
+                                      ),
+                                    )
+                                  else
+                                    IconButton.filled(
+                                      onPressed: () =>
+                                          showRelease(context, asset),
+                                      icon: Icon(
+                                        Icons.system_update_alt_rounded,
+                                        semanticLabel: l.updateReady,
                                       ),
                                     ),
-                                  ],
+                                if (!aura)
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.tune,
+                                      semanticLabel: l.appearance,
+                                    ),
+                                    onPressed: appearance,
+                                  ),
+                                Builder(
+                                  builder: (ctx) => IconButton.outlined(
+                                    style: IconButton.styleFrom(
+                                      side: BorderSide(
+                                        color: theme
+                                            .colorScheme
+                                            .onSurfaceVariant
+                                            .withValues(alpha: .36),
+                                      ),
+                                    ),
+                                    tooltip: l.quickMenu,
+                                    icon: const Icon(Icons.menu_rounded),
+                                    onPressed: () =>
+                                        Scaffold.of(ctx).openEndDrawer(),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
-                          Builder(
-                            builder: (ctx) => IconButton.outlined(
-                              style: IconButton.styleFrom(
-                                side: BorderSide(
-                                  color: theme.colorScheme.onSurfaceVariant
-                                      .withValues(alpha: .36),
-                                ),
-                              ),
-                              tooltip: l.quickMenu,
-                              icon: const Icon(Icons.menu_rounded),
-                              onPressed: () => Scaffold.of(ctx).openEndDrawer(),
+                          if (!listOpen)
+                            SizedBox(
+                              height: MediaQuery.sizeOf(context).width < 900
+                                  ? 6
+                                  : PvSpace.md,
                             ),
-                          ),
-                        ],
-                      ),
-                    if (!listOpen)
-                      SizedBox(
-                        height: MediaQuery.sizeOf(context).width < 900
-                            ? 6
-                            : PvSpace.md,
-                      ),
-                    Expanded(
-                      child: servers.when(
-                        error: (_, _) => Center(child: Text(l.storageFailed)),
-                        loading: () =>
-                            const Center(child: CircularProgressIndicator()),
-                        data: (rows) => rows.isEmpty
-                            ? _Welcome(openImport)
-                            : _Dashboard(
+                          Expanded(
+                            child: servers.when(
+                              error: (_, _) =>
+                                  Center(child: Text(l.storageFailed)),
+                              loading: () => const Center(
+                                child: CircularProgressIndicator(),
+                              ),
+                              data: (rows) => _Dashboard(
                                 rows: rows,
                                 onImport: openImport,
                                 listOpen: listOpen,
                                 openServers: narrow ? _showServers : null,
                                 closeServers: _showHome,
                               ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Welcome extends ConsumerWidget {
-  const _Welcome(this.open);
-  final void Function(ImportSource) open;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-    final c = theme.colorScheme;
-    final lang = Localizations.localeOf(context).languageCode;
-    return Center(
-      child: SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 580),
-          child: Frost(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l.introTitle,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: c.secondary,
-                        ),
-                      ),
-                    ),
-                    PopupMenuButton<LanguagePreference>(
-                      initialValue: ref.watch(appPreferencesProvider).language,
-                      onSelected: ref
-                          .read(appPreferencesProvider.notifier)
-                          .setLanguage,
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: LanguagePreference.system,
-                          child: Text(l.languageSystem),
-                        ),
-                        PopupMenuItem(
-                          value: LanguagePreference.russian,
-                          child: Text(l.languageRussian),
-                        ),
-                        PopupMenuItem(
-                          value: LanguagePreference.english,
-                          child: Text(l.languageEnglish),
-                        ),
-                      ],
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 12,
-                          horizontal: 6,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.language_rounded,
-                              size: 18,
-                              semanticLabel: l.settingsLanguage,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(lang.toUpperCase()),
-                            const Icon(Icons.expand_more, size: 18),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        c.primary.withValues(alpha: .26),
-                        c.primary.withValues(alpha: 0),
-                      ],
-                    ),
-                  ),
-                  child: Image.asset(
-                    'assets/images/logo.png',
-                    cacheWidth: (96 * MediaQuery.devicePixelRatioOf(context))
-                        .ceil(),
-                    width: 80,
-                    height: 80,
-                    excludeFromSemantics: true,
-                  ),
-                ),
-                Text(
-                  l.homeEmptyTitle,
-                  style: theme.textTheme.headlineMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 404),
-                  child: Text(
-                    l.homeEmptyBody,
-                    style: theme.textTheme.bodyMedium,
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                LayoutBuilder(
-                  builder: (context, box) {
-                    final width =
-                        box.maxWidth >=
-                            MediaQuery.textScalerOf(context).scale(410)
-                        ? (box.maxWidth - 12) / 2
-                        : box.maxWidth;
-                    return Wrap(
-                      spacing: 12,
-                      runSpacing: 10,
-                      children: [
-                        for (final (source, icon, label) in [
-                          (
-                            ImportSource.clipboard,
-                            Icons.content_paste_rounded,
-                            l.pasteLink,
-                          ),
-                          (
-                            ImportSource.input,
-                            Icons.add_link_rounded,
-                            l.importTitle,
-                          ),
-                          (
-                            ImportSource.qr,
-                            Icons.qr_code_rounded,
-                            Platform.isAndroid ? l.qrAction : l.qrImage,
-                          ),
-                          (
-                            ImportSource.file,
-                            Icons.folder_open_rounded,
-                            l.filesAction,
-                          ),
-                        ])
-                          SizedBox(
-                            width: width,
-                            child: source == ImportSource.clipboard
-                                ? GlassButton(
-                                    onPressed: () => open(source),
-                                    icon: Icon(icon),
-                                    label: Text(
-                                      label,
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  )
-                                : OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: c.onSurface,
-                                      minimumSize: const Size(0, 48),
-                                      side: BorderSide(color: c.outlineVariant),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                    ),
-                                    onPressed: () => open(source),
-                                    icon: Icon(icon, color: c.secondary),
-                                    label: Text(
-                                      label,
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ),
-                          ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.lock_outline_rounded, size: 16),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        l.privateLink,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

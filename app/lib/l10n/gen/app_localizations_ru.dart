@@ -132,6 +132,54 @@ class AppLocalizationsRu extends AppLocalizations {
       'Правила приложения применяются при следующем запуске. У маршрутизации из JSON подписки приоритет.';
 
   @override
+  String get releaseHistory => 'Что нового';
+
+  @override
+  String get releaseNew => 'Новое';
+
+  @override
+  String get releaseBetter => 'Улучшения';
+
+  @override
+  String get releaseFixes => 'Исправления';
+
+  @override
+  String releaseTag(String version) {
+    return 'v$version';
+  }
+
+  @override
+  String releaseHash(String checksum) {
+    return 'SHA-256\n$checksum';
+  }
+
+  @override
+  String releaseTo(String version) {
+    return 'Обновить до v$version';
+  }
+
+  @override
+  String get releaseDetails => 'Файл и проверка';
+
+  @override
+  String releaseLimited(String time) {
+    return 'GitHub временно ограничил запросы. Повторите после $time.';
+  }
+
+  @override
+  String get welcomeLink => 'Ссылка на подписку';
+
+  @override
+  String get welcomeContinue => 'Продолжить';
+
+  @override
+  String get welcomeDescription =>
+      'Вставьте ссылку от провайдера или добавьте отдельный сервер.';
+
+  @override
+  String get releaseCheckFile => 'Проверяем файл…';
+
+  @override
   String get saveRelease => 'Обновить';
 
   @override
@@ -1780,7 +1828,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get updateAction => 'Проверить обновления';
 
   @override
-  String get introTitle => 'Добро пожаловать в PVPNASS';
+  String get introTitle => 'Добро пожаловать в PVPNASS';
 
   @override
   String get qrTooLong =>

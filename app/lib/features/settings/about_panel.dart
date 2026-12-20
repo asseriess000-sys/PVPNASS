@@ -14,6 +14,7 @@ import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/settings/log_view.dart';
+import 'package:pvpnass/features/settings/release_panel.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
@@ -171,7 +172,12 @@ Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
   final scope = ProviderScope.containerOf(context, listen: false);
   final engine = scope.read(vpnEngineProvider);
   final desktop = scope.read(desktopProvider);
-  final download = ReleaseDownload();
+  final current = installedRelease(
+    scope.read(appVersionProvider),
+    scope.read(appBuildProvider),
+  );
+  ReleaseDownload? activeDownload;
+  int? progress;
   var busy = false;
   var installing = false;
   var cancelled = false;
@@ -184,7 +190,17 @@ Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
         builder: (ctx, refresh) {
           final l = AppLocalizations.of(ctx);
           Future<void> install() async {
+            if (busy || cancelled) return;
+            final download = ReleaseDownload(
+              onProgress: (value) {
+                if (ctx.mounted && !cancelled && busy) {
+                  refresh(() => progress = value);
+                }
+              },
+            );
+            activeDownload = download;
             refresh(() {
+              progress = null;
               busy = true;
               error = null;
             });
@@ -221,6 +237,8 @@ Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
                   ? l.releaseInstallFailed
                   : l.releaseDownloadFailed;
             } finally {
+              download.close();
+              activeDownload = null;
               if (ctx.mounted && !cancelled) {
                 refresh(() {
                   busy = false;
@@ -232,79 +250,56 @@ Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
 
           return PopScope(
             canPop: !installing,
-            child: AlertDialog(
-              scrollable: true,
-              title: Text(l.updateReady),
-              content: SizedBox(
-                width: 410,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SelectableText(asset.file),
-                    const SizedBox(height: 12),
-                    Text(
-                      Platform.isAndroid ? l.releaseHint : l.releaseWindowsHint,
-                    ),
-                    if (busy) ...[
-                      const SizedBox(height: 12),
-                      LinearProgressIndicator(
-                        semanticsLabel: l.releaseFetching,
-                      ),
-                      Text(installing ? l.releaseVerified : l.releaseFetching),
-                    ],
-                    if (error != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        error!,
-                        style: TextStyle(
-                          color: Theme.of(ctx).colorScheme.error,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    SelectableText(
-                      asset.digest,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: installing
-                      ? null
-                      : () {
-                          cancelled = true;
-                          download.close();
-                          Navigator.pop(ctx);
-                        },
-                  child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
-                ),
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          Navigator.pop(ctx);
-                          await openProviderLink(context, asset.url);
-                        },
-                  child: Text(l.updateDownload),
-                ),
-                FilledButton(
-                  onPressed: busy ? null : install,
-                  child: Text(l.saveRelease),
-                ),
-              ],
+            onPopInvokedWithResult: (popped, _) {
+              if (popped) {
+                cancelled = true;
+                activeDownload?.close();
+              }
+            },
+            child: ReleasePanel(
+              asset: asset,
+              notes: asset.notes,
+              current: current,
+              progress: progress,
+              busy: busy,
+              installing: installing,
+              error: error,
+              onClose: () => Navigator.pop(ctx),
+              onDownload: () async {
+                Navigator.pop(ctx);
+                if (context.mounted) await openProviderLink(context, asset.url);
+              },
+              onInstall: install,
             ),
           );
         },
       ),
     );
   } finally {
-    download.close();
+    activeDownload?.close();
   }
+}
+
+Future<void> showWhatsNew(BuildContext context, String current) async {
+  final l = AppLocalizations.of(context);
+  late final String notes;
+  try {
+    notes = await rootBundle.loadString('assets/releases/$current.md');
+  } on Object {
+    if (context.mounted) {
+      notice(context, l.storageFailed, kind: NoticeKind.error);
+    }
+    return;
+  }
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => ReleasePanel(
+      current: current,
+      notes: notes,
+      onClose: () => Navigator.pop(ctx),
+    ),
+  );
 }
 
 class UpdatePanel extends ConsumerWidget {
@@ -362,6 +357,12 @@ class UpdatePanel extends ConsumerWidget {
             ].join(' · '),
           ),
         ),
+        ListTile(
+          leading: const Icon(Icons.auto_awesome_outlined),
+          title: Text(l.releaseHistory),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => showWhatsNew(context, current),
+        ),
         toggle('updates.auto', l.updateAuto, true),
         toggle('updates.beta', l.updateBeta, current.contains('-')),
         OutlinedButton.icon(
@@ -371,6 +372,20 @@ class UpdatePanel extends ConsumerWidget {
         ),
         if (state.status == UpdateStatus.checking)
           const LinearProgressIndicator(),
+        if (state.status == UpdateStatus.limited)
+          Text(
+            l.releaseLimited(
+              mat.formatTimeOfDay(
+                TimeOfDay.fromDateTime(
+                  ref
+                      .read(updateProvider.notifier)
+                      .retryAt!
+                      .add(const Duration(seconds: 59))
+                      .toLocal(),
+                ),
+              ),
+            ),
+          ),
         if (state.status == UpdateStatus.failed) Text(l.updateFailed),
         if (state.status == UpdateStatus.invalid) Text(l.updateInvalid),
         if (state.status == UpdateStatus.current) Text(l.updateLatest),

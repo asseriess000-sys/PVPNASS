@@ -320,6 +320,84 @@ abstract class AppLocalizations {
   /// **'Local rules apply on the next connection. The subscription JSON takes priority.'**
   String get localOptionsHint;
 
+  /// What’s new
+  ///
+  /// In en, this message translates to:
+  /// **'What’s new'**
+  String get releaseHistory;
+
+  /// New
+  ///
+  /// In en, this message translates to:
+  /// **'New'**
+  String get releaseNew;
+
+  /// Improvements
+  ///
+  /// In en, this message translates to:
+  /// **'Improvements'**
+  String get releaseBetter;
+
+  /// Fixes
+  ///
+  /// In en, this message translates to:
+  /// **'Fixes'**
+  String get releaseFixes;
+
+  /// GitHub version tag
+  ///
+  /// In en, this message translates to:
+  /// **'v{version}'**
+  String releaseTag(String version);
+
+  /// Published digest
+  ///
+  /// In en, this message translates to:
+  /// **'SHA-256\n{checksum}'**
+  String releaseHash(String checksum);
+
+  /// Update to v{version}
+  ///
+  /// In en, this message translates to:
+  /// **'Update to v{version}'**
+  String releaseTo(String version);
+
+  /// File and verification
+  ///
+  /// In en, this message translates to:
+  /// **'File and verification'**
+  String get releaseDetails;
+
+  /// GitHub temporarily limited requests. Try again after {time}.
+  ///
+  /// In en, this message translates to:
+  /// **'GitHub temporarily limited requests. Try again after {time}.'**
+  String releaseLimited(String time);
+
+  /// Subscription link
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription link'**
+  String get welcomeLink;
+
+  /// Continue
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get welcomeContinue;
+
+  /// Paste a link from your provider or add an individual server.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a link from your provider or add an individual server.'**
+  String get welcomeDescription;
+
+  /// Verifying file…
+  ///
+  /// In en, this message translates to:
+  /// **'Verifying file…'**
+  String get releaseCheckFile;
+
   /// Download, verify and install
   ///
   /// In en, this message translates to:

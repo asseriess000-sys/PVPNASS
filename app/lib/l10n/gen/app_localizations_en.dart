@@ -131,6 +131,54 @@ class AppLocalizationsEn extends AppLocalizations {
       'Local rules apply on the next connection. The subscription JSON takes priority.';
 
   @override
+  String get releaseHistory => 'What’s new';
+
+  @override
+  String get releaseNew => 'New';
+
+  @override
+  String get releaseBetter => 'Improvements';
+
+  @override
+  String get releaseFixes => 'Fixes';
+
+  @override
+  String releaseTag(String version) {
+    return 'v$version';
+  }
+
+  @override
+  String releaseHash(String checksum) {
+    return 'SHA-256\n$checksum';
+  }
+
+  @override
+  String releaseTo(String version) {
+    return 'Update to v$version';
+  }
+
+  @override
+  String get releaseDetails => 'File and verification';
+
+  @override
+  String releaseLimited(String time) {
+    return 'GitHub temporarily limited requests. Try again after $time.';
+  }
+
+  @override
+  String get welcomeLink => 'Subscription link';
+
+  @override
+  String get welcomeContinue => 'Continue';
+
+  @override
+  String get welcomeDescription =>
+      'Paste a link from your provider or add an individual server.';
+
+  @override
+  String get releaseCheckFile => 'Verifying file…';
+
+  @override
   String get saveRelease => 'Update';
 
   @override

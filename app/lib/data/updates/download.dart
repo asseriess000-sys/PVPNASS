@@ -36,17 +36,30 @@ Future<int> verifyRelease(Stream<List<int>> stream, String expected) async {
 Future<void> stageRelease(
   Stream<List<int>> stream,
   File file,
-  String digest,
-) async {
+  String digest, {
+  int? total,
+  void Function(int)? onProgress,
+}) async {
   await file.create(exclusive: true);
   try {
     var size = 0;
+    var last = -1;
+    final throttle = Stopwatch()..start();
     final sink = file.openWrite();
     try {
       await sink.addStream(
         stream.map((chunk) {
           size += chunk.length;
           if (size > _limit) throw const FormatException('size');
+          if (total != null && total > 0 && onProgress != null) {
+            final percent = (size * 100 ~/ total).clamp(0, 100);
+            if (percent > last &&
+                (percent == 100 || throttle.elapsedMilliseconds >= 120)) {
+              last = percent;
+              throttle.reset();
+              onProgress(percent);
+            }
+          }
           return chunk;
         }),
       );
@@ -77,6 +90,8 @@ bool validPackage(ReleaseAsset asset, String platform) {
 }
 
 class ReleaseDownload {
+  ReleaseDownload({this.onProgress});
+  final void Function(int)? onProgress;
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
   void close() => _client.close(force: true);
   Future<void> fetch(ReleaseAsset asset, File destination) async {
@@ -106,6 +121,8 @@ class ReleaseDownload {
         response.timeout(const Duration(seconds: 25)),
         destination,
         asset.digest,
+        total: response.contentLength,
+        onProgress: onProgress,
       );
       return;
     }

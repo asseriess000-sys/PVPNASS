@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -310,20 +311,38 @@ class _LiveRates extends ConsumerStatefulWidget {
 
 class _LiveRatesState extends ConsumerState<_LiveRates> {
   final history = <VpnSession>[];
+  String? _locale;
+  late NumberFormat _format;
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final s =
-        ref.watch(sessionProvider).value ?? ref.read(vpnEngineProvider).current;
-    ref.listen(sessionProvider, (_, next) {
-      if (next.value case final sample?) {
-        history.add(sample);
-        if (history.length > 28) history.removeAt(0);
-      }
-    });
-    final format = NumberFormat('0.0', l.localeName);
     final compact = widget.compact;
+    // На телефоне нет графика. Таймер соединения обновляется отдельно,
+    // поэтому не строим заново обе скорости при каждом тике секундомера.
+    if (TickerMode.valuesOf(context).enabled) {
+      if (compact) {
+        ref.watch(
+          sessionProvider.select(
+            (v) => (v.value?.downloadKiB, v.value?.uploadKiB),
+          ),
+        );
+      } else {
+        ref.watch(sessionProvider);
+        ref.listen(sessionProvider, (_, next) {
+          if (next.value case final sample?) {
+            history.add(sample);
+            if (history.length > 28) history.removeAt(0);
+          }
+        });
+      }
+    }
+    final s =
+        ref.read(sessionProvider).value ?? ref.read(vpnEngineProvider).current;
+    if (_locale != l.localeName) {
+      _locale = l.localeName;
+      _format = NumberFormat('0.0', l.localeName);
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -359,7 +378,7 @@ class _LiveRatesState extends ConsumerState<_LiveRates> {
                           Flexible(
                             child: Text(
                               [
-                                format.format(rate(s) * .008192),
+                                _format.format(rate(s) * .008192),
                                 l.mbps,
                               ].join(' '),
                               style: theme.textTheme.labelLarge?.copyWith(
@@ -395,12 +414,14 @@ class _SessionClock extends ConsumerWidget {
   const _SessionClock();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(
-      sessionProvider.select((v) => (v.value?.phase, v.value?.seconds)),
-    );
     final current = ref.read(vpnEngineProvider).current;
-    final seconds = (s.$1 ?? current.phase) == VpnPhase.connected
-        ? s.$2 ?? current.seconds
+    final (phase, elapsed) = TickerMode.valuesOf(context).enabled
+        ? ref.watch(
+            sessionProvider.select((v) => (v.value?.phase, v.value?.seconds)),
+          )
+        : (current.phase, current.seconds);
+    final seconds = (phase ?? current.phase) == VpnPhase.connected
+        ? elapsed ?? current.seconds
         : 0;
     final value = _elapsed(seconds);
     return Text(
@@ -468,7 +489,8 @@ class _RateChart extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RateChart old) => true;
+  bool shouldRepaint(_RateChart old) =>
+      old.color != color || !listEquals(old.data, data);
 }
 
 class _CurrentServer extends ConsumerWidget {

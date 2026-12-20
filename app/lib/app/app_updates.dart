@@ -8,7 +8,15 @@ import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/updates/releases.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 
-enum UpdateStatus { idle, checking, current, available, failed, invalid }
+enum UpdateStatus {
+  idle,
+  checking,
+  current,
+  available,
+  failed,
+  invalid,
+  limited,
+}
 
 typedef UpdateState = ({UpdateStatus status, ReleaseAsset? asset});
 final updateProvider = NotifierProvider<UpdateController, UpdateState>(
@@ -20,6 +28,8 @@ final releasesProvider = Provider<Future<List<Object?>> Function(String)>(
 
 class UpdateController extends Notifier<UpdateState> {
   DateTime? _lastAttempt;
+  DateTime? _retryAt;
+  DateTime? get retryAt => _retryAt;
   Future<void> resumed() async {
     final last = _lastAttempt;
     if (last != null &&
@@ -62,6 +72,15 @@ class UpdateController extends Notifier<UpdateState> {
   UpdateState build() => (status: UpdateStatus.idle, asset: null);
   Future<void> check({bool automatic = false}) async {
     if (state.status == UpdateStatus.checking) return;
+    if (_retryAt case final until?) {
+      if (DateTime.now().isBefore(until)) {
+        // Настройки фоновой задачи всё равно должны обновиться, даже
+        // если пользователь переключил канал в период ограничения.
+        if (!automatic) await syncAndroid();
+        return;
+      }
+      _retryAt = null;
+    }
     final settings = ref.read(appDatabaseProvider).settingsDao;
     final version = ref.read(appVersionProvider);
     final current = installedRelease(version, ref.read(appBuildProvider));
@@ -109,6 +128,11 @@ class UpdateController extends Notifier<UpdateState> {
           status: asset == null ? UpdateStatus.current : UpdateStatus.available,
           asset: asset,
         );
+      }
+    } on ReleaseRateLimit catch (e) {
+      if (ref.mounted) {
+        _retryAt = e.retryAt;
+        state = (status: UpdateStatus.limited, asset: null);
       }
     } on Object catch (e) {
       if (ref.mounted) {

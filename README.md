@@ -2,27 +2,40 @@
 
 Клиент для Windows и Android на базе [Xray-core](https://github.com/XTLS/Xray-core). Для подключения понадобится ваша подписка или отдельный профиль. Интерфейс доступен на русском и английском языках.
 
-**[1.0.2 · Стабильный выпуск](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.2)** · [Что изменилось](CHANGELOG.md) · [English](#english) · [Все выпуски](https://github.com/asseriess000-sys/PVPNASS/releases)
+**[1.0.3 · Стабильный выпуск](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.3)** · [Что изменилось](CHANGELOG.md) · [English](#english) · [Все выпуски](https://github.com/asseriess000-sys/PVPNASS/releases)
 
 | Платформа | Скачать | Другие варианты | Проверить файл |
 | --- | --- | --- | --- |
-| [Windows 10 / 11 x64](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.2) | **[Установщик EXE](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/PVPNASS-1.0.2-windows-x64-setup.exe)** | [ZIP](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/PVPNASS-1.0.2-windows-x64.zip) | [SHA-256 Windows](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/SHA256SUMS.txt) |
-| [Android 7+](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.2) | **[APK ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/PVPNASS-1.0.2-android-arm64-v8a.apk)** | [ARM 32-бит](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/PVPNASS-1.0.2-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/PVPNASS-1.0.2-android-x86_64.apk) | [SHA-256 Android](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/SHA256SUMS.txt) |
+| [Windows 10 / 11 x64](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.3) | **[Установщик EXE](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/PVPNASS-1.0.3-windows-x64-setup.exe)** | [ZIP](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/PVPNASS-1.0.3-windows-x64.zip) | [SHA-256 Windows](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/SHA256SUMS.txt) |
+| [Android 7+](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.3) | **[APK ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/PVPNASS-1.0.3-android-arm64-v8a.apk)** | [ARM 32-бит](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/PVPNASS-1.0.3-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/PVPNASS-1.0.3-android-x86_64.apk) | [SHA-256 Android](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/SHA256SUMS.txt) |
 
 Для большинства современных телефонов подходит **ARM64**. Для Windows нужен процессор x64 и Windows 10 версии 1809 или новее. Установщик Windows без цифровой подписи. Все три APK подписаны тем же сертификатом, что и Android Beta 1.
 
-## Как установить 1.0.2
+## Как установить 1.0.3
 
-1. В PVPNASS отключитесь от VPN. Откройте **Настройки → О приложении → Проверить обновления**.
-2. **С версии 1.0.1** выберите «Доступно обновление · 1.0.2» и нажмите **«Обновить»**. Клиент скачает файл, проверит SHA-256 и запустит установку. Android может попросить разрешение на установку из PVPNASS или подтверждение. Вернитесь в приложение после выдачи разрешения. Установленная копия Windows закроется и запустится снова. Копия из ZIP откроет мастер.
-3. **С 1.0.0 и более ранних версий** откройте скачанный файл вручную. В Windows перед этим закройте клиент через значок в трее.
-4. После запуска проверьте версию **1.0.2**. На Android ARM64 номер сборки — **2010**. Удалять прежнюю версию не нужно. После обновления подключитесь первый раз из приложения, чтобы плитка Android запомнила актуальный профиль.
+1. Отключите VPN в PVPNASS. Откройте **Настройки → О приложении → Проверить обновления**.
+2. **В 1.0.1 и 1.0.2** нажмите «Доступно обновление · 1.0.3» и выберите **Обновить**. Приложение скачает файл, проверит SHA-256 и запустит установку. Android может запросить разрешение или подтверждение. После выдачи разрешения вернитесь в PVPNASS. Установленная копия Windows закроется и запустится снова. Копия из ZIP откроет мастер установки.
+3. **В 1.0.0 и более ранних версиях** откройте скачанный файл вручную. В Windows перед этим закройте клиент через значок в трее.
+4. После запуска проверьте версию **1.0.3**. Номер сборки на Android ARM64 — **2011**. Удалять прежнюю версию и подписку не нужно.
+
+Переход на 1.0.3 показывает окно из вашей текущей версии. Новое оформление можно посмотреть сразу после установки в **Настройки → О приложении → Что нового**. Там доступны изменения установленной версии. Кнопка обновления появится при выходе следующей версии.
+
+На телефоне приложение обновляет показания скорости только при изменении значений. На скрытой главной странице приостанавливается обновление таймера и графиков. После возвращения на экран время берётся из текущего сеанса.
 
 В меню со стрелкой рядом с сервером видны параметры каждого варианта. Ссылка и «Автовыбор | JSON» могут вести на разные серверы. Если подписка повторяет одну и ту же ссылку с разными названиями, в этом меню появится подсказка.
 
 **В списке серверов на телефоне** под названием видны параметры подключения, например `VLESS | TCP | REALITY | JSON`. Метка JSON означает, что для сервера есть полный профиль. В настройках можно выбрать, чьи правила маршрутизации использовать.
 
 ## Интерфейс
+
+<p align="center">
+  <img src="docs/screenshots/welcome-ru-390.png" width="38%" alt="Первый запуск и добавление подписки">
+  <img src="docs/screenshots/update-ru-390.png" width="38%" alt="Окно обновления с примером списка изменений">
+</p>
+
+[Первый запуск на Windows](docs/screenshots/welcome-ru-1100.png) · [Окно обновления на английском](docs/screenshots/update-en-1100.png)
+
+На первом экране можно вставить ссылку, открыть файл или добавить сервер через QR. На Android доступна камера, на Windows — выбор изображения. Данные сохраняются после подтверждения. Пример окна обновления показывает оформление начиная с 1.0.3.
 
 <p align="center">
   <img src="docs/screenshots/home-ru-390.png" width="31%" alt="Главный экран Android с таймером, кнопкой подключения и карточкой подписки">
@@ -61,13 +74,13 @@
 
 ### Частые вопросы
 
-**Как проверить файл?** В Windows откройте PowerShell в папке загрузки и выполните `Get-FileHash .\PVPNASS-1.0.2-windows-x64-setup.exe -Algorithm SHA256`. Для APK или ZIP подставьте его имя. Сравните результат со строкой этого файла в таблице сумм для вашей платформы.
+**Как проверить файл?** В Windows откройте PowerShell в папке загрузки и выполните `Get-FileHash .\PVPNASS-1.0.3-windows-x64-setup.exe -Algorithm SHA256`. Для APK или ZIP подставьте его имя. Сравните результат со строкой этого файла в таблице сумм для вашей платформы.
 
 **Нужно ли включать бета-версии?** Стабильный выпуск доступен при любом положении переключателя. Если GitHub временно ограничил число запросов, повторите проверку позже или скачайте файл из таблицы выше.
 
 **Соединение установлено, а сайты не открываются. Что проверить?** Обновите подписку и уточните у провайдера, какой профиль использовать. Для одного из проверенных серверов прямой вариант без JSON давал тайм-аут, а полный профиль JSON работал. Правила профиля могут направлять часть трафика напрямую. При смене сервера соединение кратко прерывается.
 
-**Что проверено?** Для 1.0.2 проверены выбор обновления, обработка ошибочных тегов GitHub, смена сети на модели Android, сброс устаревших профилей и интерфейс на узком экране. Влияние ограничений мобильного оператора и расход батареи нужно проверить в реальных условиях.
+**Что проверено?** В 1.0.3 проверены русский и английский интерфейсы, вставка и подтверждение импорта, прокрутка списка изменений, повторная проверка при ограничении GitHub и выбор пакета. Влияние ограничений мобильного оператора и расход батареи нужно проверить в реальных условиях.
 
 ## Обратная связь
 
@@ -77,7 +90,7 @@
 
 ## Сборка из исходников
 
-[Тег v1.0.2](https://github.com/asseriess000-sys/PVPNASS/tree/v1.0.2) содержит исходники обеих платформ. Использованы Flutter 3.50.0, Dart 3.14 и Go 1.27.4. Команды выполняются в PowerShell из корня проекта на Windows. Скрипты сверяют контрольные суммы файлов Xray-core и Wintun по [закреплённой версии](tools/xray-pin.json).
+[Тег v1.0.3](https://github.com/asseriess000-sys/PVPNASS/tree/v1.0.3) содержит исходники обеих платформ. Использованы Flutter 3.50.0, Dart 3.14 и Go 1.27.4. Команды выполняются в PowerShell из корня проекта на Windows. Скрипты сверяют контрольные суммы файлов Xray-core и Wintun по [закреплённой версии](tools/xray-pin.json).
 
 <details>
 <summary>Windows x64 и установщик</summary>
@@ -108,10 +121,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Platform an
 
 ## English
 
-PVPNASS is a free, open-source Xray client for Windows and Android. Bring your own subscription or profile. The current stable release is **1.0.2**. To upgrade from 1.0.0, open **Settings → About**, check for updates, save the verified installer and open the saved file. Starting with 1.0.1, the Update button verifies the download and starts installation. Android may ask for confirmation. The Windows ZIP edition opens the setup wizard.
+PVPNASS is a free, open-source Xray client for Windows and Android. Bring your own subscription or profile. The current stable release is **1.0.3**. To upgrade from 1.0.0, open **Settings → About**, check for updates, save the verified installer and open the saved file. Starting with 1.0.1, the Update button verifies the download and starts installation. Android may ask for confirmation. The Windows ZIP edition opens the setup wizard. After installing 1.0.3 open **Settings → About → What’s new** to read the release notes offline.
 
-- **Windows 10 (1809+) / 11 x64** · [Installer](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/PVPNASS-1.0.2-windows-x64-setup.exe) · [ZIP](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/PVPNASS-1.0.2-windows-x64.zip) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/SHA256SUMS.txt). Exit the old client from the tray first. The installer is unsigned and includes the Visual C++ runtime. The optional TUN service is selected by default and requires administrator approval. Deselect it for System Proxy only.
-- **Android 7+** · [ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/PVPNASS-1.0.2-android-arm64-v8a.apk) · [32-bit ARM](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/PVPNASS-1.0.2-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/PVPNASS-1.0.2-android-x86_64.apk) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.2/SHA256SUMS.txt). Install one APK. Most phones use ARM64. Update in place to keep your data. After updating, connect once from the app to refresh the Quick Settings tile.
+- **Windows 10 (1809+) / 11 x64** · [Installer](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/PVPNASS-1.0.3-windows-x64-setup.exe) · [ZIP](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/PVPNASS-1.0.3-windows-x64.zip) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/SHA256SUMS.txt). Exit the old client from the tray first. The installer is unsigned and includes the Visual C++ runtime. The optional TUN service is selected by default and requires administrator approval. Deselect it for System Proxy only.
+- **Android 7+** · [ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/PVPNASS-1.0.3-android-arm64-v8a.apk) · [32-bit ARM](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/PVPNASS-1.0.3-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/PVPNASS-1.0.3-android-x86_64.apk) · [Checksums](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.3/SHA256SUMS.txt). Install one APK. Most phones use ARM64. Update in place to keep your data. After updating, connect once from the app to refresh the Quick Settings tile.
 
 Import a trusted subscription, choose a server and press the power button. On Android approve the VPN prompt. JSON routing rules can send traffic directly. Switching servers interrupts the tunnel briefly. Check your report before sharing. Keep credentials, QR codes and profiles out of [public issues](https://github.com/asseriess000-sys/PVPNASS/issues).
 

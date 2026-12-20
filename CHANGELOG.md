@@ -1,5 +1,48 @@
 # История выпусков PVPNASS
 
+## [1.0.3](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.3) · 20 декабря 2026
+
+### Новое
+
+- **Первый запуск** — вставьте ссылку прямо на приветственном экране или откройте сканер QR-кодов. Перед сохранением можно проверить состав подписки.
+- **Что нового** — откройте список изменений в разделе «О приложении» даже без интернета.
+
+### Улучшения
+
+- **Обновления** — в окне видны обе версии. Список изменений прокручивается отдельно, а кнопка обновления остаётся под рукой.
+- **Загрузка** — следите за процентами скачивания и проверкой файла. Имя пакета и SHA-256 можно посмотреть в подробностях.
+- **Расход энергии** — на стартовом экране больше нет непрерывной фоновой анимации.
+
+### Исправления
+
+- **Ограничения GitHub** — если сервис просит подождать, приложение подскажет время следующей проверки и пропустит лишние запросы.
+- **Повторная загрузка** — при превышении времени ожидания приложение останавливает передачу файла перед новой попыткой.
+
+### New
+
+- **Welcome screen** — paste a subscription link or open the QR scanner, then review the import before saving.
+- **What’s new** — read the installed version’s release notes offline in About.
+
+### Improvements
+
+- **Update window** — compare versions and scroll through changes while the update button stays in view.
+- **Download progress** — follow the download and file verification. Expand the details to see the file name and SHA-256.
+- **Battery use** — the welcome screen no longer runs a continuous background animation.
+
+### Fixes
+
+- **GitHub request limits** — see when to retry. The app skips repeated checks during the waiting period.
+- **Retrying downloads** — the app stops a timed-out transfer before the next attempt.
+
+| Платформа | 1.0.2 | 1.0.3 |
+| --- | --- | --- |
+| Windows x64 | 1.0.2+10 | 1.0.3+11 |
+| Android ARM64 | 2010 | 2011 |
+| Android ARMv7 | 1010 | 1011 |
+| Android x86-64 | 4010 | 4011 |
+
+Переход на 1.0.3 показывает окно из вашей текущей версии. Новое оформление можно посмотреть сразу после установки в **Настройки → О приложении → Что нового**. Там доступны изменения установленной версии. Кнопка обновления появится при выходе следующей версии.
+
 ## [1.0.2](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.2) · 20 декабря 2026
 
 - Плитка Android больше не запускает старую копию профиля после изменения его параметров или правил подписки. Первый запуск после обновления выполните из приложения. Изменения пинга и избранного не сбрасывают профиль.

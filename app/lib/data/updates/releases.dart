@@ -9,6 +9,7 @@ const releaseRepo = 'asseriess000-sys/PVPNASS';
 String installedRelease(String version, String build) {
   final base = version.split('+').first;
   final number = (int.tryParse(build) ?? 0) % 1000;
+  if (base == '1.0.3' && number == 11) return base;
   if (base == '1.0.2' && number == 10) return base;
   if (base == '1.0.1' && number == 9) return base;
   if (base == '1.0.0' && number == 5) return '1.0.0-rc.1';
@@ -70,7 +71,14 @@ class ReleaseVersion implements Comparable<ReleaseVersion> {
 }
 
 class ReleaseAsset {
-  const ReleaseAsset(this.version, this.file, this.digest, this.url);
+  const ReleaseAsset(
+    this.version,
+    this.file,
+    this.digest,
+    this.url, {
+    this.notes = '',
+  });
+  final String notes;
   final ReleaseVersion version;
   final String file;
   final String digest;
@@ -134,12 +142,40 @@ ReleaseAsset? selectRelease(
         missing = true;
         continue;
       }
-      best = ReleaseAsset(version, name, digest.substring(7), expected);
+      final body = item['body'];
+      best = ReleaseAsset(
+        version,
+        name,
+        digest.substring(7),
+        expected,
+        notes: body is String && body.length <= 65536 ? body : '',
+      );
       if (suffix == platform) break;
     }
   }
   if (best == null && missing) throw const FormatException('asset');
   return best;
+}
+
+class ReleaseRateLimit implements Exception {
+  const ReleaseRateLimit(this.retryAt);
+  final DateTime retryAt;
+
+  static ReleaseRateLimit? parse(
+    int status,
+    HttpHeaders headers,
+    DateTime now,
+  ) {
+    if (status != 429 && status != 403) return null;
+    final seconds = int.tryParse(headers.value('retry-after') ?? '');
+    final remaining = headers.value('x-ratelimit-remaining');
+    if (status == 403 && remaining != '0' && seconds == null) return null;
+    final reset = int.tryParse(headers.value('x-ratelimit-reset') ?? '');
+    final wait =
+        seconds ??
+        (reset == null ? 60 : reset - now.millisecondsSinceEpoch ~/ 1000);
+    return ReleaseRateLimit(now.add(Duration(seconds: wait.clamp(1, 86400))));
+  }
 }
 
 Future<List<Object?>> fetchReleases(String version) async {
@@ -155,6 +191,12 @@ Future<List<Object?>> fetchReleases(String version) async {
     request.followRedirects = false;
     request.headers.set('Accept', 'application/vnd.github+json');
     final response = await request.close();
+    final limit = ReleaseRateLimit.parse(
+      response.statusCode,
+      response.headers,
+      DateTime.now(),
+    );
+    if (limit != null) throw limit;
     if (response.statusCode != 200) throw const HttpException('release');
     final bytes = <int>[];
     await for (final chunk in response) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -78,7 +79,15 @@ Future<InstallStatus> installRelease(
   final file = File(p.join(folder.path, asset.file));
   var keep = false;
   try {
-    await download.fetch(asset, file).timeout(const Duration(minutes: 5));
+    if (cancelled()) return InstallStatus.cancelled;
+    // Future.timeout сам по себе не останавливает запись в файл.
+    // Дожидаемся закрытия потока перед удалением временного каталога.
+    final deadline = Timer(const Duration(minutes: 5), download.close);
+    try {
+      await download.fetch(asset, file);
+    } finally {
+      deadline.cancel();
+    }
     if (cancelled()) return InstallStatus.cancelled;
     if (!idle()) return InstallStatus.busy;
     installing();

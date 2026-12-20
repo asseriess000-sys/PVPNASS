@@ -30,6 +30,9 @@ class WorkspaceShell extends ConsumerStatefulWidget {
     required this.onHome,
     super.key,
   });
+  static void openSettings(BuildContext context) =>
+      context.findAncestorStateOfType<_WorkspaceShellState>()?._navigate(2);
+
   final VoidCallback? onServers;
   final VoidCallback onHome;
   final Widget home;
@@ -226,7 +229,11 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     ];
     final wide = MediaQuery.sizeOf(context).width >= 900;
     final aura = ref.watch(auraProvider);
-    final compact = aura && widget.onServers != null;
+    final welcome =
+        MediaQuery.sizeOf(context).width < 680 &&
+        ref.watch(serverListProvider).asData?.value.isEmpty == true;
+    final compact =
+        (welcome && index == 0) || (aura && widget.onServers != null);
     final focus = compact || (!wide && index == 2 && _section != null);
     final direct = switch (_section) {
       'routing' => l.routingSettings,
