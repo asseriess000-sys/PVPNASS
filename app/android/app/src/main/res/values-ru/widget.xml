@@ -3,4 +3,5 @@
     <string name="widget_list">Серверы</string>
     <string name="widget_home">Главная</string>
     <string name="change_server">Сменить сервер</string>
+    <string name="vpn_settings">Настройки VPN</string>
 </resources>

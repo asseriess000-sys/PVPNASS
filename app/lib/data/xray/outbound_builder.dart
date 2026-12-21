@@ -1,3 +1,4 @@
+import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/domain/nodes/proxy_outbound.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 
@@ -24,8 +25,10 @@ abstract final class OutboundBuilder {
     LinkNode node, {
     String tag = 'proxy',
     bool resolveViaXrayDns = false,
+    ServerIpOrder ipOrder = ServerIpOrder.auto,
     bool fragment = false,
     bool mux = false,
+    LinkTuning tuning = LinkTuning.defaults,
   }) {
     final blocking = node.issues.where((i) => i.blocking).firstOrNull;
     if (blocking != null) throw UnsupportedNodeException(blocking);
@@ -40,16 +43,19 @@ abstract final class OutboundBuilder {
       _ => _stream(o.stream),
     };
     if (fragment && canFragment(node)) {
+      // Подсказка ссылки не включает фрагментацию сама. Приоритет у
+      // личных настроек и у готового профиля. Поддерживаем только TLS Hello.
+      final (length, delay) = _fragmentParameters(node, tuning);
       // Xray 26.11.9 и служба Windows принимают length и delay. При нулевой
       // задержке ядро делит ClientHello на записи TLS без таймеров между ними.
-      stream['finalmask'] = const {
+      stream['finalmask'] = {
         'tcp': [
           {
             'type': 'fragment',
             'settings': {
               'packets': 'tlshello',
-              'length': '100-200',
-              'delay': 0,
+              'length': length,
+              'delay': delay,
             },
           },
         ],
@@ -59,7 +65,7 @@ abstract final class OutboundBuilder {
       // Режим TUN: адрес сервера резолвим встроенным DNS ядра (у него есть
       // правило «домен сервера → прямой DNS»), а не системным — системный
       // DNS сам ушёл бы в туннель (петля). ⚠ Проверить на Этапе 5.
-      stream['sockopt'] = {'domainStrategy': 'UseIP'};
+      stream['sockopt'] = {'domainStrategy': ipOrder.strategy};
     }
     return {
       'tag': tag,
@@ -69,11 +75,11 @@ abstract final class OutboundBuilder {
       if (mux && canMux(node))
         // В Xray 26.11.9 отрицательное значение оставляет UDP вне Mux.
         // Для UDP/443 нужна отдельная настройка, иначе ядро отклонит QUIC.
-        'mux': const {
+        'mux': {
           'enabled': true,
-          'concurrency': 128,
-          'xudpConcurrency': -1,
-          'xudpProxyUDP443': 'skip',
+          'concurrency': tuning.tcp,
+          'xudpConcurrency': tuning.udp,
+          'xudpProxyUDP443': tuning.quic,
         },
     };
   }
@@ -126,6 +132,38 @@ abstract final class OutboundBuilder {
       !RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(address) &&
       !address.contains(':');
 
+  static (String, Object) _fragmentParameters(
+    LinkNode node,
+    LinkTuning tuning,
+  ) {
+    final fallback = (tuning.length, tuning.delay);
+    final fields = <String, String>{};
+    for (final entry in node.extra.entries) {
+      final key = entry.key.toLowerCase();
+      if (!key.startsWith('fragment')) continue;
+      if (fields.containsKey(key)) return fallback;
+      fields[key] = entry.value;
+    }
+    if (fields.isEmpty ||
+        fields.containsKey('fragment') ||
+        fields.containsKey('fragmentpackets') &&
+            fields['fragmentpackets']?.toLowerCase() != 'tlshello') {
+      return fallback;
+    }
+    final length = fields['fragmentlength'];
+    final delay = fields['fragmentinterval'];
+    if (length != null && !LinkTuning.valid(LinkTuning.lengthKey, length) ||
+        delay != null && !LinkTuning.valid(LinkTuning.delayKey, delay)) {
+      return fallback;
+    }
+    return (
+      tuning.explicitLength ? tuning.length : length ?? tuning.length,
+      tuning.explicitDelay || delay == null
+          ? tuning.delay
+          : int.tryParse(delay) ?? delay,
+    );
+  }
+
   static Map<String, Object?> _settings(ProxyOutbound o) {
     final base = {'address': o.address, 'port': o.port};
     return switch (o.settings) {
@@ -148,6 +186,8 @@ abstract final class OutboundBuilder {
         // Свой адрес внутри туннеля WireGuard; если в ссылке нет — тот,
         // что используют почти все провайдеры (WARP и др.).
         'address': s.addresses.isEmpty ? ['172.16.0.2/32'] : s.addresses,
+        // Xray 26.11.9 читает именно remoteDNS (infra/conf/wireguard.go).
+        if (s.dns.isNotEmpty) 'remoteDNS': s.dns,
         'peers': [
           {
             'publicKey': s.publicKey,
@@ -156,6 +196,7 @@ abstract final class OutboundBuilder {
                 ? '[${o.address}]:${o.port}'
                 : '${o.address}:${o.port}',
             'keepAlive': ?s.keepAlive,
+            if (s.allowedIPs.isNotEmpty) 'allowedIPs': s.allowedIPs,
           },
         ],
         'mtu': ?s.mtu,
@@ -190,6 +231,7 @@ abstract final class OutboundBuilder {
         result['wsSettings'] = {
           'path': s.path ?? '/',
           'host': ?s.host,
+          'headers': ?s.wsHeaders?.values,
           'heartbeatPeriod': ?s.heartbeatPeriod,
         };
       case TransportType.httpUpgrade:
@@ -276,8 +318,30 @@ abstract final class OutboundBuilder {
     if (s.hopPorts != null && !has('udphop')) {
       udp.add({
         'type': 'udphop',
-        'settings': {'mode': 'intervalRemote', 'remotePorts': s.hopPorts},
+        'settings': {
+          'mode': 'intervalRemote',
+          'remotePorts': s.hopPorts,
+          'interval': ?s.hopInterval,
+        },
       });
+    }
+    var mask = _mergeMasks(o.stream.finalmask, udp: udp);
+    final rate = <String, Object?>{
+      if ((s.upMbps ?? 0) > 0) 'brutalUp': '${s.upMbps} Mbps',
+      if ((s.downMbps ?? 0) > 0) 'brutalDown': '${s.downMbps} Mbps',
+    };
+    // В самом профиле может быть явно выбран BBR/Reno или уже записана
+    // скорость. Отдельные up/down не переопределяют выбор провайдера.
+    final quic = mask?['quicParams'];
+    if (rate.isNotEmpty && (quic == null || quic is Map<String, Object?>)) {
+      final options = quic as Map<String, Object?>?;
+      final mode = options?['congestion']?.toString().toLowerCase() ?? '';
+      if (mode == '' || mode == 'brutal' || mode == 'force-brutal') {
+        mask = {
+          ...?mask,
+          'quicParams': {...rate, ...?options},
+        };
+      }
     }
     return {
       'network': 'hysteria',
@@ -285,7 +349,7 @@ abstract final class OutboundBuilder {
       'security': 'tls',
       // Hysteria2 работает поверх HTTP/3 — без ALPN h3 сервер не ответит.
       'tlsSettings': _tls(o.stream.security, defaultAlpn: const ['h3']),
-      'finalmask': ?_mergeMasks(o.stream.finalmask, udp: udp),
+      'finalmask': ?mask,
     };
   }
 

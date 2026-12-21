@@ -6,6 +6,7 @@ plugins {
 
 dependencies {
     implementation(files("libs/bridge.aar"))
+    implementation("com.squareup.okhttp3:okhttp:4.12.1")
 }
 
 android {

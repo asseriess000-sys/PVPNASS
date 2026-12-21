@@ -33,9 +33,14 @@ class WindowsBroker implements Broker {
         );
   }
   static const protocol = 4;
-  static bool compatible(Object? version, String coreHash) =>
+  static bool compatible(
+    Object? version,
+    String coreHash, {
+    bool profileOptions = false,
+  }) =>
       version is Map<Object?, Object?> &&
       version['protocol'] == protocol &&
+      (!profileOptions || version['profileOptions'] == 1) &&
       coreHash.isNotEmpty &&
       version['core'] == coreHash;
 
@@ -56,7 +61,9 @@ class WindowsBroker implements Broker {
         final version = await broker
             .call('version')
             .timeout(const Duration(seconds: 6));
-        return compatible(version, hash) ? TunStatus.ready : TunStatus.update;
+        return compatible(version, hash, profileOptions: true)
+            ? TunStatus.ready
+            : TunStatus.update;
       } finally {
         await broker.close();
       }

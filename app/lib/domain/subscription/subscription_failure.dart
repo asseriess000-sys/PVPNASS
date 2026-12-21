@@ -47,6 +47,9 @@ enum SubscriptionFailureCode {
   /// Ответ не похож ни на один известный формат подписки.
   unknownFormat,
 
+  /// В файле WireGuard есть ошибки или неподдерживаемые инструкции.
+  wireguardConfig,
+
   /// Формат понятен, но серверов в нём нет.
   noServers,
 

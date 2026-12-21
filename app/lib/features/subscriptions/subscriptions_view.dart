@@ -5,6 +5,7 @@ import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
+import 'package:pvpnass/data/subscription/subscription_headers.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/subscription/subscription_entry.dart';
@@ -14,8 +15,15 @@ import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
+import 'package:pvpnass/features/subscriptions/fallback_editor.dart';
+import 'package:pvpnass/features/subscriptions/provider_details.dart';
+import 'package:pvpnass/features/subscriptions/provider_options_screen.dart';
+import 'package:pvpnass/features/subscriptions/provider_share.dart';
+import 'package:pvpnass/features/subscriptions/subscription_address_dialog.dart';
+import 'package:pvpnass/features/subscriptions/subscription_schedule_screen.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 /// Действие всегда привязано к явно выбранной записи. У двух подписок
@@ -33,34 +41,55 @@ Future<bool> showSubscriptionAction(
       ? rows.single
       : await showDialog<SubscriptionRow>(
           context: context,
-          builder: (ctx) => SurfaceChoices(
-            title: Text(removing ? l.pickRemoval : l.chooseSub),
-            children: [
-              for (final row in rows)
-                ListTile(
-                  key: ValueKey('subscription-choice-${row.id}'),
-                  leading: Icon(
-                    row.id == selected
-                        ? Icons.check_circle_outline_rounded
-                        : Icons.link_rounded,
+          builder: (ctx) => Consumer(
+            builder: (context, ref, _) {
+              final current = ref.watch(subscriptionsProvider).value ?? rows;
+              return SurfaceChoices(
+                title: Text(removing ? l.pickRemoval : l.chooseSub),
+                children: [
+                  for (final (index, row) in current.indexed)
+                    ListTile(
+                      key: ValueKey('subscription-choice-${row.id}'),
+                      leading: Icon(
+                        row.id == selected
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.link_rounded,
+                      ),
+                      title: Text(row.name),
+                      subtitle: Text(
+                        [
+                          l.subNumber(row.id.toString()),
+                          if (row.id == selected) l.subCurrent,
+                        ].join(' · '),
+                      ),
+                      trailing: removing || current.length < 2
+                          ? null
+                          : IconButton(
+                              key: ValueKey('provider-order-${row.id}'),
+                              tooltip: l.providerOptionsMove(row.name),
+                              icon: const Icon(Icons.swap_vert_rounded),
+                              onPressed: () => _moveSource(
+                                context,
+                                ref,
+                                row,
+                                index,
+                                current.length,
+                              ),
+                            ),
+                      onTap: () => Navigator.pop(ctx, row),
+                    ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(
+                        MaterialLocalizations.of(ctx).cancelButtonLabel,
+                      ),
+                    ),
                   ),
-                  title: Text(row.name),
-                  subtitle: Text(
-                    [
-                      l.subNumber(row.id.toString()),
-                      if (row.id == selected) l.subCurrent,
-                    ].join(' · '),
-                  ),
-                  onTap: () => Navigator.pop(ctx, row),
-                ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
-                ),
-              ),
-            ],
+                ],
+              );
+            },
           ),
         );
   if (target == null || !context.mounted) return false;
@@ -72,6 +101,78 @@ Future<bool> showSubscriptionAction(
             : _Details(target),
       ) ??
       false;
+}
+
+Future<void> _moveSource(
+  BuildContext context,
+  WidgetRef ref,
+  SubscriptionRow source,
+  int index,
+  int total,
+) async {
+  final l = AppLocalizations.of(context);
+  final op = await showDialog<ProviderMove>(
+    context: context,
+    builder: (ctx) => SurfaceChoices(
+      title: Text(l.providerOptionsMove(source.name)),
+      children: [
+        Text(l.providerOptionsPosition(index + 1, total)),
+        for (final (action, icon, label) in [
+          if (index > 0)
+            (
+              ProviderMove.first,
+              Icons.vertical_align_top_rounded,
+              l.providerOptionsMoveFirst,
+            ),
+          if (index > 0)
+            (
+              ProviderMove.up,
+              Icons.arrow_upward_rounded,
+              l.providerOptionsMoveUp,
+            ),
+          if (index + 1 < total)
+            (
+              ProviderMove.down,
+              Icons.arrow_downward_rounded,
+              l.providerOptionsMoveDown,
+            ),
+          if (index + 1 < total)
+            (
+              ProviderMove.last,
+              Icons.vertical_align_bottom_rounded,
+              l.providerOptionsMoveLast,
+            ),
+        ])
+          ListTile(
+            key: ValueKey('provider-move-${action.name}'),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+            leading: Icon(icon),
+            title: Text(label),
+            onTap: () => Navigator.pop(ctx, action),
+          ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
+          ),
+        ),
+      ],
+    ),
+  );
+  if (op == null || !context.mounted) return;
+  try {
+    final moved = await ref
+        .read(subscriptionRepositoryProvider)
+        .move(source, op);
+    if (!moved && context.mounted) {
+      notice(context, l.subGone, kind: NoticeKind.error);
+    }
+  } on Object {
+    if (context.mounted) {
+      notice(context, l.storageFailed, kind: NoticeKind.error);
+    }
+  }
 }
 
 class _Details extends ConsumerWidget {
@@ -119,7 +220,31 @@ class _Details extends ConsumerWidget {
     );
     final body = row == null
         ? Text(l.subGone)
-        : _SubscriptionCard(row: row, count: count);
+        : _SubscriptionCard(
+            row: row,
+            count: count,
+            changeAddress: () async {
+              // При успешной замене ключ секрета меняется. Старую карточку
+              // закрываем из родительского окна, которое переживает замену.
+              final clean = await showSubscriptionAddressDialog(
+                context,
+                row,
+                ref.read(subscriptionRepositoryProvider),
+                ref.read(vpnEngineProvider),
+              );
+              if (clean == null ||
+                  !context.mounted ||
+                  ModalRoute.of(context)?.isCurrent != true) {
+                return;
+              }
+              notice(
+                context,
+                clean ? l.replaceDone : l.backupCleanup,
+                kind: clean ? NoticeKind.success : NoticeKind.error,
+              );
+              Navigator.pop(context);
+            },
+          );
     return SurfaceDialog(
       key: const Key('subscription-details'),
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
@@ -317,18 +442,30 @@ class _RemoveSubscriptionState extends ConsumerState<_RemoveSubscription> {
 }
 
 class _SubscriptionCard extends ConsumerStatefulWidget {
-  const _SubscriptionCard({required this.row, required this.count});
+  const _SubscriptionCard({
+    required this.row,
+    required this.count,
+    required this.changeAddress,
+  });
   final SubscriptionRow row;
   final int count;
+  final Future<void> Function() changeAddress;
   @override
   ConsumerState<_SubscriptionCard> createState() => _SubscriptionCardState();
 }
 
 class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
   bool busy = false;
-  Future<void> run(Future<void> Function() action) async {
+  bool _progress = false;
+  Future<void> run(
+    Future<void> Function() action, {
+    bool progress = true,
+  }) async {
     if (busy) return;
-    setState(() => busy = true);
+    setState(() {
+      busy = true;
+      _progress = progress;
+    });
     try {
       await action();
     } on SubscriptionFailure catch (f) {
@@ -353,6 +490,11 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final r = widget.row;
+    final sources =
+        ref.watch(subscriptionsProvider).value ?? const <SubscriptionRow>[];
+    final index = sources.indexWhere(
+      (s) => s.id == r.id && s.urlSecretKey == r.urlSecretKey,
+    );
     final repo = ref.read(subscriptionRepositoryProvider);
     final error = SubscriptionFailureCode.values
         .where((v) => v.name == r.lastError)
@@ -361,6 +503,9 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
     final c = theme.colorScheme;
     final support = providerLink(r.supportUrl);
     final page = providerLink(r.webPageUrl);
+    final hidden =
+        ref.watch(optionProvider(SubscriptionHeaders.hideUrlKey(r.id))).value ==
+        'on';
     Future<void> inspect() async {
       final db = ref.read(appDatabaseProvider);
       final response = await repo.inspect(r.id);
@@ -394,8 +539,10 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
         SubscriptionFormat.xrayJsonObject => 'JSON',
         SubscriptionFormat.plainLinks => l.inspectPlain,
         SubscriptionFormat.base64Links => 'Base64',
+        SubscriptionFormat.wireguardConfig => 'WireGuard (.conf)',
       };
       final lines = [
+        if (response.viaFallback) l.fallbackUsed,
         l.inspectStored(saved.length, countRules(saved), before.length),
         l.inspectResponse(received.length, countRules(received), nodes.length),
         l.inspectFormat([format, ?response.contentType].join(' · ')),
@@ -526,7 +673,7 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
               style: TextStyle(color: c.error),
             ),
           ),
-        if (busy) const LinearProgressIndicator(),
+        if (busy && _progress) const LinearProgressIndicator(),
         const SizedBox(height: 16),
         LayoutBuilder(
           builder: (context, box) {
@@ -564,6 +711,81 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
                 title: Text(l.inspectSubscription),
                 subtitle: Text(l.inspectNote),
                 onTap: busy ? null : () => run(inspect),
+              ),
+              ListTile(
+                key: const Key('subscription-options'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                leading: Icon(
+                  Icons.settings_outlined,
+                  size: 21,
+                  color: c.secondary,
+                ),
+                title: Text(l.providerOptionsTitle),
+                subtitle: Text(l.providerOptionsHint),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+                onTap: busy ? null : () => openProviderOptions(context, r),
+              ),
+              SubscriptionScheduleTile(initial: r, enabled: !busy),
+              ListTile(
+                key: const Key('subscription-replace'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                leading: Icon(
+                  Icons.edit_note_rounded,
+                  size: 21,
+                  color: c.secondary,
+                ),
+                title: Text(l.replaceAddress),
+                subtitle: Text(l.replaceHint),
+                trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+                onTap: busy
+                    ? null
+                    : () => run(widget.changeAddress, progress: false),
+              ),
+              FallbackAddressTile(source: r, repository: repo, enabled: !busy),
+              if (r.routingHint != null)
+                ProviderDetails(
+                  source: r,
+                  repository: repo,
+                  run: busy ? null : (action) => run(action, progress: false),
+                ),
+              if (index >= 0 && sources.length > 1)
+                ListTile(
+                  key: const Key('subscription-order'),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  leading: Icon(
+                    Icons.swap_vert_rounded,
+                    size: 21,
+                    color: c.secondary,
+                  ),
+                  title: Text(l.providerOptionsOrder),
+                  subtitle: Text(
+                    l.providerOptionsPosition(index + 1, sources.length),
+                  ),
+                  onTap: busy
+                      ? null
+                      : () =>
+                            _moveSource(context, ref, r, index, sources.length),
+                ),
+              ListTile(
+                key: const Key('subscription-share'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                leading: Icon(
+                  hidden ? Icons.lock_outline_rounded : Icons.devices_rounded,
+                  size: 21,
+                  color: c.secondary,
+                ),
+                title: Text(
+                  hidden ? l.providerPrivateTitle : l.providerOptionsShare,
+                ),
+                subtitle: Text(
+                  hidden ? l.providerPrivateHint : l.providerOptionsShareHint,
+                ),
+                onTap: busy
+                    ? null
+                    : () => run(
+                        () => shareSubscription(context, r, repo),
+                        progress: false,
+                      ),
               ),
               if (support != null)
                 link(support, l.supportAction, Icons.support_agent_rounded),
@@ -604,6 +826,9 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
                               context,
                               l.agentLabel,
                               r.userAgentOverride ?? '',
+                              valid: (text) =>
+                                  text.isEmpty ||
+                                  SubscriptionRepository.validAgent(text),
                             );
                             if (v != null && !v.contains(RegExp(r'[\r\n]'))) {
                               await db.subscriptionsDao.patch(

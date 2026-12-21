@@ -66,8 +66,17 @@ internal class StopGeneration {
     fun accepts(epoch: Long?) = epoch == null || epoch == current
 }
 
-internal fun validPolicy(mtu: Int, mode: String, apps: List<String>, own: String): Boolean {
-    if (mtu !in setOf(1280, 1380, 1400, 1420, 1500) || apps.any { it.isBlank() || it == own }) {
+// Оценка по локальному каналу, без отправки пакетов. 80 байт запаса на
+// инкапсуляцию. Нижняя граница совпадает с минимальным MTU IPv6.
+internal fun tunnelMtu(link: Int?, networkInterface: Int?): Int {
+    val size = listOfNotNull(link, networkInterface).filter { it in 1..65535 }.minOrNull()
+    return if (size == null) 1280 else (size - 80).coerceIn(1280, 1500)
+}
+
+internal fun validPolicy(mtu: Int, mode: String, apps: List<String>, own: String,
+                         automatic: Boolean = false): Boolean {
+    val validMtu = if (automatic) mtu in 1280..1500 else mtu in setOf(1280, 1380, 1400, 1420, 1500)
+    if (!validMtu || apps.any { it.isBlank() || it == own }) {
         return false
     }
     return when (mode) {
@@ -110,6 +119,27 @@ internal fun groupMode(
         if (validated) GroupMode.WATCH_PROVIDER else GroupMode.MOBILE
     wifi && !cellular && metered && !validated -> GroupMode.WATCH_PROVIDER
     else -> GroupMode.PROVIDER
+}
+
+// Используем уже существующие отсчёты статистики. После сна нужна одна
+// сверка адресов, даже если ОС не прислала onLinkPropertiesChanged.
+internal class PathChecks {
+    enum class Read { SKIP, NETWORK, ADDRESSES }
+    private var next = 0L
+    private var screenOn = true
+
+    fun force() { next = 0L }
+
+    fun poll(now: Long, interactive: Boolean): Read {
+        val woke = !screenOn && interactive
+        screenOn = interactive
+        if (!woke && now < next) return Read.SKIP
+        // Если процесс проспал всю паузу, отсчёта с выключенным экраном
+        // могло не быть. Штатный интервал статистики не превышает 15 с.
+        val refresh = next == 0L || woke || (interactive && now - next >= 20_000)
+        next = now + 2_500
+        return if (refresh) Read.ADDRESSES else Read.NETWORK
+    }
 }
 
 // Все вызовы, включая отложенные, выполняются на одном потоке службы.
@@ -183,6 +213,33 @@ internal class NetworkHandover<T : Any>(
         if (current != null && current != settled) return
         val known = (current ?: settled)?.takeIf { it.network == network }
         update(known?.copy(cellular = cellular) ?: Path(network, cellular))
+    }
+
+    // У некоторых прошивок activeNetwork указывает на сам VPN.
+    // physical возвращает признак сотовой сети или null для непригодного
+    // интерфейса. Порядок нескольких доступных сетей не задаёт приоритет.
+    fun inspect(
+        active: T?,
+        refreshAddresses: Boolean,
+        physical: (T) -> Boolean?,
+        available: () -> List<T>,
+        localAddresses: (T) -> Set<InetAddress>?,
+    ) {
+        val known = currentNetwork
+        if (active != null && active != known) {
+            val mobile = physical(active)
+            if (mobile != null) {
+                reconcile(active, mobile)
+                return
+            }
+        }
+        if (known != null && (active == known || physical(known) != null)) {
+            if (refreshAddresses) localAddresses(known)?.let { addresses(known, it) }
+            return
+        }
+        val only = available().mapNotNull { n -> physical(n)?.let { n to it } }.singleOrNull()
+        if (only != null) reconcile(only.first, only.second)
+        else if (known != null) lost(known)
     }
 
     private fun update(next: Path<T>) {

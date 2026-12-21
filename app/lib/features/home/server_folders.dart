@@ -266,6 +266,7 @@ Future<void> configureServerList(
   required bool aura,
   SubscriptionRow? subscription,
   ServerChoiceAction? automatic,
+  ServerChoiceAction? filter,
   bool fast = false,
 }) async {
   final l = AppLocalizations.of(context);
@@ -281,8 +282,11 @@ Future<void> configureServerList(
   }
   if (!context.mounted) return;
   String? option(String key) => prefs[key];
-  final general =
-      ServerSort.parse(option(ServerSort.key)) ?? ServerSort.provider;
+  final global = ServerSort.parse(option(ServerSort.key));
+  final recommended = subscription == null || global != null
+      ? null
+      : ServerSort.parse(option(ServerSort.recommendation(subscription.id)));
+  final general = ServerSort.resolve(global: global, recommended: recommended);
   final sortKey = subscription == null
       ? ServerSort.key
       : ServerSort.forSubscription(subscription.id);
@@ -294,8 +298,10 @@ Future<void> configureServerList(
     original,
     option('ui.listDensity') ?? 'regular',
     general: general,
+    providerDefault: recommended != null,
     subscriptionName: subscription?.name,
     automatic: automatic,
+    filter: filter,
     fast: fast,
     available: available,
     aura: aura,
@@ -339,6 +345,8 @@ Future<ListOptions?> listOptions(
   required Set<int> available,
   required String? orderValue,
   required String? hiddenValue,
+  bool providerDefault = false,
+  ServerChoiceAction? filter,
 }) {
   final l = AppLocalizations.of(context);
   final labels = folderLabels(l, aura);
@@ -417,6 +425,21 @@ Future<ListOptions?> listOptions(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (filter != null)
+                      ListTile(
+                        key: const Key('servers-network-filter'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.filter_alt_outlined,
+                          color: colors.secondary,
+                        ),
+                        title: Text(filter.title),
+                        subtitle: Text(filter.hint),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          filter.run();
+                        },
+                      ),
                     if (automatic != null)
                       ListTile(
                         key: const Key('auto-pick-server'),
@@ -616,7 +639,11 @@ Future<ListOptions?> listOptions(
                         ),
                         contentPadding: EdgeInsets.zero,
                         title: Text(
-                          choice == null ? l.sortInherit : sorts[choice]!,
+                          choice != null
+                              ? sorts[choice]!
+                              : providerDefault
+                              ? l.sortRecommended
+                              : l.sortInherit,
                         ),
                         subtitle: choice == null ? Text(sorts[general]!) : null,
                         enabled: !fast,

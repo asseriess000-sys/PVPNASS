@@ -2,25 +2,81 @@ package online.pvpnass.client
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.Build
 import bridge.Bridge
 import org.json.JSONObject
+import java.net.NetworkInterface
 
 // Один набор проверок при выборе сервера и при восстановлении из плитки.
 // Пустой список allow означает весь телефон, поэтому такой профиль отклоняем.
 internal class AndroidPolicy private constructor(
     val mtu: Int,
+    val automatic: Boolean,
     val mode: String,
     val apps: List<String>,
+    val routes: RoutePlan,
 ) {
     companion object {
-        fun from(r: JSONObject, own: String): AndroidPolicy {
+        fun autoMtu(c: Context): Int = runCatching {
+            val cm = c.getSystemService(ConnectivityManager::class.java)
+            val network = cm.activeNetwork ?: return@runCatching 1280
+            val caps = cm.getNetworkCapabilities(network) ?: return@runCatching 1280
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@runCatching 1280
+            val link = cm.getLinkProperties(network) ?: return@runCatching 1280
+            val physical = link.interfaceName?.let { name ->
+                runCatching { NetworkInterface.getByName(name)?.mtu }.getOrNull()
+            }
+            val reported = if (Build.VERSION.SDK_INT >= 29) link.mtu else null
+            if (cm.activeNetwork == network) tunnelMtu(reported, physical) else 1280
+        }.getOrDefault(1280)
+
+        fun from(r: JSONObject, own: String, locked: Boolean = false): AndroidPolicy {
             val ids = r.getJSONArray("packages")
             val apps = List(ids.length()) { ids.getString(it) }
             val mtu = r.optInt("mtu", 1500)
+            val automatic = r.optBoolean("autoMtu")
             val mode = r.getString("mode")
-            require(validPolicy(mtu, mode, apps, own))
-            return AndroidPolicy(mtu, mode, apps)
+            require(validPolicy(mtu, mode, apps, own, automatic))
+            require(!r.optBoolean("wake") || !r.optBoolean("screenStop"))
+            validateLimits(r)
+            val raw = if (r.has("excludedRoutes")) r.getJSONArray("excludedRoutes") else null
+            require((raw?.length() ?: 0) <= 32)
+            val routes = RoutePlan.build(List(raw?.length() ?: 0) { raw!!.getString(it) },
+                r.optBoolean("excludeLan"), Build.VERSION.SDK_INT, locked)
+            return AndroidPolicy(mtu, automatic, mode, apps, routes)
+        }
+
+        private fun validateLimits(r: JSONObject) {
+            require(r.optInt("memoryLimit") in setOf(0, 40, 60, 80, 100, 150))
+            require(r.optInt("tcpLimit") in 0..65535 && r.optInt("udpLimit") in 0..65535)
+        }
+
+        fun configure(r: JSONObject) {
+            validateLimits(r)
+            require(Bridge.configureSession(r.optLong("memoryLimit"), r.optLong("tcpLimit"),
+                r.optLong("udpLimit")))
+        }
+
+        // Нулевой порт означает, что вход отключён. Оба порта могут
+        // использовать одну пару, однако каждому нужна своя проверка.
+        fun proxyAccess(raw: String): Map<String, Any>? {
+            if (raw.isEmpty()) return null
+            val access = JSONObject(raw)
+            return buildMap<String, Any> {
+                // Привязываем подтверждение раздачи к открытому сеансу
+                // даже при повторном использовании ручного имени и пароля.
+                put("session", android.os.SystemClock.elapsedRealtimeNanos())
+                for (port in listOf("socksPort", "httpPort")) {
+                    val number = access.get(port)
+                    if (number != 0) put(port, number)
+                }
+                for (name in listOf("user", "password", "httpUser", "httpPassword")) {
+                    if (access.has(name)) put(name, access.get(name))
+                }
+            }.also { require(SharePolicy.authenticated(it)) }
         }
 
         // Пока предыдущий VPN работает, читаем конфиг без core.New, портов
@@ -35,7 +91,8 @@ internal class AndroidPolicy private constructor(
                 VpnState.assets(c)
                 when {
                     VpnService.prepare(c) != null -> "permissionDenied"
-                    Bridge.prepare(r.getString("config")) == null -> "unsupportedProfile"
+                    Bridge.prepareVpn(r.getString("config"), policy.mtu.toLong(),
+                        policy.mtu.toLong()) == null -> "unsupportedProfile"
                     else -> null
                 }
             }
@@ -51,6 +108,10 @@ internal class AndroidPolicy private constructor(
 
         fun prepareProxy(c: Context, r: JSONObject): bridge.ProxyProfile? {
             if (r.optString("mode") != "proxy" || r.optJSONArray("packages")?.length() != 0) return null
+            validateLimits(r)
+            if (r.optBoolean("autoMtu") || r.optBoolean("excludeLan") ||
+                r.optBoolean("wake") || r.optBoolean("screenStop") ||
+                (r.optJSONArray("excludedRoutes")?.length() ?: 0) != 0) return null
             VpnState.assets(c)
             return Bridge.prepareProxy(r.getString("config"))
         }

@@ -15,6 +15,7 @@ import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/settings/log_view.dart';
 import 'package:pvpnass/features/settings/release_panel.dart';
+import 'package:pvpnass/features/settings/session_statistics.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
@@ -140,8 +141,31 @@ class AboutPanel extends ConsumerWidget {
           onTap: () => copy(contact),
         ),
         ListTile(
+          key: const Key('session-statistics'),
+          leading: const Icon(Icons.insights_rounded),
+          title: Text(l.statsTitle),
+          subtitle: Text(l.statsSubtitle),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => const SessionStatistics()),
+          ),
+        ),
+        ListTile(
+          key: const Key('tunnel-log'),
+          leading: const Icon(Icons.timeline_rounded),
+          title: Text(l.statsTunnelTitle),
+          subtitle: Text(l.statsTunnelHint),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(builder: (_) => const LogView(tunnelOnly: true)),
+          ),
+        ),
+        ListTile(
           leading: const Icon(Icons.description_outlined),
           title: Text(l.logsTitle),
+          subtitle: Text([l.statsRecording, l.statsRetention].join(' · ')),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => Navigator.push<void>(
             context,

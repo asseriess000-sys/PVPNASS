@@ -136,6 +136,17 @@ class QueryParams {
   final List<MapEntry<String, String>> _pairs;
   final Set<String> _consumed = {};
 
+  /// Для структурированных параметров важны и повторы, и пустые значения.
+  /// Выбор первой непустой строки скрыл бы неоднозначный набор заголовков.
+  List<String> takeAll(String key) {
+    final lower = key.toLowerCase();
+    _consumed.add(lower);
+    return [
+      for (final item in _pairs)
+        if (item.key.toLowerCase() == lower) item.value,
+    ];
+  }
+
   /// Значение параметра (первое непустое из синонимов) или null.
   String? get(String key, [List<String> aliases = const []]) {
     for (final k in [key, ...aliases]) {

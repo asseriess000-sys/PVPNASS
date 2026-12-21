@@ -1,4 +1,5 @@
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/settings/provider_options.dart';
 
 typedef ProbeOptions = ({
   String method,
@@ -8,8 +9,8 @@ typedef ProbeOptions = ({
   int timeout,
 });
 
-/// Сохраняем один набор условий для всех строк. Сравнивать времена
-/// первого запроса с прогретыми соединениями в рекомендациях нельзя.
+/// Метод и адрес можно изменить для отдельной подписки. Число проб и
+/// использование прогретого соединения остаются общими для всех строк.
 abstract final class ProbeSettings {
   static const method = 'ping.method';
   static const service = 'ping.service';
@@ -19,27 +20,68 @@ abstract final class ProbeSettings {
   static const mode = 'ping.mode';
   static const samples = 'ping.samples';
   static const timeout = 'ping.timeout';
+  static const display = 'ping.display';
+  static const displays = ['time', 'bars', 'both', 'dot', 'check'];
+  static const showTime = 'ping.showTime';
+  static bool validTarget(String text) {
+    if (text.length > 512 ||
+        !text.startsWith('https://') ||
+        !RegExp(r'^https://[a-z0-9.-]+(?:/[a-zA-Z0-9/._~-]*)?$')
+            .hasMatch(text)) {
+      return false;
+    }
+    final host = Uri.tryParse(text)?.host;
+    return host != null &&
+        host.length <= 253 &&
+        RegExp(r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
+            .hasMatch(host) &&
+        ![
+          '.local',
+          '.lan',
+          '.internal',
+          '.localhost',
+          '.home.arpa',
+        ].any(host.endsWith);
+  }
+
+  // Смена внешнего вида не должна стирать замер или прерывать текущую серию.
   static const Set<String> keys = {method, service, mode, samples, timeout};
   static const counts = [1, 3, 5];
   static const seconds = [5, 10, 20];
 
-  static Future<ProbeOptions> read(AppDatabase db) async {
-    final values = await db.settingsDao.all();
+  static Future<ProbeOptions> read(
+    AppDatabase db, {
+    int? subscriptionId,
+  }) async {
+    // У каждой пробы два чтения. Не загружаем многомегабайтные наборы
+    // маршрутов, оформление и параметры соседних подписок.
+    final relevant = {
+      ...keys,
+      if (subscriptionId != null) ProviderOptions.key(subscriptionId),
+    };
+    final rows = await (db.select(
+      db.appSettings,
+    )..where((s) => s.key.isIn(relevant))).get();
+    final values = ProviderOptions.effective({
+      for (final row in rows) row.key: row.value,
+    }, subscriptionId);
     int pick(String key, List<int> options) {
       final n = int.tryParse(values[key] ?? '');
       return n != null && options.contains(n) ? n : options[1];
     }
 
+    final target = values[service] ?? '';
+    final budget = int.tryParse(values[timeout] ?? '') ?? 10;
     return (
       method:
           methods.where((s) => s == values[method]).firstOrNull ??
           methods.first,
-      service:
-          services.where((s) => s == values[service]).firstOrNull ??
-          services.first,
+      service: services.contains(target) || validTarget(target)
+          ? target
+          : services.first,
       mode: modes.where((s) => s == values[mode]).firstOrNull ?? modes.first,
       samples: pick(samples, counts),
-      timeout: pick(timeout, seconds),
+      timeout: budget >= 1 && budget <= 20 ? budget : 10,
     );
   }
 

@@ -74,6 +74,10 @@ FailureText subscriptionFailureText(
     l.failSubUnknownFormatTitle,
     l.failSubUnknownFormatAction,
   ),
+  SubscriptionFailureCode.wireguardConfig => FailureText(
+    l.wireguardInvalid,
+    l.wireguardCorrect,
+  ),
   SubscriptionFailureCode.noServers => FailureText(
     l.failSubNoServersTitle,
     l.failSubNoServersAction,
@@ -146,5 +150,9 @@ FailureText importFailureText(AppLocalizations l, ImportFailureCode code) =>
       ImportFailureCode.unknownFormat => FailureText(
         l.failImportUnknownFormatTitle,
         l.failImportUnknownFormatAction,
+      ),
+      ImportFailureCode.wireguardConfig => FailureText(
+        l.wireguardInvalid,
+        l.wireguardCorrect,
       ),
     };

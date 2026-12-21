@@ -1,8 +1,57 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
+import 'package:pvpnass/domain/vpn/vpn_engine.dart';
+import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 
 enum _Protection { off, always, locked }
+
+/// При возвращении из системных настроек состояние могло измениться
+/// без перезапуска самого туннеля. До получения ответа берём снимок службы.
+final FutureProvider<bool> systemManagedVpnProvider =
+    FutureProvider.autoDispose<bool>((ref) async {
+      final engine = ref.watch(vpnEngineProvider);
+      if (engine is! AndroidVpnEngine) return false;
+      ref.watch(
+        sessionProvider.select(
+          (s) => (s.value?.nodeId, s.value?.phase, s.value?.alwaysOn),
+        ),
+      );
+      final session = engine.current;
+      if (engine.sessionMode == 'proxyOnly' ||
+          session.phase != VpnPhase.connected &&
+              session.phase != VpnPhase.connecting) {
+        return false;
+      }
+      final observer = AppLifecycleListener(
+        onResume: () {
+          if (ref.mounted) ref.invalidateSelf();
+        },
+      );
+      ref.onDispose(observer.dispose);
+      final status = await _readProtection();
+      return switch (status) {
+        _Protection.always || _Protection.locked => true,
+        _Protection.off => false,
+        null => session.alwaysOn,
+      };
+    });
+
+Future<void> openManagedVpnSettings(BuildContext context) async {
+  try {
+    final success = await AndroidVpnEngine.channel.invokeMethod<bool>(
+      'vpnSettings',
+    );
+    if (success == true) return;
+  } on Object {
+    // У некоторых оболочек нет системного экрана для отдельного VPN.
+  }
+  if (context.mounted) {
+    notice(context, AppLocalizations.of(context).alwaysManaged);
+  }
+}
 
 Future<_Protection?> _readProtection() async {
   try {

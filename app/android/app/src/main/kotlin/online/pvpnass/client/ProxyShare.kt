@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -24,7 +25,7 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
 
 // Внешние входы живут только в рамках текущего запуска. Конфиг Xray слушает
-// исключительно loopback и сам проверяет случайный пароль для обоих протоколов.
+// исключительно loopback и сам проверяет пароль для каждого протокола.
 internal object ProxyShare {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -44,16 +45,20 @@ internal object ProxyShare {
         val app = context.applicationContext as Application
         val access = VpnState.proxyAccess
         val peer = call.argument<String>("peer")
+        val gateway = call.argument<String>("gateway")
+        val ticket = call.argument<Number>("session")?.toLong()
         val enabled = call.argument<Boolean>("enabled") == true
         worker.execute {
             try {
                 if (call.method == "proxyShare") {
                     if (!enabled) stop()
-                    else if (access != null && peer != null) start(app, access, peer)
+                    else if (access != null && peer != null && ticket != null && ticket == access["session"]) {
+                        start(app, access, peer, gateway)
+                    }
                     else throw IllegalStateException()
                 }
                 val session = current
-                if (session != null && !session.valid()) expire(session)
+                if (session != null && !runCatching { session.valid() }.getOrDefault(false)) expire(session)
                 val response = current?.info() ?: emptyMap<String, Any>()
                 main.post { result.success(response) }
             } catch (_: IllegalArgumentException) {
@@ -71,19 +76,26 @@ internal object ProxyShare {
             cm.activeNetwork == network
     }
 
-    @Synchronized private fun start(app: Application, access: Map<String, Any>, peer: String) {
+    @Synchronized private fun start(app: Application, access: Map<String, Any>, peer: String, gateway: String?) {
         check(VpnState.proxyAccess === access && VpnState.snapshot["phase"] == "connected")
+        check(SharePolicy.authenticated(access))
         val cm = app.getSystemService(ConnectivityManager::class.java)
         val network = checkNotNull(cm.activeNetwork)
-        check(wifi(cm, network))
-        val addresses = checkNotNull(cm.getLinkProperties(network)).linkAddresses
-            .filter { it.address is Inet4Address && it.address.isSiteLocalAddress }
-        check(addresses.isNotEmpty())
-        val address = addresses.singleOrNull {
-            SharePolicy.allowed(it.address.hostAddress ?: "", it.prefixLength, peer)
-        } ?: throw IllegalArgumentException()
+        val share = if (gateway != null) {
+            val point = checkNotNull(Hotspot.resolve(cm, network, gateway))
+            require(SharePolicy.allowed(gateway, point.prefix, peer))
+            Session(app, cm, network, access, point.address, point.prefix, peer, point)
+        } else {
+            check(wifi(cm, network))
+            val addresses = checkNotNull(cm.getLinkProperties(network)).linkAddresses
+                .filter { it.address is Inet4Address && it.address.isSiteLocalAddress }
+            check(addresses.isNotEmpty())
+            val address = addresses.singleOrNull {
+                SharePolicy.allowed(it.address.hostAddress ?: "", it.prefixLength, peer)
+            } ?: throw IllegalArgumentException()
+            Session(app, cm, network, access, address.address, address.prefixLength, peer, null)
+        }
         stop()
-        val share = Session(app, cm, network, access, address.address, address.prefixLength, peer)
         try {
             current = share
             share.open()
@@ -95,7 +107,7 @@ internal object ProxyShare {
 
     private class Session(
         val app: Application, val cm: ConnectivityManager, val network: Network, val access: Map<String, Any>,
-        val host: InetAddress, val prefix: Int, val peer: String
+        val host: InetAddress, val prefix: Int, val peer: String, val point: Hotspot?,
     ) : ConnectivityManager.NetworkCallback(), Application.ActivityLifecycleCallbacks {
         private val sockets = ConcurrentHashMap.newKeySet<Socket>()
         private val listeners = mutableMapOf<String, ServerSocket>()
@@ -104,14 +116,34 @@ internal object ProxyShare {
         private val closed = AtomicBoolean()
         private val deadline = SystemClock.elapsedRealtime() + SharePolicy.durationMs
         private val timeout = Runnable { expire(this) }
+        private var unregisterPoint: (() -> Unit)? = null
+        private val hotspotLost = AtomicBoolean()
+        @Volatile private var pointValidUntil = 0L
+        private val verify = object : Runnable {
+            override fun run() {
+                worker.execute {
+                    if (!runCatching { valid() }.getOrDefault(false)) expire(this@Session)
+                    else if (!closed.get()) main.postDelayed(this, 1500)
+                }
+            }
+        }
 
         // Сверяем срок на каждом блоке в обе стороны без запросов к Android
         // о сети. Системные запросы остаются на границах соединения.
-        private fun live(): Boolean = !closed.get() && VpnState.proxyAccess === access &&
-            VpnState.snapshot["phase"] == "connected" && SystemClock.elapsedRealtime() < deadline
+        private fun live(): Boolean {
+            val now = SystemClock.elapsedRealtime()
+            return !closed.get() && VpnState.proxyAccess === access &&
+                VpnState.snapshot["phase"] == "connected" && now < deadline &&
+                (point == null || !hotspotLost.get() && now < pointValidUntil)
+        }
 
-        fun valid(): Boolean = live() &&
-            wifi(cm, network) && cm.getLinkProperties(network)?.let(::unchanged) == true
+        fun valid(): Boolean {
+            if (point == null) return live() &&
+                wifi(cm, network) && cm.getLinkProperties(network)?.let(::unchanged) == true
+            if (point != Hotspot.resolve(cm, network, checkNotNull(host.hostAddress))) return false
+            pointValidUntil = SystemClock.elapsedRealtime() + 3500
+            return live()
+        }
 
         override fun onActivityResumed(activity: Activity) {
             // Handler.postDelayed не учитывает глубокий сон. При возврате
@@ -125,8 +157,10 @@ internal object ProxyShare {
         override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
         override fun onActivityDestroyed(activity: Activity) {}
 
-        private fun unchanged(links: LinkProperties) = links.linkAddresses.any {
-            it.address == host && it.prefixLength == prefix
+        private fun unchanged(links: LinkProperties): Boolean {
+            if (point != null) return links.interfaceName == point.upstream &&
+                links.linkAddresses.map { it.address }.toSet() == point.addresses
+            return links.linkAddresses.any { it.address == host && it.prefixLength == prefix }
         }
 
         override fun onLost(network: Network) {
@@ -142,13 +176,24 @@ internal object ProxyShare {
         fun open() {
             app.registerActivityLifecycleCallbacks(this)
             cm.registerDefaultNetworkCallback(this)
+            if (point != null && Build.VERSION.SDK_INT >= 36) {
+                val watch = HotspotWatch(app, point.name) {
+                    hotspotLost.set(true)
+                    worker.execute { expire(this) }
+                }
+                unregisterPoint = { watch.close() }
+                watch.start()
+            }
+            check(valid())
             for (key in listOf("socksPort", "httpPort")) {
+                if (key !in access) continue
                 val server = ServerSocket()
                 listeners[key] = server
                 server.bind(InetSocketAddress(host, 0), 8)
             }
             check(valid())
             main.postDelayed(timeout, SharePolicy.durationMs)
+            if (point != null) main.postDelayed(verify, 1500)
             for ((key, server) in listeners) {
                 val port = access[key] as Int
                 threads.execute {
@@ -161,11 +206,13 @@ internal object ProxyShare {
             }
         }
 
-        fun info(): Map<String, Any> = mapOf(
-            "host" to checkNotNull(host.hostAddress), "peer" to peer,
-            "socksPort" to listeners.getValue("socksPort").localPort,
-            "httpPort" to listeners.getValue("httpPort").localPort
-        )
+        fun info(): Map<String, Any> = buildMap {
+            put("host", checkNotNull(host.hostAddress))
+            put("hotspot", point != null)
+            put("peer", peer)
+            put("seconds", ((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 999) / 1000)
+            for ((key, server) in listeners) put(key, server.localPort)
+        }
 
         private fun accept(remote: Socket, port: Int) {
             if (!live()) {
@@ -226,7 +273,9 @@ internal object ProxyShare {
         fun close() {
             if (!closed.compareAndSet(false, true)) return
             main.removeCallbacks(timeout)
-            app.unregisterActivityLifecycleCallbacks(this)
+            main.removeCallbacks(verify)
+            runCatching { unregisterPoint?.invoke() }
+            runCatching { app.unregisterActivityLifecycleCallbacks(this) }
             runCatching { cm.unregisterNetworkCallback(this) }
             for (s in listeners.values) runCatching { s.close() }
             for (s in sockets) runCatching { s.close() }

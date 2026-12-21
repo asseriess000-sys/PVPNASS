@@ -4,10 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/settings/probe_settings.dart';
+import 'package:pvpnass/domain/nodes/server_description.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/choose_server.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/home/latency_indicator.dart';
 import 'package:pvpnass/features/home/node_details.dart';
 import 'package:pvpnass/features/home/server_folders.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
@@ -50,7 +53,7 @@ class ServerTile extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final db = ref.read(appDatabaseProvider);
     final paired = group.balancer != null;
-    final balanced = group.balancer?.id == row.id;
+    final balanced = group.balancedOnly || group.balancer?.id == row.id;
     Future<void> write(Future<void> Function() action) async {
       try {
         await action();
@@ -103,18 +106,40 @@ class ServerTile extends ConsumerWidget {
         live &&
         MediaQuery.textScalerOf(context).scale(14) <= 18 &&
         MediaQuery.sizeOf(context).width >= 360;
+    final style =
+        homeOption(ref, ProbeSettings.display, row.subscriptionId) ?? 'time';
+    final now = DateTime.now();
+    final state = LatencySample(
+      delay,
+      row.lastDelayAt,
+      testing: testing,
+    ).status(now);
+    final hasResult = !testing && state != LatencyStatus.empty;
+    final reachable = state == LatencyStatus.reachable;
+    final captionDelay =
+        !badge && hasResult && compact && (!aura || largeText || pickFavorites);
+    final secondary = group.balancer;
+    final secondaryResult =
+        secondary != null &&
+        !balanced &&
+        !testing &&
+        (secondary.lastDelayMs != null || secondary.lastDelayAt != null);
     final caption = [
       ?status,
       if (balanced) l.balancedShort,
       if (testing)
         l.pingRunning
-      else if (!badge && compact && delay != null && (!aura || largeText))
-        l.delayValue(delay!)
-      else if (delay == null && row.lastDelayAt != null)
+      else if (state == LatencyStatus.failed && style != 'check')
         l.probeFailed,
-      if (!testing && !balanced && group.balancer?.lastDelayMs != null)
-        '${l.balancedProfile} · ${l.delayValue(group.balancer!.lastDelayMs!)}',
     ].join('  ·  ');
+    Widget indicator({String? label, TextStyle? textStyle}) => LatencyIndicator(
+      delay,
+      lastDelayAt: row.lastDelayAt,
+      subscriptionId: row.subscriptionId,
+      preview: style,
+      label: label,
+      style: textStyle ?? theme.textTheme.bodySmall,
+    );
     final tint = live ? signal : colors.secondary;
     Future<void> act(NodeAction action) async {
       if (action != NodeAction.ping) {
@@ -129,6 +154,7 @@ class ServerTile extends ConsumerWidget {
       context,
       row,
       active: locked,
+      testing: testing,
       canPing: measure != null && !testing,
       onAction: act,
     );
@@ -326,17 +352,34 @@ class ServerTile extends ConsumerWidget {
                                     separateFlag: true,
                                   ),
                                 ),
+                                if (ServerDescription.fromLink(row.rawSource)
+                                    case final description?)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      description,
+                                      maxLines: largeText ? 3 : 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ),
                                 const SizedBox(height: 2),
                                 ProfileLabels(row),
-                                if (caption.isNotEmpty) ...[
+                                if (caption.isNotEmpty || captionDelay) ...[
                                   const SizedBox(height: 3),
-                                  Row(
+                                  Wrap(
+                                    spacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
                                     children: [
-                                      if ((!aura || largeText) &&
-                                          !badge &&
-                                          !testing &&
-                                          compact &&
-                                          delay != null) ...[
+                                      if (captionDelay &&
+                                          style == 'time' &&
+                                          reachable)
                                         Icon(
                                           Icons.signal_cellular_alt,
                                           size: 15,
@@ -344,16 +387,36 @@ class ServerTile extends ConsumerWidget {
                                               ? signal
                                               : colors.error,
                                         ),
-                                        const SizedBox(width: 4),
-                                      ],
-                                      Flexible(
-                                        child: Text(
+                                      if (captionDelay) indicator(),
+                                      if (caption.isNotEmpty)
+                                        Text(
                                           caption,
                                           style: theme.textTheme.bodySmall
                                               ?.copyWith(
                                                 fontSize: mobile ? 11 : 12,
                                               ),
                                         ),
+                                    ],
+                                  ),
+                                ],
+                                if (secondaryResult) ...[
+                                  const SizedBox(height: 3),
+                                  Wrap(
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 4,
+                                    children: [
+                                      Text(
+                                        l.balancedProfile,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                      LatencyIndicator(
+                                        secondary.lastDelayMs,
+                                        lastDelayAt: secondary.lastDelayAt,
+                                        subscriptionId:
+                                            secondary.subscriptionId,
+                                        preview: style,
+                                        style: theme.textTheme.bodySmall,
                                       ),
                                     ],
                                   ),
@@ -365,7 +428,7 @@ class ServerTile extends ConsumerWidget {
                         if (aura &&
                             !pickFavorites &&
                             !testing &&
-                            (!badge || delay == null))
+                            (!badge || !hasResult))
                           SizedBox(
                             width: largeText || delay == null ? 48 : 56,
                             child: TextButton(
@@ -380,29 +443,24 @@ class ServerTile extends ConsumerWidget {
                               onPressed: measure == null
                                   ? null
                                   : () => act(NodeAction.ping),
-                              child: delay == null || largeText
+                              child: !hasResult || largeText
                                   ? Icon(
                                       Icons.replay_rounded,
                                       size: 17,
                                       semanticLabel: l.pingNode(row.name),
                                     )
-                                  : Text(
-                                      l.delayValue(delay!),
-                                      semanticsLabel: l.pingNodeAgain(
-                                        row.name,
-                                        delay!,
-                                      ),
-                                      textAlign: TextAlign.center,
-                                      style: theme.textTheme.bodySmall
+                                  : indicator(
+                                      label: l.pingNode(row.name),
+                                      textStyle: theme.textTheme.bodySmall
                                           ?.copyWith(
-                                            color: delay! < 150
+                                            color: reachable && delay! < 150
                                                 ? signal
                                                 : colors.error,
                                           ),
                                     ),
                             ),
                           ),
-                        if (badge && !testing && (!mobile || delay != null))
+                        if (badge && !testing && (!mobile || hasResult))
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -418,38 +476,40 @@ class ServerTile extends ConsumerWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  Icons.graphic_eq_rounded,
-                                  size: 16,
-                                  color: signal,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  [
-                                    if (!mobile) l.statusOn,
-                                    if (delay != null) l.delayValue(delay!),
-                                  ].join(' · '),
-                                  style: theme.textTheme.bodySmall?.copyWith(
+                                if (!hasResult ||
+                                    style == 'time' && reachable) ...[
+                                  Icon(
+                                    Icons.graphic_eq_rounded,
+                                    size: 16,
                                     color: signal,
                                   ),
-                                ),
+                                  const SizedBox(width: 4),
+                                ],
+                                if (!mobile)
+                                  Text(
+                                    !hasResult ? l.statusOn : '${l.statusOn} · ', // i18n-ignore separator
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: signal,
+                                    ),
+                                  ),
+                                if (hasResult)
+                                  indicator(
+                                    textStyle: theme.textTheme.bodySmall
+                                        ?.copyWith(color: signal),
+                                  ),
                               ],
                             ),
                           )
-                        else if (!aura &&
-                            !testing &&
-                            !compact &&
-                            delay != null) ...[
-                          Icon(
-                            Icons.signal_cellular_alt,
-                            size: 16,
-                            color: delay! < 150 ? signal : colors.error,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            l.delayValue(delay!),
-                            style: theme.textTheme.bodySmall,
-                          ),
+                        else if (!aura && !compact && hasResult) ...[
+                          if (style == 'time' && reachable) ...[
+                            Icon(
+                              Icons.signal_cellular_alt,
+                              size: 16,
+                              color: delay! < 150 ? signal : colors.error,
+                            ),
+                            const SizedBox(width: 5),
+                          ],
+                          indicator(),
                         ],
                         if (!aura &&
                             !pickFavorites &&
@@ -505,13 +565,28 @@ class ServerTile extends ConsumerWidget {
                                               l.profileLink
                                             else
                                               l.balancedProfile,
-                                            if (option.lastDelayMs
-                                                case final ms?)
-                                              l.delayValue(ms)
-                                            else if (option.lastDelayAt != null)
-                                              l.probeFailed,
+                                            if (option.lastDelayAt == null &&
+                                                option.lastDelayMs != null)
+                                              l.delayValue(option.lastDelayMs!),
                                           ].join(' · '),
                                         ),
+                                        if (option.lastDelayAt != null)
+                                          Builder(
+                                            builder: (context) {
+                                              final sample = LatencySample(
+                                                option.lastDelayMs,
+                                                option.lastDelayAt,
+                                              );
+                                              return Text(
+                                                sample.describe(
+                                                  context,
+                                                  sample.status(DateTime.now()),
+                                                ),
+                                                style:
+                                                    theme.textTheme.bodySmall,
+                                              );
+                                            },
+                                          ),
                                         Text(
                                           profileFields(option)
                                               .where((field) => field != 'JSON')
@@ -570,7 +645,7 @@ class ServerTile extends ConsumerWidget {
                           ),
                         if (live &&
                             !pickFavorites &&
-                            (!badge || mobile && delay == null))
+                            (!badge || mobile && !hasResult))
                           Padding(
                             padding: const EdgeInsets.only(right: 12),
                             child: Icon(

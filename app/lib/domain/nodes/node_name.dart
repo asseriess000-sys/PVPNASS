@@ -1,3 +1,5 @@
+import 'package:pvpnass/domain/nodes/server_description.dart';
+
 /// Разбор имени узла для отображения и сортировки (§5.6: «нормализовать
 /// только для отображения/сортировки» — исходное имя не меняем).
 ///
@@ -12,7 +14,9 @@ class NodeName {
   factory NodeName.parse(String name) {
     final codes = <String>[];
     final rest = StringBuffer();
-    final runes = name.runes.toList();
+    // У старых импортов в имени могла сохраниться ещё и закодированная подпись.
+    final title = ServerDescription.title(name);
+    final runes = title.runes.toList();
     for (var i = 0; i < runes.length; i++) {
       final r = runes[i];
       if (_isRegional(r) && i + 1 < runes.length && _isRegional(runes[i + 1])) {
@@ -27,7 +31,7 @@ class NodeName {
       }
       rest.writeCharCode(r);
     }
-    final display = name.trim().replaceAll(_spaces, ' ');
+    final display = title.trim().replaceAll(_spaces, ' ');
     final sortKey = rest
         .toString()
         .replaceAll(_decorations, ' ')

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -7,17 +9,25 @@ import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/vpn/android_proxy.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
+import 'package:pvpnass/data/vpn/windows/windows_vpn_engine.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
+import 'package:pvpnass/features/home/active_check_button.dart';
+import 'package:pvpnass/features/home/active_outbounds.dart';
+import 'package:pvpnass/features/home/android_session_readings.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/home/latency_indicator.dart';
 import 'package:pvpnass/features/home/node_details.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/features/home/vpn_error_text.dart';
+import 'package:pvpnass/features/settings/android_vpn_protection.dart';
 import 'package:pvpnass/features/settings/proxy_access.dart';
+import 'package:pvpnass/features/settings/windows_proxy_access.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/seasonal/seasonal_sky.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
@@ -30,10 +40,12 @@ class ConnectionCard extends ConsumerWidget {
   const ConnectionCard({
     required this.node,
     required this.actions,
+    this.quickBar,
     this.hasPendingAction = false,
     this.subscription,
     this.openServers,
     this.pingCurrent,
+    this.testingCurrent = false,
     this.delay,
     this.balanced = false,
     this.waitingForReply = false,
@@ -41,9 +53,11 @@ class ConnectionCard extends ConsumerWidget {
     super.key,
   });
   final Widget actions;
+  final Widget? quickBar;
   final bool hasPendingAction;
   final VoidCallback? openServers;
   final VoidCallback? pingCurrent;
+  final bool testingCurrent;
   final SubscriptionRow? subscription;
   final int? delay;
   final bool balanced;
@@ -70,23 +84,43 @@ class ConnectionCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final engine = ref.watch(vpnEngineProvider);
     // Секундные обновления скорости нужны только строке статистики.
-    ref.watch(sessionProvider.select((s) => (s.value?.phase, s.value?.error)));
+    ref.watch(
+      sessionProvider.select(
+        (s) => (s.value?.phase, s.value?.error, s.value?.alwaysOn),
+      ),
+    );
     final session = engine.current;
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final phase = session.phase;
-    final proxyOnly =
-        engine is AndroidVpnEngine &&
+    final winPorts =
+        engine is WindowsVpnEngine &&
         (phase == VpnPhase.connected || phase == VpnPhase.disconnecting
-            ? engine.sessionMode == 'proxyOnly'
-            : ref.watch(optionProvider(AndroidProxy.modeKey)).value == 'proxy');
-    final mode = proxyOnly
+            ? engine.sessionMode == 'ports'
+            : ref.watch(optionProvider('vpn.mode')).value == 'ports');
+    final proxyOnly =
+        winPorts ||
+        engine is AndroidVpnEngine &&
+            (phase == VpnPhase.connected || phase == VpnPhase.disconnecting
+                ? engine.sessionMode == 'proxyOnly'
+                : ref.watch(optionProvider(AndroidProxy.modeKey)).value ==
+                      'proxy');
+    final combined =
+        engine is AndroidVpnEngine &&
+        !proxyOnly &&
+        (phase == VpnPhase.connected
+            ? engine.hasLocalProxy
+            : ref.watch(optionProvider(AndroidProxy.modeKey)).value ==
+                  AndroidProxy.combined);
+    final mode = winPorts
+        ? 'ports'
+        : proxyOnly
         ? 'proxyOnly'
         : engine is SessionEngine
         ? engine.sessionMode ?? ref.watch(optionProvider('vpn.mode')).value
         : null;
     final modeLabel = switch (mode) {
-      'android' => l.androidMode,
+      'android' => combined ? l.combinedMode : l.androidMode,
       'proxyOnly' => l.proxyOnly,
       'tun' => l.tunMode,
       'ports' => l.portsMode,
@@ -100,17 +134,23 @@ class ConnectionCard extends ConsumerWidget {
                       'off')
         : null;
     final running = phase == VpnPhase.connected || phase == VpnPhase.connecting;
-    final label = switch (phase) {
-      VpnPhase.disconnected when proxyOnly => l.proxyStopped,
-      VpnPhase.connected when proxyOnly =>
-        waitingForReply ? l.proxyNoReply : l.proxyRunning,
-      VpnPhase.disconnected => l.statusOff,
-      VpnPhase.connecting => l.statusBusy,
-      VpnPhase.connected => waitingForReply ? l.statusNoReply : l.statusOn,
-      VpnPhase.disconnecting => l.statusStopping,
-      VpnPhase.error => vpnErrorText(l, session.error, mode),
-    };
+    final managed =
+        running &&
+        !proxyOnly &&
+        engine is AndroidVpnEngine &&
+        (ref.watch(systemManagedVpnProvider).value ?? session.alwaysOn);
+    final label = connectionStatusText(
+      l,
+      session,
+      proxyOnly: proxyOnly,
+      waiting: waitingForReply,
+      mode: mode,
+    );
     void toggle() {
+      if (managed) {
+        unawaited(openManagedVpnSettings(context));
+        return;
+      }
       if (running) {
         engine.disconnect();
         return;
@@ -136,10 +176,19 @@ class ConnectionCard extends ConsumerWidget {
     final signal = theme.brightness == Brightness.dark
         ? PvColors.signal
         : PvLightColors.signal;
-    final size = compact ? (small ? 116.0 : 156.0) : 158.0;
+    final condensed =
+        homeOption(ref, 'ui.compactPower', node?.subscriptionId ?? sub?.id) ==
+        'on';
+    final style = ref.watch(studioProvider);
+    final size = condensed
+        ? 78.0
+        : compact
+        ? (small ? 116.0 : 156.0)
+        : 158.0;
     if (ref.watch(auraProvider) && (!compact || openServers != null)) {
       return _AuraConnection(
         card: this,
+        managed: managed,
         proxyOnly: proxyOnly,
         phase: phase,
         label: label,
@@ -208,7 +257,7 @@ class ConnectionCard extends ConsumerWidget {
         const _SessionClock(),
         SizedBox(height: compact ? 12 : 16),
         SizedBox.square(
-          dimension: size,
+          dimension: size * buttonSize(style),
           child: FittedBox(
             child: Container(
               padding: const EdgeInsets.all(8),
@@ -220,18 +269,24 @@ class ConnectionCard extends ConsumerWidget {
                   ),
                 ),
               ),
-              child: PowerEffect(
+              child: SeasonPower(
+                style: style,
                 phase: phase,
-                label: proxyOnly
-                    ? (running ? l.proxyStop : l.proxyStart)
-                    : running
-                    ? l.disconnectAction
-                    : l.connectAction,
-                onPressed:
-                    phase == VpnPhase.disconnecting ||
-                        (!running && node == null)
-                    ? null
-                    : toggle,
+                child: PowerEffect(
+                  phase: phase,
+                  label: managed
+                      ? l.sysVpn
+                      : proxyOnly
+                      ? (running ? l.proxyStop : l.proxyStart)
+                      : running
+                      ? l.disconnectAction
+                      : l.connectAction,
+                  onPressed:
+                      phase == VpnPhase.disconnecting ||
+                          (!running && node == null)
+                      ? null
+                      : toggle,
+                ),
               ),
             ),
           ),
@@ -268,8 +323,21 @@ class ConnectionCard extends ConsumerWidget {
           ),
         ),
         SizedBox(height: compact ? 4 : 10),
-        if (connected) _LiveRates(compact: compact),
-        if (proxyOnly && connected)
+        if (managed)
+          Text(
+            l.alwaysOpen,
+            style: theme.textTheme.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+        if (connected) const _LiveMemory(),
+        if (connected &&
+            ref.watch(optionProvider('ui.showSpeed')).value != 'off')
+          _LiveRates(compact: compact),
+        if (connected) const ActiveOutbounds(),
+        if (connected) ActiveCheckButton(node),
+        if (winPorts && connected)
+          const WindowsProxyAccess()
+        else if ((proxyOnly || combined) && connected)
           const ProxyAccessButton()
         else
           recoveryAction(context),
@@ -281,6 +349,7 @@ class ConnectionCard extends ConsumerWidget {
       open: openServers,
       delay: delay,
       ping: pingCurrent,
+      testing: testingCurrent,
       balanced: balanced,
     );
     final summary = sub == null
@@ -341,6 +410,41 @@ class _LiveRates extends ConsumerStatefulWidget {
   final bool compact;
   @override
   ConsumerState<_LiveRates> createState() => _LiveRatesState();
+}
+
+// Riverpod не экспортирует тип фабрики параметризованного провайдера.
+// ignore: specify_nonobvious_property_types
+final _coreMemory = StreamProvider.autoDispose.family<int?, int>(
+  (ref, node) => sessionReadings<int>(
+    ref,
+    node,
+    period: 5,
+    load: () async {
+      final values = await AndroidVpnEngine.channel
+          .invokeMapMethod<String, int>('coreStats', node);
+      return values?['memoryMiB'];
+    },
+  ),
+);
+
+class _LiveMemory extends StatelessWidget {
+  const _LiveMemory();
+
+  @override
+  Widget build(BuildContext context) => AndroidSessionReading(
+    setting: 'ui.memory',
+    builder: (context, ref, node) {
+      final memory = ref.watch(_coreMemory(node)).value;
+      if (memory == null) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text(
+          AppLocalizations.of(context).tunnelMemoryValue(memory),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
+    },
+  );
 }
 
 class _LiveRatesState extends ConsumerState<_LiveRates> {
@@ -457,7 +561,7 @@ class _SessionClock extends ConsumerWidget {
     final seconds = (phase ?? current.phase) == VpnPhase.connected
         ? elapsed ?? current.seconds
         : 0;
-    final value = _elapsed(seconds);
+    final value = sessionElapsed(seconds);
     return Text(
       value,
       semanticsLabel: [
@@ -471,12 +575,6 @@ class _SessionClock extends ConsumerWidget {
       ),
     );
   }
-
-  static String _elapsed(int seconds) => [
-    seconds ~/ 3600,
-    seconds ~/ 60 % 60,
-    seconds % 60,
-  ].map((v) => v.toString().padLeft(2, '0')).join(':');
 }
 
 class _RateChart extends CustomPainter {
@@ -533,11 +631,13 @@ class _CurrentServer extends ConsumerWidget {
     required this.open,
     required this.delay,
     required this.ping,
+    required this.testing,
     required this.balanced,
   });
   final ServerNodeRow? row;
   final VoidCallback? open;
   final VoidCallback? ping;
+  final bool testing;
   final int? delay;
   final bool balanced;
 
@@ -604,8 +704,7 @@ class _CurrentServer extends ConsumerWidget {
               ),
             ),
             if (current != null) ...[
-              if (delay == null ||
-                  compact && MediaQuery.textScalerOf(context).scale(14) > 18)
+              if (!testing && delay == null && current.lastDelayAt == null)
                 IconButton(
                   key: const Key('ping-current'),
                   onPressed: ping,
@@ -615,7 +714,23 @@ class _CurrentServer extends ConsumerWidget {
                 TextButton(
                   key: const Key('ping-current'),
                   onPressed: ping,
-                  child: Text(l.delayValue(delay!)),
+                  style: compact
+                      ? TextButton.styleFrom(
+                          minimumSize: const Size.square(48),
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                        )
+                      : null,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: compact ? 48 : 100),
+                    child: LatencyIndicator(
+                      delay,
+                      lastDelayAt: current.lastDelayAt,
+                      subscriptionId: current.subscriptionId,
+                      testing: testing,
+                      longPress: true,
+                      label: l.pingNode(current.name),
+                    ),
+                  ),
                 ),
               IconButton(
                 key: const Key('favorite-current'),

@@ -75,14 +75,9 @@ class ProxyService : Service() {
                 // Данные профиля нужны до запуска. В памяти службы остаются
                 // только подписи для уведомления и локальные данные доступа.
                 r.remove("config")
-                val access = JSONObject(profile.access())
-                val local = mapOf(
-                    "socksPort" to access.getInt("socksPort"),
-                    "httpPort" to access.getInt("httpPort"),
-                    "user" to access.getString("user"),
-                    "password" to access.getString("password"),
-                )
+                val local = checkNotNull(AndroidPolicy.proxyAccess(profile.access()))
                 if (!VpnState.stops.accepts(epoch)) return@execute finish(null)
+                AndroidPolicy.configure(r)
                 val error = profile.start()
                 if (error.isNotEmpty()) return@execute finish(error)
                 running = true
@@ -123,7 +118,7 @@ class ProxyService : Service() {
                     up = u, down = d, sentBytes = up, receivedBytes = down)
                 show(u, d)
                 sampleIn(sampleInterval(VpnState.visible, power.isInteractive,
-                    LastSession.prefs(this).getBoolean("android.showSpeed", true)))
+                    LastSession.prefs(this).usesSpeed()))
             } catch (_: Exception) {
                 finish("connectionLost")
             }
@@ -132,8 +127,10 @@ class ProxyService : Service() {
 
     private fun show(up: Long?, down: Long?) {
         val prefs = LastSession.prefs(this)
-        val speed = prefs.getBoolean("android.showSpeed", true)
-        val next = listOf(speed, if (speed) up ?: -1L else 0L, if (speed) down ?: -1L else 0L,
+        val speed = prefs.usesSpeed()
+        val next = listOf(prefs.getBoolean("android.showSpeed", true),
+            prefs.getBoolean("android.showSpeedIcon", false),
+            if (speed) up ?: -1L else 0L, if (speed) down ?: -1L else 0L,
             prefs.getBoolean("android.showServer", true), prefs.getBoolean("android.showDelay", false),
             prefs.getBoolean("android.showSwitch", true))
         if (next != lastDisplay && refreshNotification {
@@ -143,6 +140,7 @@ class ProxyService : Service() {
 
     private fun finish(error: String?) {
         val old = request
+        if (running) VpnState.finishCounters()
         if (old != null) VpnState.emit("disconnecting", old)
         VpnState.proxyAccess = null
         VpnState.refreshStats = null

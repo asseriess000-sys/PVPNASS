@@ -7,14 +7,34 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 )
 
-// Только фиксированный HTTPS-адрес. Адрес и пароль локального входа берём
-// из запущенного сеанса, а не из запроса измерения.
+// Пользовательский адрес однозначно задаёт HTTPS-ресурс на стандартном
+// порту. Не принимаем пароли, IP-литералы и параметры со скрытыми токенами.
 const probeURL = "https://www.gstatic.com/generate_204"
+
+var publicName = regexp.MustCompile("^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$")
+
+func validTarget(raw string) bool {
+	if len(raw) > 512 || !strings.HasPrefix(raw, "https://") || strings.ContainsAny(raw, "?#@\\% \t\r\n") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host != u.Hostname() || len(u.Host) > 253 || u.EscapedPath() != u.Path || !publicName.MatchString(u.Host) {
+		return false
+	}
+	for _, local := range []string{".local", ".lan", ".internal", ".localhost", ".home.arpa"} {
+		if strings.HasSuffix(u.Host, local) {
+			return false
+		}
+	}
+	return true
+}
 
 type Options struct {
 	Mode     string `json:"mode"`
@@ -27,20 +47,26 @@ type Options struct {
 
 func (o Options) Valid() bool {
 	return (o.Method == "" || o.Method == "GET" || o.Method == "HEAD") &&
-		(o.Service == "" || o.Service == "google" || o.Service == "cloudflare" || o.Service == "apple") &&
+		(o.Service == "" || o.Service == "google" || o.Service == "cloudflare" || o.Service == "apple" || validTarget(o.Service)) &&
 		(o.Mode == "fresh" || o.Mode == "keepAlive" || o.Mode == "double") &&
 		(o.Samples == 1 || o.Samples == 3 || o.Samples == 5) &&
-		(o.Timeout == 5 || o.Timeout == 10 || o.Timeout == 20)
+		o.Timeout >= 1 && o.Timeout <= 20
 }
 
 func Measure(ctx context.Context, transport http.RoundTripper, o Options, now func() time.Time) (int, error) {
 	target, status := probeURL, 204
 	switch o.Service {
+	case "", "google":
 	case "cloudflare":
 		target = "https://cp.cloudflare.com/generate_204"
 	case "apple":
 		target = "https://captive.apple.com/hotspot-detect.html"
 		status = 200
+	default:
+		if !validTarget(o.Service) {
+			return 0, errors.New("invalid probe service")
+		}
+		target, status = o.Service, 0
 	}
 	method := o.Method
 	if method == "" {
@@ -102,6 +128,11 @@ func Measure(ctx context.Context, transport http.RoundTripper, o Options, now fu
 		retry = false
 		elapsed := now().Sub(start)
 		valid := res.StatusCode == status
+		if status == 0 {
+			// Дочитываем только небольшой ответ, чтобы сохранить Keepalive.
+			n, readErr := io.Copy(io.Discard, io.LimitReader(res.Body, 65537))
+			valid = readErr == nil && n <= 65536 && res.StatusCode >= 200 && res.StatusCode < 300
+		}
 		if valid && status == 200 && method == "GET" {
 			body, readErr := io.ReadAll(io.LimitReader(res.Body, 4097))
 			valid = readErr == nil && len(body) <= 4096 && strings.Contains(string(body), "Success")

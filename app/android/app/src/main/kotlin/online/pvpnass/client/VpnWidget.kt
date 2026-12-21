@@ -1,11 +1,14 @@
 package online.pvpnass.client
 
+import android.app.Activity
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.widget.RemoteViews
 
 /** A navigation shortcut. No VPN start, credentials or profile names on the launcher. */
@@ -17,6 +20,20 @@ class VpnWidget : AppWidgetProvider() {
     companion object {
         const val HOME = "online.pvpnass.client.HOME"
         const val SERVERS = "online.pvpnass.client.SERVERS"
+
+        // true означает лишь передачу запроса лаунчеру. Решение принимает
+        // пользователь в системном диалоге. Ни профиль, ни ссылки не нужны.
+        fun requestPin(activity: Activity): Boolean = runCatching {
+            if (Build.VERSION.SDK_INT < 26 || activity.isFinishing || activity.isDestroyed ||
+                !activity.hasWindowFocus() ||
+                activity.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+                return@runCatching false
+            }
+            val manager = AppWidgetManager.getInstance(activity) ?: return@runCatching false
+            manager.isRequestPinAppWidgetSupported && manager.requestPinAppWidget(
+                ComponentName(activity, VpnWidget::class.java), null, null)
+        }.getOrDefault(false)
+
         fun shortcut(c: Context, servers: Boolean): PendingIntent {
             val intent = Intent(c, MainActivity::class.java)
                 .setAction(if (servers) SERVERS else HOME)

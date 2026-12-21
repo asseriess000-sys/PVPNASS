@@ -70,6 +70,9 @@ if ($Platform -eq 'android') {
         if ($Mode -eq 'release') {
             foreach ($abi in 'arm64-v8a','armeabi-v7a','x86_64') {
                 $apk = "build\app\outputs\flutter-apk\app-$abi-release.apk"
+                if ((Get-Item -LiteralPath $apk).Length -gt 128MB) {
+                    throw "APK exceeds the download limit in deployed PVPNASS clients (128 MiB): $abi"
+                }
                 Run (Join-Path $env:ANDROID_HOME 'build-tools\36.1.0\apksigner.bat') @('verify',$apk)
                 Get-FileHash $apk
             }
@@ -102,6 +105,7 @@ if ($Mode -eq 'release') {
     if ((Get-FileHash -LiteralPath $engine).Hash -ne (Get-FileHash -LiteralPath $bundled).Hash) {
         throw 'В Release попала другая библиотека Flutter. Дождитесь окончания тестов и повторите сборку.'
     }
+    & (Join-Path $PSScriptRoot 'check-media-bundle.ps1') -Payload $outDir
 }
 $coreDst = Join-Path $outDir 'core'
 New-Item -ItemType Directory -Force $coreDst | Out-Null

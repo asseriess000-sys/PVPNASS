@@ -10,30 +10,32 @@ import (
 	"syscall"
 
 	"github.com/xtls/xray-core/app/proxyman"
+	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/proxy/dokodemo"
 	xhttp "github.com/xtls/xray-core/proxy/http"
 	"github.com/xtls/xray-core/proxy/socks"
 )
 
-// Время жизни обоих локальных портов ограничено одним запуском.
-// Общая блокировка mu не позволяет запустить их параллельно с TUN.
-var cancelProxy context.CancelFunc
-var proxyTags [2]string
+// Один экземпляр ядра и одна отмена для всех открытых входов, в том числе
+// при совместном запуске Android TUN и локальных портов.
+var cancelSession context.CancelFunc
 
 type ProxyProfile struct {
 	config *core.Config
 }
 
 type localAccess struct {
-	SocksPort uint32 `json:"socksPort"`
-	HTTPPort  uint32 `json:"httpPort"`
-	User      string `json:"user"`
-	Password  string `json:"password"`
+	SocksPort    uint32 `json:"socksPort"`
+	HTTPPort     uint32 `json:"httpPort"`
+	User         string `json:"user,omitempty"`
+	Password     string `json:"password,omitempty"`
+	HTTPUser     string `json:"httpUser,omitempty"`
+	HTTPPassword string `json:"httpPassword,omitempty"`
 }
 
-// LocalAuth.random() генерирует эти значения для каждого нового сеанса.
-var proxyUser = regexp.MustCompile(`^pvpnass-[0-9a-f]{8}$`)
-var proxyPassword = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var proxyUser = regexp.MustCompile(`^[a-zA-Z0-9._-]{3,48}$`)
+var proxyPassword = regexp.MustCompile(`^[!-~]{12,96}$`)
 
 func PrepareProxy(config string) (p *ProxyProfile) {
 	defer func() {
@@ -41,23 +43,7 @@ func PrepareProxy(config string) (p *ProxyProfile) {
 			p = nil
 		}
 	}()
-	// Другие разделы Xray (например, API и metrics) тоже умеют открывать
-	// порты. Список согласован с AndroidProfile.sanitize().
-	var root map[string]json.RawMessage
-	if json.Unmarshal([]byte(config), &root) != nil {
-		return nil
-	}
-	for k := range root {
-		switch k {
-		case "inbounds", "outbounds", "log", "dns", "routing", "observatory",
-			"burstObservatory", "stats", "policy", "fakedns":
-		default:
-			return nil
-		}
-	}
-	var log map[string]string
-	if json.Unmarshal(root["log"], &log) != nil || len(log) != 3 ||
-		log["loglevel"] != "none" || log["access"] != "none" || log["error"] != "none" {
+	if !sessionRoot(config) {
 		return nil
 	}
 	c, err := core.LoadConfig("json", strings.NewReader(config))
@@ -67,16 +53,58 @@ func PrepareProxy(config string) (p *ProxyProfile) {
 	return &ProxyProfile{config: c}
 }
 
+func sessionRoot(config string) bool {
+	// Другие разделы Xray (например, API и metrics) тоже умеют открывать
+	// порты. Список согласован с AndroidProfile.sanitize().
+	var root map[string]json.RawMessage
+	if json.Unmarshal([]byte(config), &root) != nil {
+		return false
+	}
+	for k := range root {
+		switch k {
+		case "inbounds", "outbounds", "log", "dns", "routing", "observatory",
+			"burstObservatory", "stats", "policy", "fakedns":
+		default:
+			return false
+		}
+	}
+	var log map[string]string
+	return json.Unmarshal(root["log"], &log) == nil && len(log) == 3 &&
+		log["loglevel"] == "none" && log["access"] == "none" && log["error"] == "none"
+}
+
 // Проверяем результат разбора ядром, включая диапазоны портов и фактически
 // выбранную авторизацию. Названия входов могут прийти из правил провайдера.
 func proxyInputs(c *core.Config) *localAccess {
-	if c == nil || len(c.Outbound) == 0 || len(c.Inbound) != 2 ||
-		c.Inbound[0].GetTag() == c.Inbound[1].GetTag() {
+	if c == nil || len(c.Outbound) == 0 {
+		return nil
+	}
+	return localInputs(c, false)
+}
+
+var dnsTag = regexp.MustCompile(`^pvpnass-dns-local(-[1-9][0-9]*)*$`)
+
+func localInputs(c *core.Config, vpn bool) *localAccess {
+	if c == nil || len(c.Inbound) == 0 || len(c.Inbound) > 4 {
 		return nil
 	}
 	a := new(localAccess)
+	seen := make(map[string]bool)
+	ports := make(map[uint32]bool)
+	hasTun, hasDNS := false, false
 	for _, in := range c.Inbound {
-		if in.GetTag() == "" || in.ReceiverSettings == nil || in.ProxySettings == nil {
+		if in.GetTag() == "" || seen[in.Tag] || in.ProxySettings == nil {
+			return nil
+		}
+		seen[in.Tag] = true
+		if vpn && in.Tag == "tun-in" {
+			if !tunInput(in) {
+				return nil
+			}
+			hasTun = true
+			continue
+		}
+		if in.ReceiverSettings == nil {
 			return nil
 		}
 		raw, err := in.ReceiverSettings.GetInstance()
@@ -86,22 +114,37 @@ func proxyInputs(c *core.Config) *localAccess {
 			return nil
 		}
 		port := r.PortList.Range[0]
-		if port.GetFrom() < 1024 || port.From != port.To || port.From > 65535 {
+		if port.GetFrom() < 1024 || port.From != port.To || port.From > 65535 || ports[port.From] {
 			return nil
 		}
+		ports[port.From] = true
 		raw, err = in.ProxySettings.GetInstance()
 		if err != nil {
 			return nil
 		}
 		var accounts map[string]string
 		switch cfg := raw.(type) {
+		case *dokodemo.Config:
+			// Только конкретный локальный вход DNS, без перенаправления
+			// на произвольный адрес, порт или назначение из запроса.
+			n := cfg.AllowedNetworks
+			if !vpn || hasDNS || !dnsTag.MatchString(in.Tag) || r.SniffingSettings.GetEnabled() ||
+				cfg.FollowRedirect || len(cfg.PortMap) != 0 || cfg.RewritePort != 53 ||
+				!bytes.Equal(cfg.RewriteAddress.GetIp(), []byte{1, 1, 1, 1}) || len(n) != 2 ||
+				!((n[0] == xnet.Network_TCP && n[1] == xnet.Network_UDP) ||
+					(n[0] == xnet.Network_UDP && n[1] == xnet.Network_TCP)) {
+				return nil
+			}
+			hasDNS = true
+			continue
 		case *socks.ServerConfig:
-			if cfg.AuthType != socks.AuthType_PASSWORD || cfg.UdpEnabled || cfg.Address != nil {
+			if a.SocksPort != 0 || cfg.AuthType != socks.AuthType_PASSWORD ||
+				cfg.UdpEnabled || cfg.Address != nil {
 				return nil
 			}
 			a.SocksPort, accounts = port.From, cfg.Accounts
 		case *xhttp.ServerConfig:
-			if cfg.AllowTransparent {
+			if a.HTTPPort != 0 || cfg.AllowTransparent {
 				return nil
 			}
 			a.HTTPPort, accounts = port.From, cfg.Accounts
@@ -112,24 +155,33 @@ func proxyInputs(c *core.Config) *localAccess {
 			return nil
 		}
 		for user, pass := range accounts {
-			if !proxyUser.MatchString(user) || !proxyPassword.MatchString(pass) ||
-				(a.User != "" && (a.User != user || a.Password != pass)) {
+			if !proxyUser.MatchString(user) || !proxyPassword.MatchString(pass) {
 				return nil
 			}
-			a.User, a.Password = user, pass
+			if port.From == a.SocksPort {
+				a.User, a.Password = user, pass
+			} else {
+				a.HTTPUser, a.HTTPPassword = user, pass
+			}
 		}
 	}
-	if a.SocksPort == 0 || a.HTTPPort == 0 || a.SocksPort == a.HTTPPort {
+	if vpn != hasTun || !vpn && a.SocksPort == 0 && a.HTTPPort == 0 {
 		return nil
 	}
 	return a
 }
 
 // Access не возвращает профиль, адрес сервера или данные подписки.
-func (p *ProxyProfile) Access() string {
-	data, _ := json.Marshal(proxyInputs(p.config))
+func (a *localAccess) encode() string {
+	if a == nil || a.SocksPort == 0 && a.HTTPPort == 0 {
+		return ""
+	}
+	data, _ := json.Marshal(a)
 	return string(data)
 }
+
+func (p *ProxyProfile) Access() string { return proxyInputs(p.config).encode() }
+func (p *Profile) Access() string      { return localInputs(p.config, true).encode() }
 
 func (p *ProxyProfile) Start() (failure string) {
 	mu.Lock()
@@ -146,7 +198,7 @@ func (p *ProxyProfile) Start() (failure string) {
 	// принятые соединения при смене сервера или нажатии «Отключить».
 	ctx, cancel := context.WithCancel(context.Background())
 	defer func() {
-		if cancelProxy == nil {
+		if cancelSession == nil {
 			cancel()
 		}
 	}()
@@ -157,8 +209,7 @@ func (p *ProxyProfile) Start() (failure string) {
 	if err != nil {
 		return "connectionFailed"
 	}
-	running, cancelProxy = s, cancel
-	proxyTags = [2]string{p.config.Inbound[0].Tag, p.config.Inbound[1].Tag}
+	running, cancelSession = s, cancel
 	p.config = nil
 	return ""
 }

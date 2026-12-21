@@ -90,5 +90,11 @@ abstract class SubscriptionMetadata with _$SubscriptionMetadata {
   const SubscriptionMetadata._();
 
   /// Имя подписки по умолчанию: заголовок панели или имя файла.
-  String? get displayTitle => title ?? fileName;
+  String? get displayTitle {
+    if (title != null || fileName == null) return title;
+    final name = fileName!
+        .replaceFirst(RegExp(r'\.(?:txt|ya?ml)$', caseSensitive: false), '')
+        .trim();
+    return name.isEmpty ? null : name;
+  }
 }

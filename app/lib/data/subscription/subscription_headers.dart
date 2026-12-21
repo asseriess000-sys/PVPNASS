@@ -1,7 +1,176 @@
 import 'dart:convert';
 
+import 'package:pvpnass/data/parsers/header_text.dart';
 import 'package:pvpnass/data/parsers/text_codecs.dart';
+import 'package:pvpnass/data/subscription/fallback_url.dart';
+import 'package:pvpnass/data/subscription/provider_extras.dart';
+import 'package:pvpnass/domain/settings/server_sort.dart';
 import 'package:pvpnass/domain/subscription/subscription_metadata.dart';
+
+/// Указания из заголовков и комментариев в теле подписки. Резервный
+/// адрес обрабатывается отдельно от открытых свойств карточки подписки.
+final class SubscriptionDirectives {
+  SubscriptionDirectives(Map<String, String> headers) {
+    for (final entry in headers.entries) {
+      final key = entry.key.trim().toLowerCase();
+      final field = _field(key);
+      _http.add(field);
+      _add(field, entry.value, fromHttp: true);
+    }
+  }
+
+  final _http = <String>{};
+  final _body = <String, String>{};
+  bool filterDisabled = false;
+  bool hideUrl = false;
+  bool hideCheck = false;
+  String? _address;
+  bool _duplicate = false;
+  final _routing = <String>[];
+  int _routingSize = 0;
+  bool _skipped = false;
+  final _extra = <String, String>{};
+
+  String? get address => _duplicate ? null : _address;
+
+  static String _field(String key) => switch (key) {
+    'subscription-name' => 'profile-title',
+    'homepage' => 'profile-web-page-url',
+    'autorouting' => 'routing',
+    _ => key,
+  };
+
+  // В текстовых подписках разрешаем только свойства самой карточки.
+  // Никакие строки из тела не могут включить HWID, заменить источник,
+  // установить правила маршрутизации, пароль или внешнюю команду.
+  static const _max = {
+    'profile-title': 2048,
+    'profile-update-interval': 24,
+    'subscription-userinfo': 512,
+    'subscription-refill-date': 24,
+    'announce': 8192,
+    'support-url': 2048,
+    'profile-web-page-url': 2048,
+  };
+
+  void comment(String line) {
+    if (!line.startsWith('#')) {
+      if (ProviderExtras.isRoutingLine(line)) {
+        _add('routing', line, fromHttp: false);
+      }
+      return;
+    }
+    final colon = line.indexOf(':');
+    if (colon < 2 || colon > 64) return;
+    final key = _field(line.substring(1, colon).trim().toLowerCase());
+    if (line.length > 8257 && key != 'routing') return;
+    _add(key, line.substring(colon + 1), fromHttp: false);
+  }
+
+  ProviderExtras extras(Iterable<Uri> privateUrls) {
+    String? decoded(String key) {
+      final raw = _extra[key];
+      if (raw == null) return null;
+      return HeaderText.decode(SubscriptionHeaders._fixUtf8(raw));
+    }
+
+    final title = decoded('profile-title');
+    final detail = title?.split(RegExp(r'\r\n?|\n')).skip(1).join('\n').trim();
+    return ProviderExtras.parse(
+      recommended: ServerSort.fromHeader(_extra['sort-order']),
+      expiryNotice: decoded('expiry-banner-text'),
+      description: detail != null && detail.isNotEmpty
+          ? detail
+          : decoded('profile-description'),
+      email: _extra['support-email'],
+      announcement: _extra['announce-url'],
+      routing: _routing,
+      skipped: _skipped,
+      privateUrls: privateUrls,
+    );
+  }
+
+  // Только корневые поля контейнера подписки. Настройки выходов и
+  // вложенные серверы никогда не управляют действиями всей подписки.
+  void envelope(Map<String, Object?> wrapper) {
+    for (final (name, field) in const [
+      ('hide_url', 'hide-url'),
+      ('hide_check', 'hide-check'),
+    ]) {
+      final item = wrapper[name];
+      if (item is bool || item is int || item is String) {
+        // Запрос о приватности самой JSON-подписки действует независимо
+        // от заголовка. Приоритет HTTP над строкой #hide-url сохраняется.
+        if (field == 'hide-url') {
+          hideUrl = hideUrl || SubscriptionHeaders._flag(item.toString());
+        } else {
+          _add(field, item.toString(), fromHttp: false);
+        }
+      }
+    }
+  }
+
+  void _add(String key, String raw, {required bool fromHttp}) {
+    if (!fromHttp &&
+        key != 'fallback-url' &&
+        key != 'dont-use-filter' &&
+        _http.contains(key)) {
+      return;
+    }
+    if (raw.length <= 8192 &&
+        (key == 'support-email' ||
+            key == 'announce-url' ||
+            key == 'profile-title' ||
+            fromHttp &&
+                const {
+                  'profile-description',
+                  'sort-order',
+                  'expiry-banner-text',
+                }.contains(key))) {
+      _extra.putIfAbsent(key, () => raw.trim());
+    }
+    switch (key) {
+      case 'routing':
+        _routingSize += raw.length;
+        if (_routing.length < ProviderExtras.maxRoutes &&
+            _routingSize <= ProviderExtras.maxInput) {
+          if (raw.trim().isNotEmpty) _routing.add(raw.trim());
+        } else {
+          _skipped = true;
+        }
+      case 'dont-use-filter':
+        final value = raw.trim().toLowerCase();
+        if (value == '1' || value == 'true') filterDisabled = true;
+      case 'hide-url':
+        hideUrl = hideUrl || SubscriptionHeaders._flag(raw);
+      case 'hide-check':
+        hideCheck = hideCheck || SubscriptionHeaders._flag(raw);
+      case 'fallback-url':
+        if (_address != null) _duplicate = true;
+        _address = raw.trim();
+      default:
+        final limit = _max[key];
+        if (fromHttp || limit == null || raw.length > limit) return;
+        final value = raw.trim();
+        if (value.isNotEmpty) _body.putIfAbsent(key, () => value);
+    }
+  }
+
+  SubscriptionMetadata metadata(SubscriptionMetadata headers) {
+    if (_body.isEmpty) return headers;
+    final extra = SubscriptionHeaders.parse(_body);
+    return headers.copyWith(
+      title: headers.displayTitle == null ? extra.title : headers.title,
+      updateIntervalHours:
+          headers.updateIntervalHours ?? extra.updateIntervalHours,
+      traffic: headers.traffic ?? extra.traffic,
+      refillAt: headers.refillAt ?? extra.refillAt,
+      announce: headers.announce ?? extra.announce,
+      supportUrl: headers.supportUrl ?? extra.supportUrl,
+      webPageUrl: headers.webPageUrl ?? extra.webPageUrl,
+    );
+  }
+}
 
 /// Разбор заголовков ответа подписки (план 2.4, §5.6).
 ///
@@ -9,6 +178,15 @@ import 'package:pvpnass/domain/subscription/subscription_metadata.dart';
 /// название подписки, остаток трафика, срок, ссылку на поддержку и
 /// объявление. Регистр имён не важен (`Profile-Title` = `profile-title`).
 abstract final class SubscriptionHeaders {
+  static const filterPrefix = 'provider.filterDisabled.';
+  static String filterKey(int id) => '$filterPrefix$id';
+  static String hideUrlKey(int id) => 'provider.hideUrl.$id';
+  static String hideCheckKey(int id) => 'provider.hideCheck.$id';
+  static String expiryKey(int id) => 'provider.expiryNotice.$id';
+
+  static bool showExpiry(DateTime? expires, DateTime now) =>
+      expires != null && !expires.isAfter(now.add(const Duration(days: 3)));
+
   static SubscriptionMetadata parse(Map<String, String> headers) {
     final h = {
       for (final e in headers.entries) e.key.trim().toLowerCase(): e.value,
@@ -16,20 +194,26 @@ abstract final class SubscriptionHeaders {
     String? text(String name) {
       final raw = h[name];
       if (raw == null) return null;
-      final v = TextCodecs.decodeHeaderValue(_fixUtf8(raw)).trim();
-      return v.isEmpty ? null : v;
+      final fixed = _fixUtf8(raw);
+      final v = switch (name) {
+        'announce' ||
+        'profile-title' ||
+        'subscription-name' => HeaderText.decode(fixed)?.trim(),
+        _ => TextCodecs.decodeHeaderValue(fixed).trim(),
+      };
+      return v == null || v.isEmpty ? null : v;
     }
 
+    final profileTitle = text('profile-title') ?? text('subscription-name');
     return SubscriptionMetadata(
-      title: text('profile-title'),
-      fileName: _fileName(h['content-disposition']),
+      title: FallbackUrl.label(profileTitle?.split(RegExp(r'[\r\n]')).first),
+      fileName: FallbackUrl.label(_fileName(h['content-disposition'])),
       updateIntervalHours: _hours(h['profile-update-interval']),
       traffic: _traffic(h['subscription-userinfo']),
       refillAt: _unixTime(h['subscription-refill-date']),
       supportUrl: _safeUrl(text('support-url')),
-      webPageUrl: _safeUrl(text('profile-web-page-url')),
-      announce: text('announce'),
-      routing: text('routing'),
+      webPageUrl: _safeUrl(text('profile-web-page-url') ?? text('homepage')),
+      announce: _announcement(text('announce')),
       hwid: HwidStatus(
         active: _flag(h['x-hwid-active']),
         notSupported: _flag(h['x-hwid-not-supported']),
@@ -89,15 +273,69 @@ abstract final class SubscriptionHeaders {
   static bool _flag(String? raw) =>
       const {'true', '1', 'yes'}.contains(raw?.trim().toLowerCase());
 
+  static String? _announcement(String? value) {
+    if (value == null || value.length > 4096) return null;
+    final lines = value
+        .split(RegExp(r'\r\n?|\n'))
+        .where((line) => FallbackUrl.label(line) != null)
+        .join('\n')
+        .trim();
+    return lines.isEmpty ? null : lines;
+  }
+
   /// Пускаем только безопасные схемы: ссылку пользователь откроет кнопкой,
   /// и `javascript:`/`file:` из заголовка открывать нельзя.
   static String? _safeUrl(String? url) {
-    if (url == null) return null;
+    if (url == null ||
+        url.length > 2048 ||
+        url.contains(RegExp(r'[\s\\\x00-\x1f\x7f]')) ||
+        FallbackUrl.primary(url) != url) {
+      return null;
+    }
     final uri = Uri.tryParse(url);
     const allowed = {'http', 'https', 'tg', 'mailto'};
-    return uri != null && allowed.contains(uri.scheme.toLowerCase())
-        ? url
-        : null;
+    if (uri == null ||
+        !allowed.contains(uri.scheme.toLowerCase()) ||
+        uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    if (uri.scheme == 'http' || uri.scheme == 'https') {
+      if (uri.host.isEmpty || uri.port < 1 || uri.port > 65535) return null;
+    }
+    return url;
+  }
+
+  /// URL подписки иногда одновременно указан как домашняя страница.
+  /// Для поиска дополнительного JSON это важно, но такой адрес не должен
+  /// оказаться в открытой базе или внешнем браузере через карточку.
+  static SubscriptionMetadata forCard(
+    SubscriptionMetadata source,
+    Iterable<Uri> privateUrls,
+  ) {
+    String? publicLink(String? raw) {
+      if (raw == null) return null;
+      final link = Uri.tryParse(raw);
+      if (link == null) return null;
+      final query = TextCodecs.percentDecode(link.query);
+      for (final url in privateUrls) {
+        if (link.host == url.host && link.path == url.path ||
+            query.contains(url.removeFragment().toString())) {
+          return null;
+        }
+      }
+      if (RegExp(
+        '(?:^|[&;])(?:token|access_token|password|secret|fallback-url)=',
+        caseSensitive: false,
+      ).hasMatch(query)) {
+        return null;
+      }
+      return raw;
+    }
+
+    return source.copyWith(
+      supportUrl: publicLink(source.supportUrl),
+      webPageUrl: publicLink(source.webPageUrl),
+    );
   }
 
   /// `attachment; filename="x"` или `filename*=UTF-8''%D0%9F…`.

@@ -23,8 +23,13 @@ class VpnSession {
     this.seconds = 0,
     this.downloadKiB = 0,
     this.uploadKiB = 0,
+    this.receivedBytes,
+    this.sentBytes,
+    bool? hasRateSample,
     this.waitingForReply = false,
-  });
+    this.alwaysOn = false,
+  }) : hasRateSample =
+           hasRateSample ?? (sentBytes != null && receivedBytes != null);
 
   final VpnPhase phase;
   final int? nodeId;
@@ -33,8 +38,19 @@ class VpnSession {
   final int downloadKiB;
   final int uploadKiB;
 
+  /// Накопленные байты сеанса. Пока служба не ответила, объём неизвестен.
+  /// Складывать округлённые скорости нельзя, особенно когда окно скрыто.
+  final int? receivedBytes;
+  final int? sentBytes;
+
+  /// Объём может быть известен до первого замера скорости нового ядра.
+  final bool hasRateSample;
+
   /// После начала передачи ещё не было входящих данных. Сам VPN запущен.
   final bool waitingForReply;
+
+  /// Подтверждённое состояние системного постоянного VPN на Android.
+  final bool alwaysOn;
 }
 
 abstract interface class VpnEngine {

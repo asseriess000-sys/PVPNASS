@@ -14,6 +14,36 @@ import (
 
 type offlineTrip func(*http.Request) (*http.Response, error)
 
+func TestCustomProbeEndpoint(t *testing.T) {
+	opt := probeOptions{Mode: "fresh", Method: "GET", Samples: 1, Timeout: 3}
+	for _, v := range []string{"http://test.example", "https://user@a.example", "https://127.0.0.1/", "https://router.local/", "https://a.example:8080/", "https://a.example/?secret", "https://a.example/#hash", "https://[::1]/", "https://localhost/", "https://a.example/%0A"} {
+		opt.Service = v
+		if opt.Valid() {
+			t.Fatal("unsafe endpoint accepted")
+		}
+	}
+	opt.Service = "https://node.example/check_204"
+	if !opt.Valid() {
+		t.Fatal("rejected valid endpoint")
+	}
+	for _, tc := range []struct {
+		code, size int
+		accept     bool
+	}{{200, 128, true}, {204, 0, true}, {302, 0, false}, {404, 0, false}, {200, 65537, false}} {
+		trip := offlineTrip(func(req *http.Request) (*http.Response, error) {
+			if req.URL.String() != opt.Service {
+				t.Fatal("wrong endpoint")
+			}
+			httptrace.ContextClientTrace(req.Context()).GotConn(httptrace.GotConnInfo{Conn: new(net.TCPConn)})
+			return &http.Response{StatusCode: tc.code, Body: io.NopCloser(strings.NewReader(strings.Repeat("x", tc.size)))}, nil
+		})
+		_, err := probe.Measure(context.Background(), trip, opt, time.Now)
+		if (err == nil) != tc.accept {
+			t.Fatalf("status %d size %d", tc.code, tc.size)
+		}
+	}
+}
+
 func (f offlineTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestProbeSamples(t *testing.T) {

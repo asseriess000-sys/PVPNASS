@@ -1,4 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:pvpnass/domain/nodes/websocket_headers.dart';
 
 part 'proxy_outbound.freezed.dart';
 
@@ -151,6 +152,9 @@ abstract class StreamSettings with _$StreamSettings {
     /// WebSocket: период «пинга» в секундах (Remnawave отдаёт `heartbeatPeriod`).
     int? heartbeatPeriod,
 
+    /// Дополнительные заголовки начального запроса WebSocket.
+    WebSocketHeaders? wsHeaders,
+
     /// XHTTP: дополнительные настройки (параметр `extra` — JSON).
     Map<String, Object?>? xhttpExtra,
 
@@ -202,6 +206,9 @@ sealed class ProtocolSettings with _$ProtocolSettings {
 
     /// Прыжки по портам (`443,20000-30000` в адресе или `mport=`).
     String? hopPorts,
+    int? hopInterval,
+    int? upMbps,
+    int? downMbps,
   }) = Hysteria2Settings;
 
   const factory ProtocolSettings.wireguard({
@@ -209,6 +216,8 @@ sealed class ProtocolSettings with _$ProtocolSettings {
     required String publicKey,
     String? preSharedKey,
     @Default(<String>[]) List<String> addresses,
+    @Default(<String>[]) List<String> allowedIPs,
+    @Default(<String>[]) List<String> dns,
     @Default(<int>[]) List<int> reserved,
     int? mtu,
     int? keepAlive,

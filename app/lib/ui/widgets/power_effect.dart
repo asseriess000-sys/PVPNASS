@@ -62,7 +62,6 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
             (!usesGlass(style) || quality == GlassQuality.low)
         ? 'solid'
         : style['power'];
-    final sticker = stickerStyles.contains(kind);
     final success = studioColor(style, 'onColor', PvColors.signal);
     final haptics = ref.watch(optionProvider('ui.haptics')).value != 'off';
     final connected = widget.phase == VpnPhase.connected;
@@ -75,11 +74,24 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
             : connected
             ? 'on'
             : 'off'];
+    final frame = image == null || widget.phase == VpnPhase.error
+        ? 'theme'
+        : style['buttonFrame'] ?? 'theme';
+    final sticker =
+        frame == 'free' || frame == 'theme' && stickerStyles.contains(kind);
+    final tile = frame == 'tile';
+    final shape = tile ? BoxShape.rectangle : BoxShape.circle;
+    final corners = tile ? BorderRadius.circular(33) : null;
     final dial =
         _dials.contains(kind) &&
         image == null &&
         widget.phase != VpnPhase.error;
-    final program = quality == GlassQuality.high && !dial && !sticker
+    final program =
+        quality == GlassQuality.high &&
+            !dial &&
+            !sticker &&
+            image == null &&
+            !const {'aura', 'glass', 'minimal', 'solid'}.contains(kind)
         ? ref.watch(_program).value
         : null;
     if (_loaded != program) {
@@ -91,10 +103,15 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
         !widget.thumbnail &&
         quality != GlassQuality.low &&
         !MediaQuery.disableAnimationsOf(context) &&
-        ref.watch(optionProvider('ui.motion')).value != 'off';
+        ref.watch(motionAllowedProvider);
     _pulse.update(
       context,
-      active: motion && (busy || connected && kind != 'minimal'),
+      active:
+          motion &&
+          (busy ||
+              connected &&
+                  kind != 'minimal' &&
+                  (image == null || style['buttonMotion'] != 'off')),
     );
     // У стикеров в режиме сцены цвет появляется при подключении.
     Widget sceneColor(Widget child) =>
@@ -220,7 +237,10 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
                   Transform.translate(
                     offset: Offset(
                       0,
-                      connected || busy ? math.sin(t * math.pi * 2) * 4 : 0,
+                      (connected || busy) &&
+                              (image == null || style['buttonMotion'] != 'off')
+                          ? math.sin(t * math.pi * 2) * 4
+                          : 0,
                     ),
                     child: sceneColor(child!),
                   ),
@@ -230,13 +250,9 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
             );
           }
           if (const {'aura', 'glass', 'minimal', 'solid'}.contains(kind) ||
-              style[busy
-                      ? 'busy'
-                      : connected
-                      ? 'on'
-                      : 'off'] !=
-                  null) {
+              image != null) {
             return AnimatedContainer(
+              key: ValueKey(shape),
               duration: motion
                   ? const Duration(milliseconds: 340)
                   : Duration.zero,
@@ -244,7 +260,8 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
               width: 116,
               height: 116,
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
+                shape: shape,
+                borderRadius: corners,
                 gradient: kind == 'aura' && colors.brightness == Brightness.dark
                     ? const RadialGradient(
                         center: Alignment(0, -.26),
@@ -290,13 +307,17 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
                 children: [
                   child!,
                   if (busy) progress(),
-                  if (motion && connected && kind != 'minimal')
+                  if (motion &&
+                      connected &&
+                      kind != 'minimal' &&
+                      (image == null || style['buttonMotion'] != 'off'))
                     IgnorePointer(
                       child: Transform.scale(
                         scale: 1 + .26 * t,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            shape: BoxShape.circle,
+                            shape: shape,
+                            borderRadius: corners,
                             border: Border.all(
                               color: success.withValues(
                                 alpha: .32 * math.sin(math.pi * t),
@@ -380,6 +401,8 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
         child: IconButton.filled(
           style: IconButton.styleFrom(
             minimumSize: const Size.square(96),
+            shape: tile ? RoundedRectangleBorder(borderRadius: corners!) : null,
+            padding: image == null ? null : EdgeInsets.zero,
             foregroundColor: connected
                 ? success
                 : kind == 'minimal'
@@ -405,7 +428,7 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
               ),
             ),
             child: KeyedSubtree(
-              key: ValueKey((widget.phase, kind)),
+              key: ValueKey((widget.phase, kind, image)),
               child: symbol,
             ),
           ),
@@ -482,8 +505,15 @@ Widget powerIcon(
   return Semantics(
     label: label,
     child: SizedBox.square(
-      dimension: color == null ? 72 : 52,
-      child: StudioPicture(id, fallback: normal),
+      dimension:
+          (color == null ? 72 : 52) *
+          (int.tryParse(style['buttonArtSize'] ?? '') ?? 65).clamp(30, 100) /
+          65,
+      child: StudioPicture(
+        id,
+        fallback: normal,
+        animate: animate && style['buttonMotion'] != 'off',
+      ),
     ),
   );
 }

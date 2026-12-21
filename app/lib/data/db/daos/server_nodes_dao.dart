@@ -12,7 +12,20 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
   // Запросы существуют только в этом экземпляре приложения. Смена поколения
   // защищает даже от ответа после обновления с полностью идентичным JSON.
   final _generations = <int, int>{};
-  int generation(int? subscriptionId) => _generations[subscriptionId] ?? 0;
+  int _serial = 0;
+  int _all = 0;
+  int generation(int? subscriptionId) => _generations[subscriptionId] ?? _all;
+
+  /// Старые запросы исключаются и из записи, и из выбора лучшего сервера.
+  /// Единый счётчик задействует также ручные узлы и ещё не замеренные группы.
+  void invalidateMeasurements([int? subscriptionId]) {
+    if (subscriptionId == null) {
+      _all = ++_serial;
+      _generations.clear();
+    } else {
+      _generations[subscriptionId] = ++_serial;
+    }
+  }
 
   Future<int> insert(ServerNodesCompanion entry) =>
       into(serverNodes).insert(entry);
@@ -87,6 +100,7 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
         row.stableKey: row,
     };
     final seen = <String>{};
+    final changedIds = <int>[];
     var added = 0;
     var updated = 0;
     // В Drift отдельный await на строку означает тысячи обменов с БД.
@@ -104,6 +118,12 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
           changes.insert(serverNodes, entry);
           added++;
         } else {
+          // Дополнительный выход селектора использует исходную ссылку.
+          // Метки, порядок и JSON панели сами по себе её не заменяют.
+          if (entry.rawSource.present &&
+              entry.rawSource.value != old.rawSource) {
+            changedIds.add(old.id);
+          }
           changes.update(
             serverNodes,
             entry.copyWith(
@@ -126,11 +146,12 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
       final chunk = removedIds.skip(offset).take(500);
       await (delete(serverNodes)..where((n) => n.id.isIn(chunk))).go();
     }
-    _generations[subscriptionId] = generation(subscriptionId) + 1;
+    invalidateMeasurements(subscriptionId);
     return NodeSyncResult(
       added: added,
       updated: updated,
       removedIds: removedIds,
+      changedIds: changedIds,
     );
   });
 
@@ -171,15 +192,20 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
               );
       if (count != 1) throw StateError('Stale profile');
     }
-    _generations[subscriptionId] = generation(subscriptionId) + 1;
+    invalidateMeasurements(subscriptionId);
   });
 
-  Future<void> clearDelays() => update(serverNodes).write(
-    const ServerNodesCompanion(
-      lastDelayMs: Value(null),
-      lastDelayAt: Value(null),
-    ),
-  );
+  /// При первой записи в новом формате очищаем прежние значения, сохраняя
+  /// только что начатую серию. Смена условий прерывает все прежние серии.
+  Future<void> clearDelays({bool invalidate = true}) async {
+    if (invalidate) invalidateMeasurements();
+    await update(serverNodes).write(
+      const ServerNodesCompanion(
+        lastDelayMs: Value(null),
+        lastDelayAt: Value(null),
+      ),
+    );
+  }
 
   Future<int> saveMeasuredDelay(ServerNodeRow node, int? ms, DateTime at) =>
       (update(serverNodes)..where(
@@ -217,6 +243,7 @@ class NodeSyncResult {
     required this.added,
     required this.updated,
     required this.removedIds,
+    this.changedIds = const [],
   });
 
   final int added;
@@ -224,4 +251,7 @@ class NodeSyncResult {
 
   /// id удалённых записей — например, чтобы сбросить выбор сервера.
   final List<int> removedIds;
+
+  /// Старый id сохранился, но сама ссылка уже другая.
+  final List<int> changedIds;
 }

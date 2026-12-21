@@ -9,25 +9,30 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pvpnass/app/app.dart';
 import 'package:pvpnass/app/desktop_shell.dart';
+import 'package:pvpnass/app/start_selection.dart';
+import 'package:pvpnass/app/subscription_refresh.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/core/logging/app_logger.dart';
+import 'package:pvpnass/core/logging/log_settings.dart';
 import 'package:pvpnass/core/logging/rotating_file_output.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/hwid/device_identity.dart';
 import 'package:pvpnass/data/secure/secure_store.dart';
 import 'package:pvpnass/data/settings/settings_repository.dart';
-import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/data/updates/installer.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
+import 'package:pvpnass/data/vpn/windows/windows_path_monitor.dart';
 import 'package:pvpnass/data/vpn/windows/windows_vpn_engine.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
+import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/settings/session_timeline.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:window_manager/window_manager.dart';
 
-/// Запуск приложения: журнал → перехват ошибок → окно → база → первый кадр.
+/// До первого сообщения читаем сохранённое разрешение на запись журнала.
 Future<void> bootstrap({
   bool manualStart = false,
   bool fromTile = false,
@@ -59,6 +64,8 @@ Future<void> bootstrap({
       ('PVPNASS', 'GPL.txt'),
       ('Xray-core', 'LICENSE-Xray-core.txt'),
       if (Platform.isAndroid) ('libXray', 'LICENSE-libXray.txt'),
+      if (Platform.isAndroid) ('FFmpegKit / FFmpeg', 'FFmpegKit-Android.txt'),
+      if (Platform.isWindows) ('FFmpegKit / FFmpeg', 'FFmpegKit-Windows.txt'),
       if (Platform.isWindows) ('Wintun', 'LICENSE-Wintun.txt'),
       if (Platform.isWindows) ('go-winio', 'LICENSE-go-winio.txt'),
       ('Go and golang.org/x/sys', 'LICENSE-Go.txt'),
@@ -69,7 +76,9 @@ Future<void> bootstrap({
       ], await rootBundle.loadString('assets/licenses/$file'));
     }
   });
-  final logger = await _createLogger();
+  if (Platform.isAndroid) await awaitSubscriptionWorker();
+  final database = AppDatabase.open();
+  final logger = await _createLogger(database);
   if (!manualStart) cleanUpdates().ignore();
   _installErrorHandlers(logger);
 
@@ -80,42 +89,36 @@ Future<void> bootstrap({
     if (window != null) desktop = DesktopShell(window)..setup();
   }
 
-  final database = AppDatabase.open();
   final preferences = await _loadPreferences(database, logger);
+  final useOkHttp =
+      Platform.isAndroid &&
+      await database.settingsDao.get('subs.okHttp') == 'on';
   final android = Platform.isAndroid
       ? await AndroidVpnEngine.create(
           database,
-          onTransition: (session) => logger.info(
-            [session.phase.name, ?session.error?.name].join(' '),
-            tag: 'Android VPN',
-          ),
+          onTransition: TunnelRecorder(logger, android: true).record,
         )
       : null;
   final windows = Platform.isWindows
       ? WindowsVpnEngine(
           database,
+          watchPaths: manualStart ? null : WindowsPathMonitor.watch,
           showRates: () {
             final window = desktop?.window;
             return window == null || (window.isVisible && !window.isMinimized);
           },
-          onTransition: (session) => logger.info(
-            [session.phase.name, ?session.error?.name].join(' '),
-            tag: 'Windows VPN',
-          ),
+          onTransition: TunnelRecorder(logger, android: false).record,
         )
       : null;
   final engine = android ?? windows;
-  if (engine != null && !manualStart && !(android != null && fromTile)) {
+  if (engine != null && !manualStart && !fromTile) {
     try {
       if (windows != null) await WindowsBroker.recover();
-      if (await database.settingsDao.get('vpn.autoConnect') == 'on') {
-        final id = int.tryParse(
-          await database.settingsDao.get(
-                SubscriptionRepository.selectedNodeKey,
-              ) ??
-              '',
-        );
-        if (id != null) engine.connect(id);
+      if (engine.current.phase == VpnPhase.disconnected) {
+        final id = await startSelection(database);
+        if (id != null && engine.current.phase == VpnPhase.disconnected) {
+          engine.connect(id);
+        }
       }
     } on Object {
       logger.warning('Не удалось восстановить сеанс', tag: 'VPN');
@@ -144,22 +147,44 @@ Future<void> bootstrap({
         appDatabaseProvider.overrideWithValue(database),
         secureStoreProvider.overrideWithValue(PlatformSecureStore()),
         initialPreferencesProvider.overrideWithValue(preferences),
+        initialOkHttpProvider.overrideWithValue(useOkHttp),
+        if (fromTile) runLaunchActionsProvider.overrideWithValue(false),
         appVersionProvider.overrideWithValue(info.version),
         appBuildProvider.overrideWithValue(info.buildNumber),
       ],
-      child: PvpnassApp(autoRefresh: engine != null && !manualStart),
+      child: Consumer(
+        builder: (_, ref, child) {
+          // График доступен сразу при открытии. Подписка на историю не
+          // вызывает перестроение корневого виджета при смене скорости.
+          ref.watch(sessionTimelineProvider);
+          if (windows != null && !manualStart) ref.watch(pathChangesProvider);
+          return child!;
+        },
+        child: PvpnassApp(autoRefresh: engine != null && !manualStart),
+      ),
     ),
   );
 }
 
-Future<AppLogger> _createLogger() async {
+Future<AppLogger> _createLogger(AppDatabase database) async {
   final support = await getApplicationSupportDirectory();
-  return AppLogger(
+  final options = await LogSettings.load(database.settingsDao.get);
+  final logger = AppLogger(
+    level: options.level,
     outputs: [
       DebugConsoleOutput(),
-      RotatingFileOutput(directory: Directory(p.join(support.path, 'logs'))),
+      RotatingFileOutput(
+        directory: Directory(p.join(support.path, 'logs')),
+        retention: options.retention,
+      ),
     ],
   );
+  try {
+    await logger.ready;
+  } on FileSystemException {
+    // Временно занятый файл журнала не должен препятствовать запуску.
+  }
+  return logger;
 }
 
 /// Глобальная обработка ошибок (план 1.4): любая непойманная ошибка попадает

@@ -6,11 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:pvpnass/app/app.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/parsers/json_utils.dart';
+import 'package:pvpnass/data/secure/secure_store.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
+import 'package:pvpnass/data/settings/provider_options.dart';
 import 'package:pvpnass/data/settings/settings_repository.dart';
 import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/vpn/android_proxy.dart';
+import 'package:pvpnass/data/vpn/android_runtime.dart';
 import 'package:pvpnass/data/vpn/endpoint_probe.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/data/xray/xray_config_builder.dart';
@@ -22,23 +25,45 @@ import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 
 abstract final class AndroidProfile {
-  static int mtu(Map<String, String> prefs) => switch (prefs['android.mtu']) {
-    '1280' => 1280,
-    '1380' => 1380,
-    '1400' => 1400,
-    '1420' => 1420,
-    _ => 1500,
-  };
+  static int mtu(Map<String, String> prefs, {int? networkMtu}) =>
+      switch (prefs['android.mtu']) {
+        'auto' => (networkMtu ?? 1280).clamp(1280, 1500),
+        '1280' => 1280,
+        '1380' => 1380,
+        '1400' => 1400,
+        '1420' => 1420,
+        _ => 1500,
+      };
+
+  static Future<int?> readNetworkMtu(Map<String, String> prefs) async {
+    if (prefs['android.mtu'] != 'auto' ||
+        prefs[AndroidProxy.modeKey] == 'proxy') {
+      return null;
+    }
+    try {
+      return await AndroidVpnEngine.channel.invokeMethod<int>('autoMtu');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   static Map<String, Object?> build(
     ServerNode node,
     Map<String, String> settings, {
     List<ResolvedSelector> selectors = const [],
     LocalAuth? proxyAuth,
+    LocalAuth? httpAuth,
+    int? networkMtu,
   }) {
     final proxy = AndroidProxy.read(settings);
-    final inbound = proxy == null
-        ? const TunInbound()
-        : proxy.inbound(proxyAuth ?? LocalAuth.random());
+    final proxyOnly = settings[AndroidProxy.modeKey] == 'proxy';
+    final sockets = proxy?.inbound(
+      proxyAuth ?? LocalAuth.random(),
+      httpAuth: httpAuth,
+    );
+    final inbound = proxyOnly ? sockets! : const TunInbound();
     final config = XrayConfigBuilder.build(
       node,
       XrayConfigOptions(
@@ -46,6 +71,15 @@ abstract final class AndroidProfile {
         fragment: settings['vpn.fragment'] == 'on',
         selectors: selectors,
         blockAds: settings['vpn.blockAds'] == 'on',
+        blockUdp: settings['vpn.blockUdp'] == 'on',
+        routeOnly: settings['vpn.routeOnly'] != 'off',
+        lan: !proxyOnly && settings[AndroidRuntime.lan] == 'on'
+            ? LanPolicy.auto
+            : LanPolicy.read(settings['vpn.lan']),
+        ipOrder: ServerIpOrder.read(settings['vpn.ipType']),
+        defaultDirect:
+            settings['vpn.customRouting'] != 'off' &&
+            settings['vpn.defaultDirect'] == 'on',
         resolveRoutes: RouteResolution.read(settings['vpn.resolveRoutes']),
         detectDomains: settings['vpn.detectDomains'] != 'off',
         routing:
@@ -54,9 +88,12 @@ abstract final class AndroidProfile {
                 .firstOrNull ??
             RoutingPreset.global,
         mux: settings['vpn.mux'] == 'on',
+        linkTuning: LinkTuning.read(settings),
         useSubscriptionRules: settings['vpn.useProfileRules'] != 'off',
         logLevel: XrayLogLevel.none,
         dns: DnsOptions(
+          useProfile: settings['dns.useProfile'] != 'off',
+          resolveServer: settings['dns.resolveServer'] == 'on',
           systemForEndpoints: settings['dns.direct'] == null,
           queryStrategy: DnsQueryStrategy.fromSetting(settings['dns.query']),
           direct: settings['dns.direct'] ?? const DnsOptions().direct,
@@ -70,31 +107,135 @@ abstract final class AndroidProfile {
         ),
       ),
     );
-    if (proxy == null &&
+    if (!proxyOnly &&
         node is XrayJsonNode &&
         settings['vpn.useProfileRules'] != 'off') {
       _routeBalancedDns(config);
     }
     final inputs = (config['inbounds']! as List<Object?>)
         .cast<Map<String, Object?>>();
-    if (proxy != null) {
+    if (!proxyOnly) {
+      inputs.single['settings'] = <String, Object?>{
+        'name': 'pvpnass-tun',
+        'mtu': mtu(settings, networkMtu: networkMtu),
+      };
+      if (sockets != null) {
+        final ports = XrayConfigBuilder.loopbackInputs(
+          sockets,
+          detectDomains: inputs.single['sniffing'] != null,
+          routeOnly: Json.map(inputs.single['sniffing'])?['routeOnly'] != false,
+        );
+        inputs.addAll(ports);
+        _includeLoopback(config, ports);
+      }
+      if (settings['dns.local'] == 'on') {
+        final port = AndroidProxy.parsePort(
+          settings['dns.localPort'] ?? '10853',
+        );
+        if (port == null || port == proxy?.socks || port == proxy?.http) {
+          throw const FormatException();
+        }
+        final routing = Json.map(config['routing']);
+        final dns = Json.map(config['dns']);
+        final used = {
+          dns?['tag'],
+          for (final raw in Json.list(dns?['servers']) ?? const [])
+            Json.map(raw)?['tag'],
+          for (final raw in Json.list(routing?['rules']) ?? const [])
+            ...?Json.list(Json.map(raw)?['inboundTag']),
+        };
+        final local = _uniqueTag('pvpnass-dns-local', used);
+        inputs.add({
+          'protocol': 'dokodemo-door',
+          'tag': local,
+          'listen': '127.0.0.1',
+          'port': port,
+          'settings': {'address': '1.1.1.1', 'port': 53, 'network': 'tcp,udp'},
+        });
+        final outs = [...?Json.list(config['outbounds'])];
+        final tags = {for (final item in outs) Json.map(item)?['tag']};
+        final dnsTag = _uniqueTag('pvpnass-local-query', tags);
+        config['outbounds'] = [
+          ...outs,
+          {'protocol': 'dns', 'tag': dnsTag},
+        ];
+        config['routing'] = {
+          ...?routing,
+          'rules': [
+            {
+              'inboundTag': [local],
+              'outboundTag': dnsTag,
+            },
+            ...?Json.list(routing?['rules']),
+          ],
+        };
+      }
+    }
+    if (sockets != null && sockets.socksPort != 0) {
       // Пароль проверяется при установке TCP-соединения. Не оставляем
       // отдельный приём UDP-пакетов на том же порту.
       final socks = inputs.singleWhere((i) => i['protocol'] == 'socks');
       socks['settings'] = {...Json.map(socks['settings'])!, 'udp': false};
-    } else {
-      // Маршруты и DNS Android задаёт через Builder. Без явного имени
-      // Xray вызывает net.Interfaces(), недоступный на части Android.
-      inputs.single['settings'] = <String, Object?>{
-        'name': 'pvpnass-tun',
-        'mtu': mtu(settings),
-      };
     }
     config['stats'] = <String, Object?>{};
     config['policy'] = {
+      if (XrayConfigOptions.readIdle(settings['vpn.idleTimeout'])
+          case final seconds?)
+        'levels': {
+          '0': {'connIdle': seconds},
+        },
       'system': {'statsInboundUplink': true, 'statsInboundDownlink': true},
     };
     return sanitize(config);
+  }
+
+  static String _uniqueTag(String base, Set<Object?> used) {
+    final name = StringBuffer(base);
+    while (used.contains(name.toString())) {
+      name.write('-1');
+      if (name.length > 128) throw const FormatException();
+    }
+    return name.toString();
+  }
+
+  // В смешанном режиме те же правила панели охватывают локальный TCP.
+  // Внутренние метки DNS и балансировщика не меняем.
+  static void _includeLoopback(
+    Map<String, Object?> config,
+    List<Map<String, Object?>> ports,
+  ) {
+    final route = Json.map(config['routing']);
+    final rules = Json.list(route?['rules']);
+    if (rules == null) return;
+    final used = <Object?>{
+      for (final raw in rules) ...?Json.list(Json.map(raw)?['inboundTag']),
+      Json.map(config['dns'])?['tag'],
+      for (final item
+          in Json.list(Json.map(config['dns'])?['servers']) ?? const [])
+        Json.map(item)?['tag'],
+    };
+    for (final port in ports) {
+      final tag = _uniqueTag('pvpnass-local-${port['protocol']}', used);
+      used.add(tag);
+      port['tag'] = tag;
+    }
+    config['routing'] = {
+      ...?route,
+      'rules': [
+        for (final raw in rules)
+          if (Json.map(raw) case final rule?
+              when Json.list(rule['inboundTag'])?.contains('tun-in') == true)
+            {
+              ...rule,
+              'inboundTag': [
+                ...Json.list(rule['inboundTag'])!,
+                for (final port in ports) port['tag'],
+              ],
+            }
+          else
+            raw,
+      ],
+    };
   }
 
   // Встроенный DNS Xray создаёт запросы со своим тегом, а не с tun-in.
@@ -245,6 +386,8 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
   @override
   String get sessionMode => _proxyOnly ? 'proxyOnly' : 'android';
   bool _proxyOnly = false;
+  bool _withProxy = false;
+  bool get hasLocalProxy => _proxyOnly || _withProxy;
   @override
   bool? profileRules;
 
@@ -268,6 +411,7 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
     }
     final phase = VpnPhase.values.byName(event['phase']! as String);
     _proxyOnly = event['proxyOnly'] == true;
+    _withProxy = event['localProxy'] == true;
     final nodeId = event['node'] as int?;
     final seconds = event['seconds'] as int? ?? 0;
     if (phase != VpnPhase.connected || nodeId != current.nodeId) {
@@ -282,6 +426,7 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
       VpnSession(
         phase,
         nodeId: nodeId,
+        alwaysOn: !_proxyOnly && event['alwaysOn'] == true,
         seconds: seconds,
         waitingForReply:
             phase == VpnPhase.connected &&
@@ -292,6 +437,15 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
             ),
         uploadKiB: event['up'] as int? ?? 0,
         downloadKiB: event['down'] as int? ?? 0,
+        hasRateSample:
+            event['sentBytes'] is int && event['receivedBytes'] is int,
+        // После смены сети счётчики нового ядра могут начаться с нуля.
+        // Для ожидания ответа выше нужны именно они, для экрана — весь сеанс.
+        sentBytes:
+            (event['accumulatedSentBytes'] ?? event['sentBytes']) as int?,
+        receivedBytes:
+            (event['accumulatedReceivedBytes'] ?? event['receivedBytes'])
+                as int?,
         error: VpnError.values
             .where((e) => e.name == event['error'])
             .firstOrNull,
@@ -300,7 +454,11 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
   }
 
   void _emit(VpnSession session) {
-    if (session.phase != current.phase) onTransition?.call(session);
+    if (session.phase != current.phase ||
+        session.waitingForReply != current.waitingForReply ||
+        session.error != current.error) {
+      onTransition?.call(session);
+    }
     current = session;
     _stream.add(session);
   }
@@ -326,7 +484,7 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
   // При запуске заново читаем профиль и ограничения. Пока владелец подтверждал
   // смену, подписка или список приложений могли обновиться.
   Future<Map<String, Object?>> _request(int id) async {
-    final (row, settings) = await (
+    final (row, prefs) = await (
       db.serverNodesDao.byId(id),
       db.settingsDao.all(),
     ).wait;
@@ -336,6 +494,11 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
     }
     final node = NodeRows.toNode(row);
     if (node == null || !node.isSupported) throw const FormatException();
+    final settings = ProviderOptions.forNodeConnection(
+      prefs,
+      row.subscriptionId,
+      node,
+    );
     final language = LanguagePreference.values
         .where((v) => v.name == settings[SettingsRepository.languageKey])
         .firstOrNull
@@ -349,8 +512,19 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
           : Locale(language),
     );
     final selectors = await resolveSelectors(db, settings, node);
-    final config = AndroidProfile.build(node, settings, selectors: selectors);
-    final proxyOnly = AndroidProxy.read(settings) != null;
+    final accounts = AndroidProxy.read(settings) == null
+        ? null
+        : await AndroidProxy.sessionAccounts(settings, PlatformSecureStore());
+    final networkMtu = await AndroidProfile.readNetworkMtu(settings);
+    final config = AndroidProfile.build(
+      node,
+      settings,
+      selectors: selectors,
+      networkMtu: networkMtu,
+      proxyAuth: accounts?.socks,
+      httpAuth: accounts?.http,
+    );
+    final proxyOnly = settings[AndroidProxy.modeKey] == 'proxy';
     final mode = proxyOnly ? 'proxy' : settings['android.mode'] ?? 'all';
     if (!proxyOnly && !const {'all', 'allow', 'deny'}.contains(mode)) {
       throw const FormatException();
@@ -374,13 +548,18 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
       'config': jsonEncode(config),
       'name': row.name,
       'mode': mode,
-      'mtu': AndroidProfile.mtu(settings),
+      'mtu': AndroidProfile.mtu(settings, networkMtu: networkMtu),
+      if (!proxyOnly) 'autoMtu': settings['android.mtu'] == 'auto',
       'metered': settings['android.metered'] == 'on',
       'packages': packages,
+      ...AndroidRuntime.arguments(settings, proxyOnly: proxyOnly),
       'unit': l.speedUnit,
+      'unitMiB': l.nativeMiBRate,
+      'unitGiB': l.nativeGiBRate,
       'change': l.swapNow,
       if (row.lastDelayMs case final ms?) 'delay': l.delayValue(ms),
       'stop': proxyOnly ? l.proxyStop : l.disconnectAction,
+      'vpnSettings': l.sysVpn,
       'busy': l.statusBusy,
       'on': proxyOnly ? l.proxyRunning : l.statusOn,
       'profile':
@@ -393,8 +572,21 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
     try {
       final request = await _request(nodeId);
       final error = await channel.invokeMethod<String>('validate', {
-        for (final key in const ['config', 'packages', 'mode', 'mtu'])
-          key: request[key],
+        for (final key in const [
+          'config',
+          'packages',
+          'mode',
+          'mtu',
+          'autoMtu',
+          'memoryLimit',
+          'tcpLimit',
+          'udpLimit',
+          'wake',
+          'screenStop',
+          'excludeLan',
+          'excludedRoutes',
+        ])
+          if (request.containsKey(key)) key: request[key],
       });
       if (error == null) return null;
       return VpnError.values.where((e) => e.name == error).firstOrNull ??
@@ -471,7 +663,10 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
     if (node == null || !node.isSupported || row.address == 'demo.invalid') {
       return null;
     }
-    final options = await ProbeSettings.read(db);
+    final options = await ProbeSettings.read(
+      db,
+      subscriptionId: row.subscriptionId,
+    );
     if (expired()) return null;
     int? ms;
     try {
@@ -521,7 +716,11 @@ class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
     }
     if (expired()) return null;
     return await db.transaction(() async {
-      if (await ProbeSettings.read(db) != options || expired()) return null;
+      if (await ProbeSettings.read(db, subscriptionId: row.subscriptionId) !=
+              options ||
+          expired()) {
+        return null;
+      }
       final saved = await db.serverNodesDao.saveMeasuredDelay(
         row,
         ms,

@@ -5,19 +5,56 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/settings/provider_options.dart';
+import 'package:pvpnass/data/settings/routing_import.dart';
 import 'package:pvpnass/data/settings/site_selector_profiles.dart';
 import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/domain/config/site_selector.dart';
+import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/server_name.dart';
+import 'package:pvpnass/features/settings/geo_data_screen.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
+part 'routing_import_screen.dart';
 part 'site_selector_profiles.dart';
+
+/// Ссылка открывает только предварительную проверку, в том числе для onadd.
+Future<void> openRoutingImport(BuildContext context, {String? initial}) async {
+  final applied = await _launchRoutingImport(context, initial: initial);
+  if (applied != null && context.mounted) {
+    final l = AppLocalizations.of(context);
+    notice(
+      context,
+      applied ? l.selApplied : l.selSetSaved,
+      kind: NoticeKind.success,
+    );
+  }
+}
+
+Future<bool?> _launchRoutingImport(BuildContext context, {String? initial}) =>
+    Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => RoutingImportScreen(initial: initial)),
+    );
+
+class _RuleSurface extends StatelessWidget {
+  const _RuleSurface({required this.child, this.highlight = false});
+  final Widget child;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Frost(radius: 20, highlight: highlight, child: child),
+  );
+}
 
 String _actionLabel(AppLocalizations l, SelectorAction action) =>
     switch (action) {
@@ -76,9 +113,20 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final raw = ref.watch(optionProvider(SiteSelector.key));
+    final paused =
+        ref.watch(optionProvider(SelectorPolicies.enabledKey)).value == 'off';
+    final direct =
+        ref.watch(optionProvider(SelectorPolicies.directKey)).value == 'on';
     final rows = ref.watch(serverListProvider).value ?? const <ServerNodeRow>[];
     final id = ref.watch(selectedServerProvider).value;
     final primary = rows.where((r) => r.id == id).firstOrNull;
+    final subscription = primary?.subscriptionId;
+    final own = subscription == null
+        ? const <String, String>{}
+        : ref.watch(subscriptionChoicesProvider(subscription));
+    final selectedProfile = own[ProviderOptions.profile];
+    final routing = own[SelectorPolicies.enabledKey];
+    final sourcePaused = routing == null ? paused : routing == 'off';
     final provider =
         ref.watch(optionProvider('vpn.useProfileRules')).value != 'off' &&
         primary != null &&
@@ -125,7 +173,9 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
     }
 
     void check() {
-      var text = l.selNone;
+      var text = direct && !paused && !provider
+          ? l.routingDefaultDirect
+          : l.selNone;
       try {
         final value = address.text;
         SiteSelector.parse('test', 1, value).matches(value);
@@ -150,6 +200,17 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
       appBar: AppBar(
         title: Text(l.selTitle),
         actions: [
+          IconButton(
+            key: const Key('selector-route-import'),
+            icon: const Icon(Icons.file_download_outlined),
+            tooltip: l.routingImportTitle,
+            onPressed: saving || !raw.hasValue
+                ? null
+                : () async {
+                    await openRoutingImport(context);
+                    if (mounted) setState(() => result = null);
+                  },
+          ),
           IconButton(
             key: const Key('selector-profiles'),
             icon: const Icon(Icons.folder_copy_outlined),
@@ -184,8 +245,31 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
                 padding: const EdgeInsets.fromLTRB(18, 16, 18, 40),
                 children: [
                   Text(l.selHint),
+                  if (selectedProfile != null || routing != null)
+                    _RuleSurface(
+                      child: ListTile(
+                        leading: const Icon(Icons.alt_route_rounded),
+                        title: Text(l.providerOptionsProfileEditor),
+                        subtitle: Text(
+                          selectedProfile == null
+                              ? sourcePaused
+                                    ? l.providerOptionsProfileInactive
+                                    : l.providerOptionsProfileActive
+                              : sourcePaused
+                              ? l.providerOptionsProfilePaused(selectedProfile)
+                              : l.providerOptionsProfileBound(selectedProfile),
+                        ),
+                      ),
+                    ),
+                  if (paused)
+                    _RuleSurface(
+                      child: ListTile(
+                        leading: const Icon(Icons.pause_circle_outline),
+                        title: Text(l.routingPaused),
+                      ),
+                    ),
                   if (provider && result == null)
-                    Card(
+                    _RuleSurface(
                       child: ListTile(
                         leading: const Icon(Icons.info_outline),
                         title: Text(l.selDormant),
@@ -208,15 +292,21 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
                     const SizedBox(height: 16),
                     Text(l.selOrder),
                     for (final (i, g) in groups.indexed)
-                      Card(
+                      _RuleSurface(
                         child: Column(
                           children: [
                             SwitchListTile(
                               title: Text(g.name),
-                              subtitle: Text(destination(g)),
+                              subtitle: Text(
+                                [
+                                  destination(g),
+                                  if (g.missingCategory) l.geoDataUnknownRule,
+                                ].join('\n'),
+                              ),
                               value: g.enabled,
                               onChanged:
                                   saving ||
+                                      (!g.enabled && g.missingCategory) ||
                                       (!g.enabled &&
                                           g.action == SelectorAction.server &&
                                           !servers.containsKey(g.target))
@@ -339,6 +429,26 @@ class _EditorState extends State<_Editor> {
     super.dispose();
   }
 
+  Future<void> addCategory() async {
+    final l = AppLocalizations.of(context);
+    final tag = await pickRoutingTag(context);
+    if (tag == null || !mounted) return;
+    final existing = entries.text.trim();
+    final parts = existing
+        .toLowerCase()
+        .split(RegExp(r'[\s,;]+'))
+        .where((s) => s.isNotEmpty)
+        .toSet();
+    if (parts.contains(tag)) return;
+    final text = existing.isEmpty ? tag : '$existing\n$tag';
+    if (parts.length >= 256 || text.length > 32768) {
+      notice(context, l.geoDataTagLimit, kind: NoticeKind.error);
+      return;
+    }
+    if (name.text.trim().isEmpty && tag.length <= 64) name.text = tag;
+    entries.text = text;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -420,33 +530,61 @@ class _EditorState extends State<_Editor> {
                       hintText: l.selExamples,
                     ),
                   ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.paste),
-                      label: Text(l.selPaste),
-                      onPressed: () async {
-                        final data = await Clipboard.getData(
-                          Clipboard.kTextPlain,
-                        );
-                        if (!mounted || data?.text == null) return;
-                        if (data!.text!.length > 32768) {
-                          if (context.mounted) {
-                            notice(context, l.invalidSetting);
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 8,
+                    children: [
+                      TextButton.icon(
+                        key: const Key('selector-geo-tag'),
+                        icon: const Icon(Icons.public_outlined),
+                        label: Text(l.geoDataChoose),
+                        onPressed: addCategory,
+                      ),
+                      TextButton.icon(
+                        icon: const Icon(Icons.paste),
+                        label: Text(l.selPaste),
+                        onPressed: () async {
+                          final data = await Clipboard.getData(
+                            Clipboard.kTextPlain,
+                          );
+                          if (!mounted || data?.text == null) return;
+                          if (data!.text!.length +
+                                  entries.text.length +
+                                  (entries.text.isEmpty ? 0 : 1) >
+                              32768) {
+                            if (context.mounted) {
+                              notice(context, l.invalidSetting);
+                            }
+                            return;
                           }
-                          return;
-                        }
-                        entries.text = [
-                          entries.text,
-                          data.text!,
-                        ].join('\n').trim();
-                      },
-                    ),
+                          entries.text = [
+                            entries.text,
+                            data.text!,
+                          ].join('\n').trim();
+                        },
+                      ),
+                    ],
                   ),
                   FilledButton(
                     onPressed: action == SelectorAction.server && id == null
                         ? null
                         : () {
+                            if (entries.text.length > 32768) {
+                              notice(
+                                context,
+                                l.geoDataTagLimit,
+                                kind: NoticeKind.error,
+                              );
+                              return;
+                            }
+                            if (SiteSelector.unknownCategory(entries.text)) {
+                              notice(
+                                context,
+                                l.geoDataUnknownRule,
+                                kind: NoticeKind.error,
+                              );
+                              return;
+                            }
                             try {
                               Navigator.pop(
                                 context,

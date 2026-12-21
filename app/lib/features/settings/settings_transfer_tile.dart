@@ -5,9 +5,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
+import 'package:pvpnass/data/files/android_documents.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
 import 'package:pvpnass/data/settings/settings_transfer.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/settings/backup_tile.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
@@ -20,8 +22,19 @@ class SettingsTransferTile extends ConsumerStatefulWidget {
 
 class _SettingsTransferState extends ConsumerState<SettingsTransferTile> {
   bool busy = false;
+  final _documents = AndroidDocuments();
+
+  @override
+  void dispose() {
+    _documents.cancel();
+    super.dispose();
+  }
 
   Future<SettingsTransfer?> _pick() async {
+    if (Platform.isAndroid) {
+      final bytes = await _documents.pick(LocalDocumentKind.settings);
+      return bytes == null ? null : SettingsTransfer.decode(bytes);
+    }
     final choice = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['json'],
@@ -151,6 +164,7 @@ class _SettingsTransferState extends ConsumerState<SettingsTransferTile> {
               ),
             ],
           ),
+          const BackupTile(),
         ],
       ),
     );

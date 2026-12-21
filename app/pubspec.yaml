@@ -5,7 +5,7 @@ publish_to: 'none'
 
 # MAJOR.MINOR.PATCH+build (план §8.6). На Windows build-номер идёт в FileVersion,
 # на Android — в versionCode.
-version: 1.0.7+16
+version: 1.0.8+17
 
 environment:
   sdk: ^3.14.0
@@ -37,6 +37,8 @@ dependencies:
   logger: ^2.8.0
   # SHA-256: стабильный ключ узла и HWID (хэш, а не сырой ID железа — §6.7).
   crypto: ^3.0.8
+  # Парольная резервная копия (Argon2id и AES-256-GCM).
+  cryptography: ^2.9.0
   # Чтение MachineGuid из реестра Windows для HWID (только чтение, сеть не трогает).
   # Уже был в проекте транзитивно (через launch_at_startup) — та же версия.
   win32_registry: ^2.1.0
@@ -58,9 +60,13 @@ dependencies:
   cupertino_icons: ^2.0.0
   zxing2: ^0.2.4
   image: ^4.13.1
+  # Кнопки TGS и локальная подготовка короткого видео без звука.
+  lottie: ^3.8.2
+  ffmpeg_kit_flutter_new_video: ^4.0.0
   country_flags: ^4.1.2
   pasteboard: ^0.6.2
 
+  riverpod: any
 dev_dependencies:
   flutter_test:
     sdk: flutter

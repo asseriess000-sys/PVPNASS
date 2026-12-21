@@ -1,31 +1,44 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/app/app_updates.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
+import 'package:pvpnass/data/settings/provider_options.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
+import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/nodes/node_name.dart';
+import 'package:pvpnass/domain/nodes/server_description.dart';
+import 'package:pvpnass/domain/settings/home_actions.dart';
 import 'package:pvpnass/domain/settings/server_sort.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
+import 'package:pvpnass/features/home/active_outbounds.dart';
 import 'package:pvpnass/features/home/automatic_choice.dart';
 import 'package:pvpnass/features/home/choose_server.dart';
 import 'package:pvpnass/features/home/connection_card.dart';
+import 'package:pvpnass/features/home/home_actions.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/home/latency_filter.dart';
+import 'package:pvpnass/features/home/latency_indicator.dart';
+import 'package:pvpnass/features/home/network_filter.dart';
 import 'package:pvpnass/features/home/server_folders.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/features/home/server_tile.dart';
+import 'package:pvpnass/features/home/theme_studio.dart';
 import 'package:pvpnass/features/home/welcome.dart';
 import 'package:pvpnass/features/home/workspace_shell.dart';
 import 'package:pvpnass/features/import/import_dialog.dart';
 import 'package:pvpnass/features/settings/about_panel.dart';
+import 'package:pvpnass/features/settings/selectors.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
@@ -284,10 +297,120 @@ class _Dashboard extends ConsumerStatefulWidget {
 }
 
 class _DashboardState extends ConsumerState<_Dashboard> {
+  late final SubscriptionEvents _events;
+  late final StreamSubscription<void> _updates;
+  Timer? _pendingRefresh;
+  Timer? _latencyExpiry;
+  @override
+  void initState() {
+    super.initState();
+    _events = ref.read(subscriptionEventsProvider);
+    _updates = _events.changes.stream.listen((_) => _scheduleActions());
+    if (_events.pending.isNotEmpty) _scheduleActions();
+    _scheduleLatencyExpiry();
+  }
+
+  // Одно пробуждение в момент истечения ближайшего замера на весь список.
+  // При пустой истории или только старых результатах таймер не нужен.
+  void _scheduleLatencyExpiry() {
+    _latencyExpiry?.cancel();
+    _latencyExpiry = null;
+    final now = DateTime.now();
+    DateTime? oldest;
+    for (final row in widget.rows) {
+      final at = row.lastDelayAt;
+      if (at != null &&
+          (oldest == null || at.isBefore(oldest)) &&
+          AutomaticChoice.recent(at, now)) {
+        oldest = at;
+      }
+    }
+    if (oldest == null) return;
+    final remaining = oldest.add(AutomaticChoice.lifetime).difference(now);
+    _latencyExpiry = Timer(remaining + const Duration(milliseconds: 1), () {
+      if (mounted) setState(_scheduleLatencyExpiry);
+    });
+  }
+
+  void _scheduleActions() {
+    _pendingRefresh?.cancel();
+    _pendingRefresh = Timer(const Duration(milliseconds: 600), _afterRefresh);
+  }
+
+  Future<void> _afterRefresh() async {
+    if (!mounted) return;
+    final ids = _events.take();
+    final startup = ids.remove(0);
+    final engine = ref.read(vpnEngineProvider);
+    try {
+      final settings = await ref.read(appDatabaseProvider).settingsDao.all();
+      if (!mounted) return;
+      final l = AppLocalizations.of(context);
+      final bySource = <int?, Map<String, String>>{};
+      Map<String, String> prefs(int? id) => bySource.putIfAbsent(
+        id,
+        () => ProviderOptions.effective(settings, id),
+      );
+      final count = ids.where((id) => prefs(id)['subs.notify'] == 'on').length;
+      if (count > 0) {
+        final message = l.providerRefreshDone(count);
+        var delivered = false;
+        if (engine is AndroidVpnEngine) {
+          try {
+            delivered =
+                await const MethodChannel('pvpnass/preferences')
+                    .invokeMethod<bool>('refreshed', {
+                      'title': l.providerReminder,
+                      'message': message,
+                    }) ??
+                false;
+          } on Object {
+            // Если ОС запретила уведомления, показываем сообщение в окне.
+          }
+        }
+        if (!mounted) return;
+        if (!delivered) notice(context, message, kind: NoticeKind.success);
+      }
+      if (engine is! AndroidVpnEngine) return;
+      bool idle() =>
+          mounted &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          engine.current.phase == VpnPhase.disconnected;
+      if (!idle() || _measuring || _refreshing) return;
+      final targets = widget.rows.where((row) {
+        if (row.kind != NodeRows.kindServer ||
+            row.address == 'demo.invalid' ||
+            _filtered.contains(row.id)) {
+          return false;
+        }
+        final options = prefs(row.subscriptionId);
+        return startup && options['subs.pingStart'] == 'on' ||
+            ids.contains(row.subscriptionId) &&
+                options['subs.pingRefresh'] == 'on';
+      }).toList();
+      if (targets.isNotEmpty) {
+        await _run(targets, engine.measure, stillCurrent: idle);
+      }
+    } on Object {
+      if (mounted) {
+        notice(
+          context,
+          AppLocalizations.of(context).storageFailed,
+          kind: NoticeKind.error,
+        );
+      }
+    }
+  }
+
   bool _filters = false;
+  LatencyFilter _latencyFilter = LatencyFilter.all;
+  bool _showAll = false;
+  Set<int> _filtered = const {};
+  int _visibility = 0;
   String _query = '';
   int _tab = 0;
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   late List<ServerGroup> _groups = ServerGroup.collect(widget.rows);
   late Map<int, ServerNodeRow> _byId = {
     for (final row in widget.rows) row.id: row,
@@ -299,7 +422,9 @@ class _DashboardState extends ConsumerState<_Dashboard> {
   @override
   void didUpdateWidget(_Dashboard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.listOpen != oldWidget.listOpen) _showAll = false;
     if (widget.rows == oldWidget.rows) return;
+    _scheduleLatencyExpiry();
     _groups = ServerGroup.collect(widget.rows);
     _byId = {for (final row in widget.rows) row.id: row};
     if (_names.isNotEmpty) {
@@ -314,8 +439,12 @@ class _DashboardState extends ConsumerState<_Dashboard> {
 
   @override
   void dispose() {
+    _pendingRefresh?.cancel();
+    _latencyExpiry?.cancel();
+    unawaited(_updates.cancel());
     _probes?.cancelMeasurements();
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -472,6 +601,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     setState(() {
       _picking = false;
       _tab = 1;
+      _latencyFilter = LatencyFilter.all;
       _search.clear();
       _query = '';
     });
@@ -490,6 +620,10 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     final engine = ref.watch(vpnEngineProvider);
     _probes = engine is SessionEngine ? engine : null;
     ref.listen(pathChangesProvider, (_, next) {
+      if (next.hasValue) {
+        _visibility++;
+        if (_showAll) setState(() => _showAll = false);
+      }
       if (_measuring && next.hasValue) {
         _cancel();
         notice(context, l.pingNetworkChanged);
@@ -509,6 +643,20 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     }
     int? delay(ServerNodeRow? row) =>
         engine is SessionEngine ? row?.lastDelayMs : _demoDelays[row?.id];
+    final measuredAt = DateTime.now();
+    final filteringLatency = _latencyFilter != LatencyFilter.all;
+    bool matchesLatency(ServerNodeRow row) =>
+        _latencyFilter.matches(delay(row), row.lastDelayAt, measuredAt);
+    int? recent(ServerNodeRow row) {
+      final ms = delay(row);
+      if (ms == null || ms <= 0) return null;
+      if (engine is SessionEngine &&
+          !AutomaticChoice.recent(row.lastDelayAt, measuredAt)) {
+        return null;
+      }
+      return ms;
+    }
+
     Future<int?> measure(ServerNodeRow row) async {
       if (engine is SessionEngine) return await engine.measure(row);
       final ms = 18 + row.id * 37 % 160;
@@ -529,10 +677,47 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     final selectedId = active ? engine.current.nodeId : selected;
     final current = _byId[selectedId];
     final subs = ref.watch(subscriptionsProvider).value ?? [];
+    final filter = NetworkFilter.watch(
+      ref,
+      subs,
+      android: engine is AndroidVpnEngine,
+    );
+    final filteredIds = filter.active
+        ? {
+            for (final row in widget.rows)
+              if (filter.hides(row)) row.id,
+          }
+        : const <int>{};
+    if (filteredIds.length != _filtered.length ||
+        !_filtered.containsAll(filteredIds)) {
+      _visibility++;
+      _filtered = filteredIds;
+    }
+    if (!filter.active) _showAll = false;
+    bool visibleOnNetwork(ServerNodeRow row) =>
+        _showAll || !_filtered.contains(row.id);
+    final separate = widget.openServers != null;
+    final homeOnly = separate && !widget.listOpen;
+    final inlineEnabled =
+        homeOnly && ref.watch(optionProvider('ui.inlineServers')).value == 'on';
+    final hidden = <int>{
+      for (final sub in subs)
+        if (ref.watch(
+              subscriptionChoicesProvider(sub.id)
+                  .select((o) => o['ui.hiddenHome']),
+            ) ==
+            'on')
+          sub.id,
+    };
+    final inline =
+        inlineEnabled &&
+        widget.rows.any((r) => !hidden.contains(r.subscriptionId));
+    if (inline && hidden.contains(_group)) _group = -1;
     final theme = Theme.of(context);
     final sources = {
       if (widget.rows.any((r) => r.subscriptionId == null)) 0: l.manualGroup,
-      for (final s in subs) s.id: s.name,
+      for (final s in subs)
+        if (!inline || !hidden.contains(s.id)) s.id: s.name,
     };
     final folders = decodeFolders(ref.watch(optionProvider(folderKey)).value);
     final titles = folders.keys.toList();
@@ -567,6 +752,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                 : customTabStart +
                       (name == null ? result.length - 1 : titles.indexOf(name));
             _picking = false;
+            _latencyFilter = LatencyFilter.all;
             _query = '';
             _search.clear();
             _group = -1;
@@ -581,7 +767,9 @@ class _DashboardState extends ConsumerState<_Dashboard> {
 
     final available = availableTabs(
       widget.rows.where(
-        (row) => _group == -1 || (row.subscriptionId ?? 0) == _group,
+        (row) =>
+            (!inline || !hidden.contains(row.subscriptionId)) &&
+            (_group == -1 || (row.subscriptionId ?? 0) == _group),
       ),
     );
     final hiddenValue = ref.watch(optionProvider('ui.hiddenTabs')).value;
@@ -594,7 +782,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     // У единственной подписки нет кнопки фильтра. Её собственный порядок
     // должен сохраняться и после удаления соседней подписки.
     final sortSource = _group == -1 && sources.length == 1
-        ? subs.singleOrNull
+        ? subs.where((s) => sources.containsKey(s.id)).singleOrNull
         : filteredSub;
     final customSort = sortSource == null
         ? null
@@ -605,10 +793,23 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                 )
                 .value,
           );
-    final sort =
-        customSort ??
-        ServerSort.parse(ref.watch(optionProvider(ServerSort.key)).value) ??
-        ServerSort.provider;
+    final globalSort = ServerSort.parse(
+      ref.watch(optionProvider(ServerSort.key)).value,
+    );
+    final sort = ServerSort.resolve(
+      personal: customSort,
+      global: globalSort,
+      recommended:
+          sortSource == null || customSort != null || globalSort != null
+          ? null
+          : ServerSort.parse(
+              ref
+                  .watch(
+                    optionProvider(ServerSort.recommendation(sortSource.id)),
+                  )
+                  .value,
+            ),
+    );
     final preferJson =
         ref.watch(optionProvider('vpn.useProfileRules')).value != 'off';
     final automatic = AutomaticChoice(
@@ -622,25 +823,40 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     final options = <int, ServerGroup>{};
     final candidates = <ServerNodeRow>[];
     final targets = <ServerNodeRow>[];
-    for (final group in _groups) {
+    var networkHidden = 0;
+    for (final group in ProviderOptions.ordered(
+      _groups,
+      subs,
+      (g) => g.first.subscriptionId,
+    )) {
       final first = group.first;
+      if (inline && hidden.contains(first.subscriptionId)) continue;
       if (_group != -1 && (first.subscriptionId ?? 0) != _group) continue;
       if (first.kind != NodeRows.kindServer) {
-        if (_tab == 0 && sort == ServerSort.provider && _query.isEmpty) {
+        if (_tab == 0 &&
+            sort == ServerSort.provider &&
+            _query.isEmpty &&
+            !filteringLatency) {
           candidates.add(first);
         }
         continue;
       }
-      final variants = group.variants
-          .where((r) => inFolder(r, _tab, ids))
-          .toList();
+      final variants = <ServerNodeRow>[];
+      for (final variant in group.variants) {
+        if (!inFolder(variant, _tab, ids)) continue;
+        if (_filtered.contains(variant.id)) networkHidden++;
+        if (visibleOnNetwork(variant) && matchesLatency(variant)) {
+          variants.add(variant);
+        }
+      }
       if (variants.isEmpty) continue;
       final matches = variants
           .where(
             (v) =>
                 _query.isEmpty ||
                 [
-                  v.name,
+                  _name(v.name).display,
+                  ?ServerDescription.fromLink(v.rawSource),
                   v.protocol,
                   ?v.network,
                   ..._name(v.name).countryCodes,
@@ -657,7 +873,8 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       }
       if (_tab == 2) {
         matches.sort(
-          (a, b) => (delay(a) ?? 0x7fffffff).compareTo(delay(b) ?? 0x7fffffff),
+          (a, b) =>
+              (recent(a) ?? 0x7fffffff).compareTo(recent(b) ?? 0x7fffffff),
         );
       }
       final row = _tab == 2
@@ -672,10 +889,28 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         ),
       );
       candidates.add(row);
-      options[row.id] = group;
+      options[row.id] =
+          group.balancer != null &&
+              (!visibleOnNetwork(group.first) ||
+                  !visibleOnNetwork(group.balancer!) ||
+                  !matchesLatency(group.first) ||
+                  !matchesLatency(group.balancer!))
+          ? group.visibleOnly(row)
+          : group;
+    }
+    if (networkHidden > 0 && !_showAll) {
+      final remaining = {
+        for (final row in candidates)
+          if (row.kind == NodeRows.kindServer) row.subscriptionId,
+      };
+      candidates.removeWhere(
+        (row) =>
+            row.kind != NodeRows.kindServer &&
+            !remaining.contains(row.subscriptionId),
+      );
     }
     final visible = candidates
-        .where((r) => _tab != 2 || delay(r) != null)
+        .where((r) => _tab != 2 || recent(r) != null)
         .toList();
     if (sort != ServerSort.provider || _tab == 2) {
       final names = {
@@ -683,22 +918,27 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       };
       visible.sort((a, b) {
         if (sort == ServerSort.latency || _tab == 2) {
-          final d = (delay(a) ?? 0x7fffffff).compareTo(delay(b) ?? 0x7fffffff);
+          final d = (recent(a) ?? 0x7fffffff).compareTo(
+            recent(b) ?? 0x7fffffff,
+          );
           if (d != 0) return d;
         }
         return names[a.id]!.compareTo(names[b.id]!);
       });
       if (_tab == 2 && visible.length > 5) visible.length = 5;
     }
-    int? recent(ServerNodeRow row) =>
-        engine is! SessionEngine ||
-            AutomaticChoice.recent(row.lastDelayAt, DateTime.now())
-        ? delay(row)
-        : null;
     final best = _tab >= 2 && !_measuring
         ? automatic.best(eligible, recent)
         : null;
-    final scope = (_group, _tab, _query, widget.listOpen);
+    final scope = (
+      _group,
+      _tab,
+      _query,
+      _latencyFilter,
+      widget.listOpen,
+      _showAll,
+      _visibility,
+    );
     Future<void> pick({ServerNodeRow? shortcut}) async {
       if (!mounted || _measuring || _refreshing) return;
       final db = ref.read(appDatabaseProvider);
@@ -708,7 +948,16 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       };
       bool valid() =>
           mounted &&
-          scope == (_group, _tab, _query, widget.listOpen) &&
+          scope ==
+              (
+                _group,
+                _tab,
+                _query,
+                _latencyFilter,
+                widget.listOpen,
+                _showAll,
+                _visibility,
+              ) &&
           !_picking &&
           TickerMode.valuesOf(context).enabled &&
           engine.current.phase == phase &&
@@ -813,13 +1062,12 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         : filteredSub != null
         ? [filteredSub]
         : subs;
-    final separate = widget.openServers != null;
-    final homeOnly = separate && !widget.listOpen;
-    final pingTargets = homeOnly
+    final pingTargets = homeOnly && !(inline && filteringLatency)
         ? widget.rows
               .where(
                 (row) =>
                     row.kind == NodeRows.kindServer &&
+                    visibleOnNetwork(row) &&
                     (current == null ||
                         row.subscriptionId == current.subscriptionId) &&
                     (row.address != 'demo.invalid' || engine is! SessionEngine),
@@ -894,8 +1142,8 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         phase == VpnPhase.connected && engine.current.waitingForReply;
     final failedProbe =
         current != null &&
-        current.lastDelayAt != null &&
-        current.lastDelayMs == null;
+        AutomaticChoice.recent(current.lastDelayAt, measuredAt) &&
+        (current.lastDelayMs ?? 0) <= 0;
     // Никогда не меняем правила маршрутизации и вариант, выбранный вручную,
     // без действия пользователя. Отсутствие результата пинга не меняет статус VPN.
     VoidCallback? tryBalanced;
@@ -926,7 +1174,82 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         };
       }
     }
+    final networkNotice = NetworkFilterNotice(
+      filter: filter,
+      current: current,
+      hiddenCount: networkHidden,
+      showingAll: _showAll,
+      onToggle: () => setState(() => _showAll = !_showAll),
+    );
+    final style = ref.watch(studioProvider);
+    final shortcuts = style['shortcuts'] == 'on';
+    final showFolders = style['folders'] == 'on' && homeOnly && !inline;
+    void startSearch() {
+      setState(() => _filters = true);
+      if (homeOnly && !inline) widget.openServers?.call();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _searchFocus.context != null) {
+          _searchFocus.requestFocus();
+        }
+      });
+    }
+
     final connection = ConnectionCard(
+      quickBar: !shortcuts && !showFolders
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (shortcuts)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: ActionShelf(
+                      style: style,
+                      commands: {
+                        HomeAction.search: startSearch,
+                        HomeAction.routes: () => openSelectors(context),
+                        HomeAction.filter: () => showNetworkFilter(context),
+                        HomeAction.themes: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ThemeStudio(),
+                          ),
+                        ),
+                        if (refreshTargets.isNotEmpty)
+                          HomeAction.refresh: _refreshing || _measuring
+                              ? null
+                              : () => _refresh(
+                                  refreshTargets,
+                                  current?.subscriptionId,
+                                ),
+                        HomeAction.ping: _measuring
+                            ? _cancel
+                            : pingTargets.isEmpty || _refreshing
+                            ? null
+                            : () => _run(pingTargets, measure),
+                      },
+                    ),
+                  ),
+                if (showFolders)
+                  ServerTabs(
+                    key: const Key('home-quick-folders'),
+                    available: available,
+                    index: _tab,
+                    folders: titles,
+                    onAdd: changeFolder,
+                    onEdit: selectedFolder == null
+                        ? null
+                        : () => changeFolder(selectedFolder),
+                    onChanged: (i) {
+                      setState(() {
+                        _tab = i;
+                        _query = '';
+                        _search.clear();
+                      });
+                      widget.openServers?.call();
+                    },
+                  ),
+              ],
+            ),
       waitingForReply: waitingForReply,
       tryBalanced: tryBalanced,
       node: current,
@@ -938,14 +1261,17 @@ class _DashboardState extends ConsumerState<_Dashboard> {
               (current.address == 'demo.invalid' && engine is SessionEngine)
           ? null
           : () => _run([current], measure),
-      subscription: shownSub,
+      subscription: hidden.contains(shownSub?.id) ? null : shownSub,
       actions: desktopListActions ? const SizedBox.shrink() : actions,
       hasPendingAction: _measuring || _refreshing,
+      testingCurrent: current != null && _testing.contains(current.id),
       delay: delay(current),
       balanced:
           current != null && _groups.any((g) => g.balancer?.id == current.id),
     );
-    if (homeOnly) {
+    final unpin =
+        inline && ref.watch(optionProvider('ui.unpinPower')).value == 'on';
+    if (homeOnly && !inline) {
       return Reveal(
         back: true,
         key: const ValueKey('aura-home'),
@@ -962,7 +1288,19 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                     double.infinity,
                   ),
                 ),
-                child: connection,
+                child: filter.warning(l, current) == null
+                    ? connection
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          connection,
+                          TextButton.icon(
+                            onPressed: () => showNetworkFilter(context),
+                            icon: const Icon(Icons.info_outline_rounded),
+                            label: Text(filter.warning(l, current)!),
+                          ),
+                        ],
+                      ),
               ),
             );
           },
@@ -1002,7 +1340,11 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                   icon: Icon(
                     Icons.search,
                     semanticLabel: l.searchServers,
-                    color: _filters || _query.isNotEmpty || _tab != 0
+                    color:
+                        _filters ||
+                            _query.isNotEmpty ||
+                            _tab != 0 ||
+                            filteringLatency
                         ? theme.colorScheme.secondary
                         : null,
                   ),
@@ -1035,6 +1377,11 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                   context,
                   ref,
                   subscription: sortSource,
+                  filter: (
+                    title: l.networkFilterLabel,
+                    hint: filter.hint(l),
+                    run: () => showNetworkFilter(context),
+                  ),
                   automatic:
                       _picking ||
                           _measuring ||
@@ -1096,13 +1443,34 @@ class _DashboardState extends ConsumerState<_Dashboard> {
               semanticsLabel: l.measureLatency,
             ),
           ],
-          if (sources[_group] case final title?
-              when !widget.listOpen || MediaQuery.sizeOf(context).width >= 410)
+          if (filteringLatency || sources.containsKey(_group))
             Align(
               alignment: AlignmentDirectional.centerStart,
-              child: InputChip(
-                label: Text(title, overflow: TextOverflow.ellipsis),
-                onDeleted: () => setState(() => _group = -1),
+              child: Wrap(
+                spacing: 6,
+                children: [
+                  if (sources[_group] case final title?
+                      when !widget.listOpen ||
+                          MediaQuery.sizeOf(context).width >= 410)
+                    InputChip(
+                      label: Text(title, overflow: TextOverflow.ellipsis),
+                      onDeleted: () => setState(() => _group = -1),
+                    ),
+                  if (filteringLatency)
+                    InputChip(
+                      key: const Key('latency-filter-active'),
+                      deleteIcon: const Icon(
+                        Icons.close,
+                        key: Key('clear-latency-filter'),
+                      ),
+                      label: Text(
+                        _latencyFilter.label(l),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onDeleted: () =>
+                          setState(() => _latencyFilter = LatencyFilter.all),
+                    ),
+                ],
               ),
             ),
           if (wide || widget.listOpen || _filters) ...[
@@ -1135,6 +1503,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
             TextField(
               key: const Key('server-search'),
               controller: _search,
+              focusNode: _searchFocus,
               onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurface,
@@ -1165,9 +1534,11 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                 ),
                 prefixIcon: const Icon(Icons.search, size: 20),
                 prefixIconConstraints: const BoxConstraints(minWidth: 46),
-                suffixIcon: _search.text.isEmpty
-                    ? null
-                    : IconButton(
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_search.text.isNotEmpty)
+                      IconButton(
                         icon: Icon(
                           Icons.close,
                           size: 18,
@@ -1179,6 +1550,12 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                           _query = '';
                         }),
                       ),
+                    LatencyFilterButton(
+                      filter: _latencyFilter,
+                      onChanged: (v) => setState(() => _latencyFilter = v),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -1202,7 +1579,17 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                     if (active) Text(l.pickRecentHint),
                   ],
                 ),
-          trailing: best == null ? null : Text(l.delayValue(delay(best)!)),
+          trailing: best == null
+              ? null
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 96),
+                  child: LatencyIndicator(
+                    recent(best),
+                    lastDelayAt: best.lastDelayAt,
+                    subscriptionId: best.subscriptionId,
+                    longPress: true,
+                  ),
+                ),
           onTap: best == null || _measuring || _refreshing
               ? null
               : () => pick(shortcut: best),
@@ -1225,14 +1612,19 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    _tab == 2 && candidates.isNotEmpty
+                    filteringLatency
+                        ? l.noResults
+                        : _tab == 2 && candidates.isNotEmpty
                         ? l.noMeasurements
                         : _tab == 1 && _query.isEmpty && _group == -1
                         ? l.emptyFavorites
                         : l.noResults,
                     textAlign: TextAlign.center,
                   ),
-                  if (_tab == 1 && _query.isEmpty && _group == -1)
+                  if (_tab == 1 &&
+                      _query.isEmpty &&
+                      _group == -1 &&
+                      !filteringLatency)
                     Padding(
                       padding: const EdgeInsets.only(top: 14),
                       child: FilledButton.icon(
@@ -1245,11 +1637,15 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                         }),
                       ),
                     )
-                  else if (_query.isNotEmpty || _group != -1 || _tab != 0)
+                  else if (filteringLatency ||
+                      _query.isNotEmpty ||
+                      _group != -1 ||
+                      _tab != 0)
                     TextButton(
                       onPressed: () => setState(() {
                         _tab = 0;
                         _group = -1;
+                        _latencyFilter = LatencyFilter.all;
                         _query = '';
                         _search.clear();
                       }),
@@ -1330,6 +1726,9 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 slivers: [
                   if (!fixed) SliverToBoxAdapter(child: header),
+                  if (active)
+                    const SliverToBoxAdapter(child: ActiveOutbounds()),
+                  if (filter.active) SliverToBoxAdapter(child: networkNotice),
                   if (best != null && _tab >= 2) bestOption,
                   rows,
                   SliverToBoxAdapter(child: SizedBox(height: bottom + 8)),
@@ -1376,6 +1775,8 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                     final list = CustomScrollView(
                       slivers: [
                         if (!fixed) SliverToBoxAdapter(child: header),
+                        if (filter.active)
+                          SliverToBoxAdapter(child: networkNotice),
                         if (best != null && _tab >= 2) bestOption,
                         SliverPadding(
                           padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
@@ -1409,13 +1810,17 @@ class _DashboardState extends ConsumerState<_Dashboard> {
           key: const PageStorageKey('server-list'),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
+            if (unpin) SliverToBoxAdapter(child: connection),
             SliverToBoxAdapter(child: header),
+            if (filter.active) SliverToBoxAdapter(child: networkNotice),
             if (best != null && _tab >= 2) bestOption,
             rows,
             SliverToBoxAdapter(child: SizedBox(height: bottom + 6)),
           ],
         );
-        if (available < 230 || MediaQuery.viewInsetsOf(context).bottom > 0) {
+        if (unpin ||
+            available < 230 ||
+            MediaQuery.viewInsetsOf(context).bottom > 0) {
           return list;
         }
         return Column(

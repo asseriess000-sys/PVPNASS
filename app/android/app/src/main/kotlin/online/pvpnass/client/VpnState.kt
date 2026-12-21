@@ -3,6 +3,7 @@ package online.pvpnass.client
 import android.content.*
 import android.os.*
 import android.net.VpnService
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.service.quicksettings.Tile
@@ -23,33 +24,59 @@ internal object VpnState {
     val main = Handler(Looper.getMainLooper())
     val worker = Executors.newSingleThreadScheduledExecutor()
     val probes = Executors.newFixedThreadPool(2)
-    var sink: EventChannel.EventSink? = null
-    @Volatile var visible = false
+    val windows = AndroidWindows<EventChannel.EventSink>()
+    val visible get() = windows.visible
     @Volatile var refreshStats: (() -> Unit)? = null
     @Volatile var proxyAccess: Map<String, Any>? = null
-    // Читается только в worker, пока служба владеет TUN. Не сохраняем
-    // состояние Android в настройках, оно может измениться вне приложения.
-    var protectionStatus: (() -> Map<String, Boolean>?)? = null
+    // Состояние Android может измениться вне приложения. Плитка при нажатии
+    // сверяется с системой ещё раз. После остановки службы результат неизвестен.
+    @Volatile var protectionStatus: (() -> Map<String, Boolean>?)? = null
+    @Volatile var alwaysOn: Boolean? = null
     var pending: JSONObject? = null
     var tile: VpnTile? = null
+    @Volatile var tileServer: String? = null
+    @Volatile var tileStatus: String? = null
+    @Volatile var settingsLabel: String? = null
     val stops = StopGeneration()
     @Volatile var snapshot: Map<String, Any?> = mapOf("phase" to "disconnected", "stopEpoch" to 0L)
     val active get() = isActivePhase(snapshot["phase"])
     val proxyOnly get() = snapshot.let { it["proxyOnly"] == true && isActivePhase(it["phase"]) }
+    @Volatile private var traffic = SessionTraffic()
+
+    fun finishCounters() {
+        val up = runCatching { Bridge.queryStats(true) }.getOrNull()
+        val down = runCatching { Bridge.queryStats(false) }.getOrNull()
+        synchronized(this) { traffic.finishCore(up, down) }
+    }
+
+    @Synchronized
     fun emit(phase: String, request: JSONObject? = null, error: String? = null,
              seconds: Long = 0, up: Long = 0, down: Long = 0,
              sentBytes: Long? = null, receivedBytes: Long? = null) {
+        if (phase == "connecting" && !active) traffic = SessionTraffic()
+        traffic.record(sentBytes, receivedBytes)
         val value = mapOf("phase" to phase, "stopEpoch" to stops.current,
+            "alwaysOn" to alwaysOn?.takeIf { isActivePhase(phase) && request?.optString("mode") != "proxy" },
             "proxyOnly" to (request?.optString("mode") == "proxy"),
+            "localProxy" to (proxyAccess != null),
             "node" to request?.optLong("node"),
             "profile" to request?.optBoolean("profile"), "error" to error,
             "seconds" to seconds, "up" to up, "down" to down,
+            "accumulatedSentBytes" to traffic.sent, "accumulatedReceivedBytes" to traffic.received,
             "sentBytes" to sentBytes, "receivedBytes" to receivedBytes)
-        val changed = snapshot["phase"] != phase || snapshot["stopEpoch"] != value["stopEpoch"]
+        val changed = snapshot["phase"] != phase || snapshot["stopEpoch"] != value["stopEpoch"] ||
+            snapshot["alwaysOn"] != value["alwaysOn"]
+        if (changed) {
+            tileServer = request?.optString("name")?.takeIf { phase == "connected" }
+            tileStatus = request?.optString(if (phase == "connected") "on" else "busy")
+                ?.takeIf { isActivePhase(phase) }
+            settingsLabel = request?.optString("vpnSettings")?.takeIf { it.isNotBlank() && isActivePhase(phase) }
+        }
         snapshot = value
         if (!changed && !visible) return
         main.post {
-            if (changed || visible) sink?.success(value)
+            if (changed && isActivePhase(phase)) SubscriptionJob.vpnStarted()
+            for (sink in windows.targets(changed)) sink.success(value)
             if (changed) tile?.update()
         }
     }
@@ -85,11 +112,12 @@ internal object VpnState {
         ready = true
     }
 
-    fun launch(context: Context, action: String, managed: Boolean = false) {
+    fun launch(context: Context, action: String, managed: Boolean = false, fromTile: Boolean = false) {
         val service = if (targetProxy(action, pending?.optString("mode"), proxyOnly)) ProxyService::class.java
             else PvpnVpnService::class.java
         val i = Intent(context, service).setAction(action)
             .putExtra("managed", managed)
+            .putExtra("fromTile", fromTile)
             .putExtra("stopEpoch", stops.current)
         if (Build.VERSION.SDK_INT >= 26 && action != "stop") context.startForegroundService(i)
         else context.startService(i)
@@ -169,6 +197,14 @@ class VpnTile : TileService() {
         refreshNotification {
             qsTile?.apply {
                 state = if (VpnState.active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                val details = LastSession.prefs(this@VpnTile).getBoolean("android.tileDetails", false)
+                val server = VpnState.tileServer?.takeIf { details && !isLocked }
+                val settings = useVpnSettings(VpnState.alwaysOn, VpnState.proxyOnly, VpnState.active)
+                val status = if (settings) VpnState.settingsLabel ?: getString(R.string.vpn_settings)
+                    else VpnState.tileStatus?.takeIf { details }
+                label = server?.takeIf { it.isNotBlank() } ?: "PVPNASS"
+                if (Build.VERSION.SDK_INT >= 29) subtitle = status
+                contentDescription = listOfNotNull("PVPNASS", server, status).joinToString(" · ")
                 updateTile()
             }
         }
@@ -176,17 +212,24 @@ class VpnTile : TileService() {
     override fun onClick() {
         if (isLocked) unlockAndRun { toggle() } else toggle()
     }
-    @Suppress("DEPRECATION")
     private fun toggle() {
-        if (VpnState.active) VpnState.launch(this, "stop")
-        else if (LastSession.reusable(this) && VpnService.prepare(this) == null) {
+        if (VpnState.active) {
+            val status = runCatching { VpnState.protectionStatus?.invoke() }.getOrNull()
+            if (useVpnSettings(status?.get("alwaysOn") ?: VpnState.alwaysOn, VpnState.proxyOnly, true)) {
+                if (runCatching { open(Intent(Settings.ACTION_VPN_SETTINGS)) }.isFailure) openApp()
+            } else VpnState.launch(this, "stop", fromTile = true)
+        } else if (LastSession.reusable(this) && VpnService.prepare(this) == null) {
             VpnState.launch(this, "restore")
-        } else {
-            val intent = Intent(this, MainActivity::class.java).setAction(VpnWidget.HOME)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(
-                PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
-            else startActivityAndCollapse(intent)
-        }
+        } else openApp()
+    }
+
+    private fun openApp() = open(Intent(this, MainActivity::class.java).setAction(VpnWidget.HOME))
+
+    @Suppress("DEPRECATION")
+    private fun open(intent: Intent) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(
+            PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+        else startActivityAndCollapse(intent)
     }
 }

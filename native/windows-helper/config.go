@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -109,6 +110,39 @@ func cidr(v any) bool {
 	_, _, e := net.ParseCIDR(s)
 	return e == nil
 }
+
+// An empty/malformed list must never become Xray's implicit dual-stack
+// default. This is the peer's allow-list, not a set of Windows routes.
+func allowedPeerIPs(v any) bool {
+	a, ok := v.([]any)
+	return ok && len(a) > 0 && boundedList(128, cidr)(a)
+}
+
+// WireGuard's userspace resolver expects literal IP addresses. Reject
+// interface scopes, special addresses and URLs at the service boundary too.
+func wireguardDNS(v any) bool {
+	a, ok := v.([]any)
+	return ok && len(a) > 0 && boundedList(4, func(v any) bool {
+		s, _ := v.(string)
+		ip, err := netip.ParseAddr(s)
+		return err == nil && ip.Zone() == "" && !ip.Is4In6() && ip.IsGlobalUnicast()
+	})(a)
+}
+
+func hopInterval(v any) bool {
+	n, ok := v.(float64)
+	return ok && number(n) && n >= 5 && n <= 86400
+}
+
+// Xray's bandwidth field also accepts bare numbers as bits per second.
+// The importer emits only whole megabits per second with an explicit unit.
+var hyRate = regexp.MustCompile("^[1-9][0-9]{0,4} Mbps$|^100000 Mbps$")
+
+func hyBandwidth(v any) bool {
+	s, ok := v.(string)
+	return ok && hyRate.MatchString(s)
+}
+
 func routeValue(v any) bool {
 	s, ok := v.(string)
 	if !ok {
@@ -156,6 +190,7 @@ var outboundSettings = fields(map[string]check{
 	"method":      str,
 	"version":     number,
 	"secretKey":   str,
+	"remoteDNS":   wireguardDNS,
 	"mtu":         number,
 	"reserved":    each(number),
 	"noKernelTun": func(v any) bool { return v == true },
@@ -164,12 +199,15 @@ var outboundSettings = fields(map[string]check{
 		"preSharedKey": str,
 		"endpoint":     peer,
 		"keepAlive":    number,
+		"allowedIPs":   allowedPeerIPs,
 	})),
 	"vnext":   each(server),
 	"servers": each(server),
 })
 var quic = fields(map[string]check{
 	"congestion":                  str,
+	"brutalUp":                    hyBandwidth,
+	"brutalDown":                  hyBandwidth,
 	"bbrProfile":                  str,
 	"debug":                       boolean,
 	"disablePathMTUDiscovery":     boolean,
@@ -181,7 +219,7 @@ var quic = fields(map[string]check{
 	"initConnectionReceiveWindow": number,
 	"maxConnectionReceiveWindow":  number,
 })
-var masks = each(fields(map[string]check{
+var udpMask = fields(map[string]check{
 	"type": one("salamander", "mkcp-legacy", "udphop"),
 	"settings": fields(map[string]check{
 		"password":    str,
@@ -189,7 +227,19 @@ var masks = each(fields(map[string]check{
 		"value":       str,
 		"mode":        one("intervalRemote"),
 		"remotePorts": str,
-	})}))
+		"interval":    hopInterval,
+	}),
+})
+
+var masks = each(func(v any) bool {
+	if !udpMask(v) {
+		return false
+	}
+	m := v.(object)
+	settings, _ := m["settings"].(object)
+	return settings["interval"] == nil ||
+		m["type"] == "udphop" && settings["mode"] == "intervalRemote" && settings["remotePorts"] != nil
+})
 var domainStrategy = one("AsIs", "UseIP", "UseIPv4", "UseIPv6", "ForceIP", "ForceIPv4", "ForceIPv6")
 var rangePattern = regexp.MustCompile(`^[0-9]{1,9}(-[0-9]{1,9})?$`)
 
@@ -207,11 +257,44 @@ var xhttpExtra = fields(map[string]check{
 		"hKeepAlivePeriod": number, "hMaxRequestTimes": numericRange, "hMaxReusableSecs": numericRange,
 	}),
 })
+
+// Keep this list in sync with WebSocketHeaders. The privileged helper must
+// validate the entire map independently of the link parser. In particular,
+// never allow credentials, forwarded addresses or protocol control fields.
+var wsHeaderValue = regexp.MustCompile(`^[A-Za-z0-9 .,/;=()_*+\-]{1,256}$`)
+var wsSettings = fields(map[string]check{
+	"headers": fields(map[string]check{
+		"Host":            host,
+		"User-Agent":      validWSHeader,
+		"Accept":          validWSHeader,
+		"Accept-Language": validWSHeader,
+		"Cache-Control":   validWSHeader,
+		"Pragma":          validWSHeader,
+	}),
+	"path":            str,
+	"host":            host,
+	"heartbeatPeriod": number,
+})
+
+func validWSHeader(v any) bool {
+	s, ok := v.(string)
+	return ok && len(s) <= 256 && s == strings.TrimSpace(s) && wsHeaderValue.MatchString(s)
+}
+
+func validWSSettings(v any) bool {
+	if !wsSettings(v) {
+		return false
+	}
+	settings := v.(object)
+	headers, _ := settings["headers"].(object)
+	return settings["host"] == nil || headers["Host"] == nil
+}
+
 var stream = fields(map[string]check{
 	"network":  one("raw", "tcp", "ws", "grpc", "httpupgrade", "xhttp", "kcp", "hysteria"),
 	"security": one("none", "tls", "reality"),
 	"sockopt": fields(map[string]check{
-		"domainStrategy": one("UseIP"),
+		"domainStrategy": one("UseIP", "UseIPv4v6", "UseIPv6v4"),
 	}),
 	"realitySettings": fields(map[string]check{
 		"serverName":    host,
@@ -230,12 +313,7 @@ var stream = fields(map[string]check{
 		"pinnedPeerCertSha256":    str,
 		"verifyPeerCertByName":    str,
 	}),
-	"wsSettings": fields(map[string]check{
-		"headers":         fields(map[string]check{"Host": host}),
-		"path":            str,
-		"host":            host,
-		"heartbeatPeriod": number,
-	}),
+	"wsSettings": validWSSettings,
 	"httpupgradeSettings": fields(map[string]check{
 		"headers": fields(map[string]check{"Host": host}),
 		"path":    str,
@@ -389,19 +467,50 @@ func tunConfig(p startParams) ([]byte, error) {
 		if !outbound(o) || o["settings"] == nil {
 			return nil, invalid
 		}
+		settings := o["settings"].(object)
 		if o["protocol"] == "wireguard" {
-			o["settings"].(map[string]any)["noKernelTun"] = true
+			settings["noKernelTun"] = true
+		} else if settings["remoteDNS"] != nil {
+			return nil, invalid
+		} else if peers, ok := settings["peers"].([]any); ok {
+			for _, entry := range peers {
+				if entry.(object)["allowedIPs"] != nil {
+					return nil, invalid
+				}
+			}
 		}
 	}
-	// Only validated outbounds, routing and DNS survive. Host routes, local
-	// listeners, logs and management services are owned by the service.
+	// Only copy a boolean and a bounded whole number from application input.
+	// Never pass inbounds or policy objects directly to a privileged process.
+	routeOnly := true
+	if ins, ok := c["inbounds"].([]any); ok && len(ins) == 1 {
+		in, _ := ins[0].(object)
+		if in["protocol"] == "tun" && in["tag"] == "tun-in" {
+			sniff, _ := in["sniffing"].(object)
+			if sniff["enabled"] == true && sniff["routeOnly"] == false {
+				routeOnly = false
+			}
+		}
+	}
+	stats := object{"system": object{"statsOutboundUplink": true, "statsOutboundDownlink": true}}
+	policy, _ := c["policy"].(object)
+	levels, _ := policy["levels"].(object)
+	base, _ := levels["0"].(object)
+	if timeout, exists := base["connIdle"]; exists {
+		n, ok := timeout.(float64)
+		if !ok || n < 30 || n > 3600 || float64(int(n)) != n {
+			return nil, invalid
+		}
+		stats["levels"] = object{"0": object{"connIdle": int(n)}}
+	}
+	// Host routes, listeners, logs and management services are owned by the service.
 	tun := object{"tag": "tun-in", "protocol": "tun", "settings": object{
 		"name": "pvpnass-tun", "desc": "PVPNASS", "mtu": 1500, "gateway": []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"}, "dns": []string{"172.19.0.2"}, "autoSystemRoutingTable": []string{"0.0.0.0/0", "::/0"}, "autoOutboundsInterface": "auto", "autoSystemWfpBlockLeak": []string{"dns", "misconfigtun"}},
-		"sniffing": object{"enabled": true, "destOverride": []string{"http", "tls", "quic"}, "routeOnly": true}}
+		"sniffing": object{"enabled": true, "destOverride": []string{"http", "tls", "quic"}, "routeOnly": routeOnly}}
 	http := object{"tag": "http-in", "listen": "127.0.0.1", "protocol": "http", "port": p.HTTP, "settings": object{"accounts": []object{{"user": p.User, "pass": p.Password}}}}
 	result := object{"log": object{"loglevel": "none", "access": "none", "error": "none"}, "inbounds": []object{tun, http}, "dns": c["dns"], "routing": c["routing"],
 		"outbounds": outs,
-		"stats":     object{}, "policy": object{"system": object{"statsOutboundUplink": true, "statsOutboundDownlink": true}}, "api": object{"tag": "api", "listen": endpoint(p.Stats), "services": []string{"StatsService"}}}
+		"stats":     object{}, "policy": stats, "api": object{"tag": "api", "listen": endpoint(p.Stats), "services": []string{"StatsService"}}}
 	for _, key := range []string{"observatory", "burstObservatory"} {
 		if value, ok := c[key]; ok {
 			result[key] = value

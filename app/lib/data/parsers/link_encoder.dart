@@ -10,7 +10,7 @@ import 'package:pvpnass/domain/nodes/server_node.dart';
 /// Формат выбираем самый совместимый с другими клиентами: стандарт XTLS
 /// для vless/trojan, base64-JSON v2rayN для vmess, SIP002 для ss.
 abstract final class LinkEncoder {
-  static String encode(LinkNode node) {
+  static String encode(LinkNode node, {bool vmessUri = false}) {
     final o = node.outbound;
     final name = TextCodecs.percentEncode(node.name);
     return switch (o.settings) {
@@ -22,15 +22,21 @@ abstract final class LinkEncoder {
         'trojan://${_enc(s.password)}@${_hostPort(o)}'
             '${_query([('type', o.stream.network.linkName), ..._streamParams(o.stream), ...node.extra.entries.map((e) => (e.key, e.value))])}'
             '#$name',
+      // При ручном изменении VMess-URI сохраняем и расширения XTLS,
+      // для которых нет поля в классической записи v2rayN.
+      final VmessSettings s when vmessUri =>
+        'vmess://${_enc(s.id)}@${_hostPort(o)}'
+            '${_query([('type', o.stream.network.linkName), ('encryption', s.security), ('aid', s.alterId.toString()), ..._streamParams(o.stream), ...node.extra.entries.map((e) => (e.key, e.value))])}'
+            '#$name',
       final VmessSettings s => _vmess(node, s),
       final ShadowsocksSettings s => _shadowsocks(node, s, name),
       final Hysteria2Settings s =>
         'hysteria2://${_enc(s.auth)}@${_hostPort(o)}/'
-            '${_query([('sni', o.stream.security.serverName), ('fp', o.stream.security.fingerprint), ('alpn', _join(o.stream.security.alpn)), ('mport', s.hopPorts), ('obfs', s.obfs), ('obfs-password', s.obfsPassword), ('insecure', o.stream.security.allowInsecure ? '1' : null), ('pinSHA256', o.stream.security.pinnedPeerCertSha256), ('fm', _json(o.stream.finalmask)), ...node.extra.entries.map((e) => (e.key, e.value))])}'
+            '${_query([('sni', o.stream.security.serverName), ('fp', o.stream.security.fingerprint), ('alpn', _join(o.stream.security.alpn)), ('mport', s.hopPorts), ('mportHopInt', s.hopInterval?.toString()), ('up', s.upMbps?.toString()), ('down', s.downMbps?.toString()), ('obfs', s.obfs), ('obfs-password', s.obfsPassword), ('insecure', o.stream.security.allowInsecure ? '1' : null), ('pinSHA256', o.stream.security.pinnedPeerCertSha256), ('fm', _json(o.stream.finalmask)), ...node.extra.entries.map((e) => (e.key, e.value))])}'
             '#$name',
       final WireguardSettings s =>
         'wireguard://${_enc(s.secretKey)}@${_hostPort(o)}/'
-            '${_query([('publickey', s.publicKey), ('presharedkey', s.preSharedKey), ('address', _join(s.addresses)), ('reserved', _join(s.reserved.map((r) => '$r').toList())), ('mtu', s.mtu?.toString()), ('keepalive', s.keepAlive?.toString()), ...node.extra.entries.map((e) => (e.key, e.value))])}'
+            '${_query([('publickey', s.publicKey), ('presharedkey', s.preSharedKey), ('address', _join(s.addresses)), ('allowedIPs', _join(s.allowedIPs)), ('dns', _join(s.dns)), ('reserved', _join(s.reserved.map((r) => '$r').toList())), ('mtu', s.mtu?.toString()), ('keepalive', s.keepAlive?.toString()), ...node.extra.entries.map((e) => (e.key, e.value))])}'
             '#$name',
       final SocksSettings s =>
         'socks://${_userPass(s.user, s.pass, base64: true)}${_hostPort(o)}'
@@ -67,6 +73,8 @@ abstract final class LinkEncoder {
       ('mode', s.mode),
       ('seed', s.seed),
       ('heartbeatPeriod', s.heartbeatPeriod?.toString()),
+      if (s.network == TransportType.ws)
+        ('headers', _json(s.wsHeaders?.values)),
       ('extra', _json(s.xhttpExtra)),
       ('fm', _json(s.finalmask)),
     ];
@@ -96,6 +104,10 @@ abstract final class LinkEncoder {
       'type': type ?? 'none',
       'host': host ?? '',
       'path': path ?? '',
+      if (st.network == TransportType.ws) ...{
+        'headers': ?st.wsHeaders?.values,
+        'heartbeatPeriod': ?st.heartbeatPeriod,
+      },
       'tls': sec.type == SecurityType.none ? '' : sec.type.xrayName,
       'sni': ?sec.serverName,
       'alpn': ?_join(sec.alpn),

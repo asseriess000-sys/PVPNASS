@@ -51,6 +51,9 @@ enum SubscriptionFormat {
 
   /// Один полный конфиг Xray.
   xrayJsonObject,
+
+  /// Один профиль WireGuard из .conf, преобразованный в обычную ссылку.
+  wireguardConfig,
 }
 
 /// Почему строка подписки не стала ни сервером, ни разделителем.

@@ -12,8 +12,11 @@ import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/floating_navigation.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/home/sticker_inbox.dart';
 import 'package:pvpnass/features/import/import_dialog.dart';
 import 'package:pvpnass/features/settings/about_panel.dart';
+import 'package:pvpnass/features/settings/app_commands.dart';
+import 'package:pvpnass/features/settings/selectors.dart';
 import 'package:pvpnass/features/settings/settings_view.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/features/subscriptions/subscriptions_view.dart';
@@ -119,6 +122,8 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
   StreamSubscription<Uri>? links;
   Future<void> queue = Future<void>.value();
   static const _shortcuts = MethodChannel('pvpnass/shortcuts');
+  StickerInbox? _stickers;
+
   bool _updateRequested = false;
 
   Future<void> _openShortcut() async {
@@ -152,24 +157,64 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     super.initState();
     if (Platform.isAndroid) {
       _shortcuts.setMethodCallHandler((_) => _openShortcut());
+      _stickers = StickerInbox(
+        context: context,
+        enqueue: (task) => queue = queue.then((_) => task()),
+        unlocked: () => widget.unlocked,
+        load: () async {
+          await (
+            ref.read(serverListProvider.future),
+            ref.read(subscriptionsProvider.future),
+          ).wait;
+        },
+      )..open();
       unawaited(_openShortcut());
     }
     if (Platform.isAndroid || ref.read(desktopProvider) != null) {
       WidgetsBinding.instance.addObserver(this);
       links = AppLinks().uriLinkStream.listen((uri) {
-        if (uri.scheme != 'pvpnass' || uri.host != 'add') return;
-        queue = queue.then((_) async {
-          if (!mounted) return;
-          ref.read(desktopProvider)?.show();
-          await showDialog<void>(
-            context: context,
-            barrierDismissible: false,
-            builder: (_) => ImportDialog(
-              initial: uri.toString(),
-              subscriptionOnly: !widget.unlocked,
-            ),
-          );
-        });
+        final action = AppCommand.parse(uri);
+        if (action == null) return;
+        queue = queue
+            .then((_) async {
+              if (!mounted) return;
+              ref.read(desktopProvider)?.show();
+              // При холодном запуске ссылка может прийти до загрузки подписок.
+              if (!widget.unlocked) {
+                await (
+                  ref.read(serverListProvider.future),
+                  ref.read(subscriptionsProvider.future),
+                ).wait;
+                await WidgetsBinding.instance.endOfFrame;
+                if (!mounted) return;
+              }
+              if (action != AppCommand.add) {
+                if (!widget.unlocked) return;
+                if (action == AppCommand.route) {
+                  await openRoutingImport(context, initial: uri.toString());
+                  return;
+                }
+                await confirmCommand(context, ref, action);
+                return;
+              }
+              await showDialog<void>(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) => ImportDialog(
+                  initial: uri.toString(),
+                  subscriptionOnly: !widget.unlocked,
+                ),
+              );
+            })
+            .catchError((Object _) {
+              if (mounted) {
+                notice(
+                  context,
+                  AppLocalizations.of(context).invalidSetting,
+                  kind: NoticeKind.error,
+                );
+              }
+            });
       });
     }
   }
@@ -187,7 +232,10 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
 
   @override
   void dispose() {
-    if (Platform.isAndroid) _shortcuts.setMethodCallHandler(null);
+    if (Platform.isAndroid) {
+      _shortcuts.setMethodCallHandler(null);
+      _stickers?.close();
+    }
     unawaited(links?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();

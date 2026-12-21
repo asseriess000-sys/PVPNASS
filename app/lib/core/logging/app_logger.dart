@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
+import 'package:pvpnass/core/logging/rotating_file_output.dart';
 import 'package:pvpnass/core/logging/secret_redactor.dart';
+import 'package:pvpnass/core/logging/tunnel_event.dart';
+import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 
 /// Единая точка записи в журнал для всего приложения.
 ///
@@ -10,18 +13,25 @@ import 'package:pvpnass/core/logging/secret_redactor.dart';
 /// писать в журнал нечем.
 class AppLogger {
   AppLogger({required List<LogOutput> outputs, Level level = Level.debug})
-    : _logger = Logger(
-        // Фильтр «пиши всё от level и выше» — и в debug, и в release.
-        filter: _LevelFilter(level),
-        printer: _LinePrinter(),
-        output: MultiOutput(outputs),
-        level: level,
-      );
+    : fileOutput = outputs.whereType<RotatingFileOutput>().firstOrNull,
+      _filter = _LevelFilter(level) {
+    _logger = Logger(
+      filter: _filter,
+      printer: _LinePrinter(),
+      output: MultiOutput(outputs),
+    );
+  }
 
   /// Журнал без файлов (для тестов и самого раннего старта).
   factory AppLogger.memory(MemoryOutput sink) => AppLogger(outputs: [sink]);
 
-  final Logger _logger;
+  final RotatingFileOutput? fileOutput;
+  late final Logger _logger;
+  final _LevelFilter _filter;
+  Future<void> get ready => _logger.init;
+
+  Level get minimumLevel => _filter.min;
+  set minimumLevel(Level value) => _filter.min = value;
 
   void debug(String message, {String? tag}) =>
       _log(Level.debug, message, tag: tag);
@@ -62,6 +72,7 @@ class AppLogger {
     Object? error,
     StackTrace? stackTrace,
   }) {
+    if (level < minimumLevel) return;
     final text = tag == null ? message : '[$tag] $message';
     _logger.log(
       level,
@@ -74,9 +85,46 @@ class AppLogger {
   Future<void> close() => _logger.close();
 }
 
+/// Наблюдаем смену состояния службы. Собственные запросы не нужны.
+/// Номер узла, счётчики и сообщения ядра никогда не попадают в запись.
+class TunnelRecorder {
+  TunnelRecorder(this._logger, {required bool android})
+    : _tag = android ? 'Android VPN' : 'Windows VPN';
+
+  final AppLogger _logger;
+  final String _tag;
+  int? _waitingAt;
+
+  void record(VpnSession session) {
+    final previous = _waitingAt;
+    _waitingAt = session.waitingForReply ? session.receivedBytes : null;
+    final step = switch (session.phase) {
+      VpnPhase.connecting when session.seconds > 0 => TunnelStep.recovering,
+      VpnPhase.connecting => TunnelStep.connecting,
+      VpnPhase.connected when session.waitingForReply => TunnelStep.waiting,
+      // Пропуск одного замера тоже снимает предупреждение на главной.
+      // Ответ подтверждён только при фактическом росте счётчика.
+      VpnPhase.connected when previous != null =>
+        session.hasRateSample && (session.receivedBytes ?? 0) > previous
+            ? TunnelStep.response
+            : null,
+      VpnPhase.connected => TunnelStep.connected,
+      VpnPhase.disconnecting => TunnelStep.disconnecting,
+      VpnPhase.disconnected => TunnelStep.disconnected,
+      VpnPhase.error => TunnelStep.error,
+    };
+    if (step == null) return;
+    final message = [
+      step.name,
+      if (step == TunnelStep.error) ?session.error?.name,
+    ].join(' ');
+    _logger._log(step.level, message, tag: _tag);
+  }
+}
+
 class _LevelFilter extends LogFilter {
   _LevelFilter(this.min);
-  final Level min;
+  Level min;
 
   @override
   bool shouldLog(LogEvent event) => event.level.value >= min.value;
@@ -97,13 +145,21 @@ class _LinePrinter extends LogPrinter {
   List<String> log(LogEvent event) {
     final time = event.time.toIso8601String();
     final label = _labels[event.level] ?? event.level.name.toUpperCase();
-    final lines = ['$time $label ${event.message}'];
-    if (event.error != null) lines.add('  error: ${event.error}');
+    // Внешний текст с переводом строки не может выдать себя за ещё одну
+    // запись с собственными датой и уровнем.
+    String indent(Object? text) =>
+        text.toString().replaceAll(RegExp(r'\r\n?|\n'), '\n  ');
+    final lines = ['$time $label ${indent(event.message)}'];
+    if (event.error != null) lines.add('  error: ${indent(event.error)}');
     if (event.stackTrace != null) {
       // Стек тоже проходит через маскировку: в путях бывает имя пользователя ПК.
       final stack = SecretRedactor.redact(
         // Ограничиваем длину: 30 кадров достаточно, чтобы найти причину.
-        event.stackTrace.toString().split('\n').take(30).join('\n'),
+        event.stackTrace
+            .toString()
+            .split(RegExp(r'\r\n?|\n'))
+            .take(30)
+            .join('\n'),
       );
       lines.addAll(stack.split('\n').map((l) => '  $l'));
     }

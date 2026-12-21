@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:pvpnass/domain/config/routing_geo_catalog.g.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 
 enum SelectorAction { primary, direct, block, server }
@@ -42,7 +43,10 @@ class SiteSelector {
     final ips = <String>{};
     for (final item in input.toLowerCase().split(RegExp(r'[\s,;]+'))) {
       if (item.isEmpty) continue;
-      if (_geo.hasMatch(item)) {
+      // Прежние простые имена могли храниться до появления каталога.
+      // Расширенный синтаксис разрешён лишь для реальных пар из приложения.
+      if (_geo.hasMatch(item) ||
+          (item.startsWith('geosite:') && bundledRouteTags.contains(item))) {
         (item.startsWith('geosite:') ? domains : ips).add(item);
         continue;
       }
@@ -61,14 +65,18 @@ class SiteSelector {
         ips.add(parts.length == 1 ? ip.address : '${ip.address}/$bits');
       } else {
         final host = item.replaceFirst(RegExp(r'^(?:\*\.|domain:|full:)'), '');
-        if (!_validDomain(host)) throw const FormatException();
+        final zone =
+            (item.startsWith('domain:') || item.startsWith('*.')) &&
+            _zone.hasMatch(host) &&
+            _label.hasMatch(host);
+        if (!zone && !_validDomain(host)) throw const FormatException();
         domains.add(item.startsWith('full:') ? 'full:$host' : 'domain:$host');
       }
     }
     if (domains.length + ips.length > 256 || (domains.isEmpty && ips.isEmpty)) {
       throw const FormatException();
     }
-    return (domains.toList(), ips.toList());
+    return (List<String>.unmodifiable(domains), List<String>.unmodifiable(ips));
   }
 
   final String name;
@@ -81,6 +89,7 @@ class SiteSelector {
   static const key = 'vpn.siteSelectors';
   static const maxGroups = 24;
   static final _label = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+  static final _zone = RegExp(r'^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$');
   static final _geo = RegExp(r'^geo(site|ip):[a-z0-9][a-z0-9_-]{0,71}$');
   static bool _validDomain(String host) =>
       host.length <= 253 &&
@@ -88,10 +97,35 @@ class SiteSelector {
       host.split('.').every(_label.hasMatch) &&
       !RegExp(r'^[0-9.]+$').hasMatch(host);
 
-  String get entries => [
-    ...domains.map((d) => d.replaceFirst(RegExp('^domain:'), '')),
-    ...ips,
-  ].join('\n');
+  // Сохраняем явное domain: для зоны. Ввод голого слова без точки
+  // по-прежнему запрещён, чтобы опечатка не стала широким правилом.
+  static String displayEntry(String item) =>
+      item.startsWith('domain:') && item.contains('.')
+      ? item.substring(7)
+      : item;
+
+  String get entries => [...domains.map(displayEntry), ...ips].join('\n');
+
+  /// Старые сохранённые группы с отсутствующим тегом можно открыть,
+  /// отключить и отредактировать. Для нового выбора нужен тег этого ядра.
+  static bool unknownCategory(String raw) => raw
+      .toLowerCase()
+      .split(RegExp(r'[\s,;]+'))
+      .any(
+        (entry) =>
+            (entry.startsWith('geosite:') || entry.startsWith('geoip:')) &&
+            !bundledRouteTags.contains(entry),
+      );
+
+  bool get missingCategory =>
+      domains.any(
+        (entry) =>
+            entry.startsWith('geosite:') && !bundledRouteTags.contains(entry),
+      ) ||
+      ips.any(
+        (entry) =>
+            entry.startsWith('geoip:') && !bundledRouteTags.contains(entry),
+      );
 
   SiteSelector toggle() =>
       SiteSelector._(name, action, target, domains, ips, !enabled);

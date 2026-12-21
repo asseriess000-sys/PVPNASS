@@ -2,8 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/settings/provider_options.dart';
+import 'package:pvpnass/data/subscription/subscription_headers.dart';
 import 'package:pvpnass/data/subscription/update_schedule.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
@@ -54,22 +57,42 @@ class SubscriptionSummary extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final mat = MaterialLocalizations.of(context);
     final style = theme.textTheme.bodySmall;
-    final interval = ref.watch(optionProvider('subs.interval')).value;
-    final hours = int.tryParse(interval ?? '');
+    final interval = homeOption(ref, 'subs.interval', row.id);
+    final detached =
+        ref.watch(optionProvider(ProviderOptions.detachedKey(row.id))).value ==
+        'on';
+    final expanded = home && homeOption(ref, 'ui.keepExpanded', row.id) == 'on';
     final period = UpdateSchedule.intervalFor(
       row,
-      userOverride: hours == null ? null : Duration(hours: hours),
+      userOverride: ProviderOptions.interval(interval),
     );
     final updated = row.lastUpdatedAt?.toLocal();
     final expiry = row.expiresAt?.toLocal();
-    final expired = expiry?.isBefore(DateTime.now()) ?? false;
-    final announce = row.announce?.trim() ?? '';
+    final now = DateTime.now();
+    final expired = expiry?.isBefore(now) ?? false;
+    final message = row.announce?.trim() ?? '';
+    final announce =
+        message.isEmpty &&
+            !row.neverExpires &&
+            SubscriptionHeaders.showExpiry(expiry, now)
+        ? ref
+                  .watch(optionProvider(SubscriptionHeaders.expiryKey(row.id)))
+                  .value ??
+              ''
+        : message;
     final usage = TrafficUsage.of(context, row);
     final support = providerLink(row.supportUrl);
     final schedule = interval == 'off'
         ? l.refreshOff
+        : period.inMinutes == 30
+        ? l.providerOptionsHalfSchedule
         : l.autoInterval(period.inHours);
     if (!home) {
+      final route = ref.watch(
+        subscriptionChoicesProvider(row.id)
+            .select((map) => map[ProviderOptions.profile]),
+      );
+      final paused = homeOption(ref, 'vpn.customRouting', row.id) == 'off';
       final c = theme.colorScheme;
       final accent = c.secondary;
       final tint = usage.full ? c.error : accent;
@@ -246,6 +269,19 @@ class SubscriptionSummary extends ConsumerWidget {
             hint: l.refreshHint,
             child: detail(Icons.autorenew_rounded, schedule),
           ),
+          if (detached)
+            detail(
+              Icons.warning_amber_rounded,
+              l.providerOptionsProfileDetached,
+              warning: true,
+            )
+          else if (route != null)
+            detail(
+              Icons.alt_route_rounded,
+              paused
+                  ? l.providerOptionsProfilePaused(route)
+                  : l.providerOptionsProfileBound(route),
+            ),
           if (announce.isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
@@ -319,6 +355,11 @@ class SubscriptionSummary extends ConsumerWidget {
             ?actions,
           ],
         ),
+        if (detached)
+          Text(
+            l.providerOptionsProfileDetached,
+            style: style?.copyWith(color: theme.colorScheme.error),
+          ),
         if (row.lastError != null)
           Text(
             l.refreshWarning,
@@ -390,7 +431,9 @@ class SubscriptionSummary extends ConsumerWidget {
         if (announce.isNotEmpty) ...[
           const Divider(height: 16),
           Center(
-            child: _Announcement(key: ValueKey(row.id), text: announce),
+            child: expanded
+                ? Text(announce, textAlign: TextAlign.center)
+                : _Announcement(key: ValueKey(row.id), text: announce),
           ),
         ],
       ],

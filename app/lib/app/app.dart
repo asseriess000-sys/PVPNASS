@@ -11,21 +11,10 @@ import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/app_theme.dart';
+import 'package:pvpnass/ui/theme/appearance_cycle.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
-
-// Только в режиме расписания. Повторно читаем часы и после сна
-// или смены часового пояса, не перестраивая всё окно каждую минуту.
-final Provider<bool> _dayClock = Provider.autoDispose<bool>((ref) {
-  final now = DateTime.now();
-  final timer = Timer(Duration(seconds: 60 - now.second), ref.invalidateSelf);
-  ref.onDispose(timer.cancel);
-  return dayAt(
-    now,
-    readSchedule(ref.watch(optionProvider('ui.daySchedule')).value),
-  );
-});
 
 /// Корневой виджет: тема, язык и навигация.
 class PvpnassApp extends ConsumerStatefulWidget {
@@ -112,7 +101,11 @@ class _PvpnassAppState extends ConsumerState<PvpnassApp>
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       theme: AppTheme.light(style),
-      darkTheme: AppTheme.dark(style),
+      darkTheme: AppTheme.dark(
+        ref.watch(optionProvider('ui.amoled')).value == 'on'
+            ? {...style, 'black': 'on'}
+            : style,
+      ),
       themeAnimationDuration: reduceMotion ? Duration.zero : PvDurations.fast,
       themeAnimationCurve: Curves.easeOutCubic,
       themeMode: switch (prefs.theme) {
@@ -120,7 +113,7 @@ class _PvpnassAppState extends ConsumerState<PvpnassApp>
         ThemePreference.light => ThemeMode.light,
         ThemePreference.system => ThemeMode.system,
         ThemePreference.scheduled =>
-          ref.watch(_dayClock) ? ThemeMode.light : ThemeMode.dark,
+          ref.watch(daylightProvider) ? ThemeMode.light : ThemeMode.dark,
       },
       // null = язык системы; Flutter сам выберет подходящий из поддерживаемых.
       locale: code == null ? null : Locale(code),

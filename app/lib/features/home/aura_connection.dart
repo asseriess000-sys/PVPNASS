@@ -3,6 +3,7 @@ part of 'connection_card.dart';
 class _AuraConnection extends ConsumerWidget {
   const _AuraConnection({
     required this.card,
+    required this.managed,
     required this.proxyOnly,
     required this.phase,
     required this.label,
@@ -10,6 +11,7 @@ class _AuraConnection extends ConsumerWidget {
     required this.toggle,
   });
   final ConnectionCard card;
+  final bool managed;
   final bool proxyOnly;
   final VpnPhase phase;
   final String label;
@@ -25,11 +27,28 @@ class _AuraConnection extends ConsumerWidget {
     final connected = phase == VpnPhase.connected;
     final running = connected || phase == VpnPhase.connecting;
     final phone = card.openServers != null;
+    final condensed =
+        homeOption(
+          ref,
+          'ui.compactPower',
+          card.node?.subscriptionId ?? card.subscription?.id,
+        ) ==
+        'on';
+    final inline =
+        phone && ref.watch(optionProvider('ui.inlineServers')).value == 'on';
     final available = MediaQuery.sizeOf(context).height;
-    final short = available < 740 || !phone;
+    final short = available < 740 || !phone || inline || condensed;
     final lowWindow = !phone && available < 740;
-    final gap = lowWindow ? 8.0 : (short ? 14.0 : 31.0);
-    final diameter = lowWindow ? 120.0 : (short ? 132.0 : 153.0);
+    final gap = condensed || inline
+        ? 5.0
+        : lowWindow
+        ? 8.0
+        : (short ? 14.0 : 31.0);
+    final diameter = condensed
+        ? 76.0
+        : lowWindow
+        ? 120.0
+        : (short ? 132.0 : 153.0);
     final normal = theme.textTheme.bodySmall?.copyWith(letterSpacing: .68);
     final current = card.node;
     final sub = card.subscription;
@@ -46,16 +65,22 @@ class _AuraConnection extends ConsumerWidget {
         ? c.error
         : c.onSurfaceVariant;
     final radius = BorderRadius.circular(studioRadius(style, 26));
-    final power = PowerEffect(
+    final power = SeasonPower(
+      style: style,
       phase: phase,
-      label: proxyOnly && current != null
-          ? (running ? l.proxyStop : l.proxyStart)
-          : running
-          ? l.disconnectAction
-          : current == null && phone
-          ? l.chooseServer
-          : l.connectAction,
-      onPressed: toggle,
+      child: PowerEffect(
+        phase: phase,
+        label: managed
+            ? l.sysVpn
+            : proxyOnly && current != null
+            ? (running ? l.proxyStop : l.proxyStart)
+            : running
+            ? l.disconnectAction
+            : current == null && phone
+            ? l.chooseServer
+            : l.connectAction,
+        onPressed: toggle,
+      ),
     );
     final button = Frost(
       radius: 26,
@@ -120,58 +145,114 @@ class _AuraConnection extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(height: short ? 6 : 28),
-              if (style['timer'] != 'off')
-                const FittedBox(fit: BoxFit.scaleDown, child: _SessionClock()),
-              SizedBox(height: lowWindow ? 8 : 16),
-              if (proxyOnly ||
-                  style['status'] != 'off' ||
-                  phase == VpnPhase.error ||
-                  card.waitingForReply)
-                Semantics(
-                  liveRegion: true,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        connected && !card.waitingForReply
-                            ? Icons.check_circle
-                            : Icons.info,
-                        size: 16,
-                        color: connected
-                            ? accent
-                            : phase == VpnPhase.error
-                            ? c.error
-                            : const Color(0xfffedd55),
-                      ),
-                      const SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          label,
-                          style: normal?.copyWith(color: accent),
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ],
+          if (!condensed)
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(height: short ? 6 : 28),
+                if (style['timer'] != 'off')
+                  const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _SessionClock(),
                   ),
-                ),
-            ],
-          ),
+                SizedBox(height: lowWindow ? 8 : 16),
+                if (proxyOnly ||
+                    style['status'] != 'off' ||
+                    phase == VpnPhase.error ||
+                    card.waitingForReply)
+                  Semantics(
+                    liveRegion: true,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          connected && !card.waitingForReply
+                              ? Icons.check_circle
+                              : Icons.info,
+                          size: 16,
+                          color: connected
+                              ? accent
+                              : phase == VpnPhase.error
+                              ? c.error
+                              : const Color(0xfffedd55),
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            label,
+                            style: normal?.copyWith(color: accent),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(height: short ? gap : 28),
-              SizedBox.square(
-                dimension: diameter * buttonSize(style),
-                child: PressFeedback(child: FittedBox(child: power)),
-              ),
+              if (condensed)
+                Frost(
+                  radius: studioRadius(style, 26),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: diameter * buttonSize(style),
+                        child: PressFeedback(child: FittedBox(child: power)),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (style['status'] != 'off' ||
+                                phase == VpnPhase.error ||
+                                proxyOnly ||
+                                card.waitingForReply)
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  label,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: accent,
+                                  ),
+                                ),
+                              ),
+                            if (style['timer'] != 'off')
+                              const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: _SessionClock(),
+                              ),
+                            if (style['status'] == 'off' &&
+                                style['timer'] == 'off')
+                              Text(mode, style: normal),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                SizedBox.square(
+                  dimension: diameter * buttonSize(style),
+                  child: PressFeedback(child: FittedBox(child: power)),
+                ),
               SizedBox(height: short ? gap : 40),
-              if (connected)
+              if (managed)
+                Text(l.alwaysOpen, style: normal, textAlign: TextAlign.center),
+              if (connected) const _LiveMemory(),
+              if (connected &&
+                  ref.watch(optionProvider('ui.showSpeed')).value != 'off')
                 _LiveRates(compact: phone || lowWindow)
-              else if (style['hint'] != 'off' &&
+              else if (!managed &&
+                  style['hint'] != 'off' &&
                   phase != VpnPhase.disconnecting)
                 Text(
                   current == null
@@ -182,9 +263,18 @@ class _AuraConnection extends ConsumerWidget {
                   textAlign: TextAlign.center,
                   style: normal?.copyWith(color: c.onSurface),
                 ),
+              if (connected) const ActiveOutbounds(),
+              if (connected) ActiveCheckButton(current),
               const SizedBox(height: 8),
-              if (proxyOnly && connected)
+              if ((connected, ref.watch(vpnEngineProvider)) case (
+                true,
+                AndroidVpnEngine(hasLocalProxy: true),
+              ))
                 const ProxyAccessButton()
+              else if (connected &&
+                  proxyOnly &&
+                  ref.watch(vpnEngineProvider) is WindowsVpnEngine)
+                const WindowsProxyAccess()
               else
                 card.recoveryAction(
                   context,
@@ -200,6 +290,7 @@ class _AuraConnection extends ConsumerWidget {
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (card.quickBar != null) card.quickBar!,
               Row(
                 children: [
                   if (!phone || card.hasPendingAction || current == null)
@@ -217,19 +308,32 @@ class _AuraConnection extends ConsumerWidget {
                           color: c.onSurfaceVariant.withValues(alpha: .34),
                         ),
                       ),
-                      child: card.delay == null
+                      child:
+                          !card.testingCurrent &&
+                              card.delay == null &&
+                              current.lastDelayAt == null
                           ? Icon(
                               Icons.replay_rounded,
                               size: 17,
                               semanticLabel: l.quickPing,
                               color: c.onSurfaceVariant,
                             )
-                          : Text(
-                              l.delayValue(card.delay!),
-                              style: normal?.copyWith(
-                                color: theme.brightness == Brightness.dark
-                                    ? PvColors.signal
-                                    : PvLightColors.signal,
+                          : ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: phone ? 72 : 112,
+                              ),
+                              child: LatencyIndicator(
+                                card.delay,
+                                lastDelayAt: current.lastDelayAt,
+                                subscriptionId: current.subscriptionId,
+                                testing: card.testingCurrent,
+                                longPress: true,
+                                label: l.pingNode(current.name),
+                                style: normal?.copyWith(
+                                  color: theme.brightness == Brightness.dark
+                                      ? PvColors.signal
+                                      : PvLightColors.signal,
+                                ),
                               ),
                             ),
                     ),
@@ -240,8 +344,11 @@ class _AuraConnection extends ConsumerWidget {
                 _AuraSummary(
                   key: ValueKey(sub.id),
                   sub: sub,
+                  keep: homeOption(ref, 'ui.keepExpanded', sub.id) == 'on',
                   traffic: style['traffic'] != 'off',
-                  previewLines: lowWindow
+                  previewLines: inline
+                      ? 2
+                      : lowWindow
                       ? (connected ? 1 : 2)
                       : short
                       ? 4
@@ -294,17 +401,20 @@ class _AuraSummary extends StatefulWidget {
     required this.sub,
     required this.traffic,
     required this.previewLines,
+    required this.keep,
     super.key,
   });
   final SubscriptionRow sub;
   final bool traffic;
   final int previewLines;
+  final bool keep;
   @override
   State<_AuraSummary> createState() => _AuraSummaryState();
 }
 
 class _AuraSummaryState extends State<_AuraSummary> {
-  bool collapsed = false;
+  bool _folded = false;
+  bool get collapsed => _folded && !widget.keep;
   bool full = false;
   @override
   Widget build(BuildContext context) {
@@ -364,7 +474,9 @@ class _AuraSummaryState extends State<_AuraSummary> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               InkWell(
-                onTap: () => setState(() => collapsed = !collapsed),
+                onTap: widget.keep
+                    ? null
+                    : () => setState(() => _folded = !collapsed),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(
@@ -376,15 +488,16 @@ class _AuraSummaryState extends State<_AuraSummary> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      CircleAvatar(
-                        radius: 12,
-                        backgroundColor: c.onSurface.withValues(alpha: .09),
-                        child: Icon(
-                          collapsed ? Icons.expand_more : Icons.expand_less,
-                          color: c.onSurfaceVariant,
-                          size: 17,
+                      if (!widget.keep)
+                        CircleAvatar(
+                          radius: 12,
+                          backgroundColor: c.onSurface.withValues(alpha: .09),
+                          child: Icon(
+                            collapsed ? Icons.expand_more : Icons.expand_less,
+                            color: c.onSurfaceVariant,
+                            size: 17,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -405,7 +518,7 @@ class _AuraSummaryState extends State<_AuraSummary> {
                     )..layout(maxWidth: box.maxWidth);
                     final longer = measure.didExceedMaxLines;
                     measure.dispose();
-                    if (!longer) return Text(message);
+                    if (!longer || widget.keep) return Text(message);
                     return Semantics(
                       button: true,
                       expanded: full,

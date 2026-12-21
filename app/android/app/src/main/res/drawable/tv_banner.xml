@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 16:9, 320 × 180 px при xhdpi. Название PVPNASS одинаково на обоих языках. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <size android:width="160dp" android:height="90dp" />
+            <gradient android:angle="0" android:startColor="#340C17"
+                android:centerColor="#1B0E18" android:endColor="#0C0D16" />
+        </shape>
+    </item>
+    <item android:drawable="@drawable/foreground_logo" android:gravity="left|center_vertical"
+        android:width="76dp" android:height="76dp" />
+    <item android:gravity="right|center_vertical" android:right="12dp"
+        android:width="86dp" android:height="18dp">
+        <vector android:width="86dp" android:height="18dp"
+            android:viewportWidth="176" android:viewportHeight="36">
+            <path android:fillColor="#FFF8FA" android:fillType="evenOdd"
+                android:pathData="M0,3 H11 Q22,3 22,13 Q22,23 11,23 H6 V33 H0 Z M6,9 V17 H11 Q16,17 16,13 Q16,9 11,9 Z"/>
+            <path android:fillColor="#FFF8FA"
+                android:pathData="M23,3 H30 L36,24 L42,3 H49 L39,33 H33 Z"/>
+            <path android:fillColor="#FFF8FA" android:fillType="evenOdd"
+                android:pathData="M51,3 H62 Q73,3 73,13 Q73,23 62,23 H57 V33 H51 Z M57,9 V17 H62 Q67,17 67,13 Q67,9 62,9 Z"/>
+            <path android:fillColor="#FFF8FA"
+                android:pathData="M76,3 H82 L93,22 V3 H99 V33 H93 L82,14 V33 H76 Z"/>
+            <path android:fillColor="#FFF8FA" android:fillType="evenOdd"
+                android:pathData="M101,33 L111,3 H118 L128,33 H121 L119,27 H110 L108,33 Z M111.5,21 H117.5 L114.5,11 Z"/>
+            <path android:fillColor="#FFF8FA"
+                android:pathData="M130,30 L133,25 Q137,28 141,28 Q146,28 146,25 Q146,23 140,21 Q130,19 130,12 Q130,2 141,2 Q147,2 152,6 L148,11 Q145,8 141,8 Q136,8 136,11 Q136,14 142,15 Q152,17 152,25 Q152,34 141,34 Q134,34 130,30 Z"/>
+            <path android:fillColor="#FFF8FA"
+                android:pathData="M154,30 L157,25 Q161,28 165,28 Q170,28 170,25 Q170,23 164,21 Q154,19 154,12 Q154,2 165,2 Q171,2 176,6 L172,11 Q169,8 165,8 Q160,8 160,11 Q160,14 166,15 Q176,17 176,25 Q176,34 165,34 Q158,34 154,30 Z"/>
+        </vector>
+    </item>
+</layer-list>

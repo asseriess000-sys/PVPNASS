@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
-import 'package:pvpnass/data/import/import_service.dart';
 import 'package:pvpnass/data/parsers/json_utils.dart';
+import 'package:pvpnass/data/settings/provider_options.dart';
 import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
@@ -16,8 +16,11 @@ import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/home/latency_indicator.dart';
+import 'package:pvpnass/features/import/manual_profile.dart';
 import 'package:pvpnass/features/import/qr_image.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/private_display.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -113,9 +116,16 @@ Future<void> showNodeActions(
   required bool canPing,
   required ValueChanged<NodeAction> onAction,
   bool more = false,
+  bool testing = false,
 }) async {
   final l = AppLocalizations.of(context);
   final colors = Theme.of(context).colorScheme;
+  final sample = LatencySample(
+    row.lastDelayMs,
+    row.lastDelayAt,
+    testing: testing,
+  );
+  final summary = sample.describe(context, sample.status(DateTime.now()));
   final result = await showSurfaceMenu<NodeAction>(
     context: context,
     items: [
@@ -156,9 +166,23 @@ Future<void> showNodeActions(
                   Icon(icon, size: 19, color: tint),
                   const SizedBox(width: 12),
                   Flexible(
-                    child: Text(
-                      label,
-                      style: TextStyle(color: tint, fontSize: 14),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(color: tint, fontSize: 14),
+                        ),
+                        if (action == NodeAction.ping)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Text(
+                              summary,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ],
@@ -175,6 +199,7 @@ Future<void> showNodeActions(
       row,
       active: active,
       canPing: canPing,
+      testing: testing,
       onAction: onAction,
       more: true,
     );
@@ -199,20 +224,24 @@ Future<void> runNodeAction(
       }.contains(ref.read(vpnEngineProvider).current.phase);
   Future<void> edit() async {
     final manual = row.subscriptionId == null;
-    final input = await editText(
+    final node = await showManualServer(
       context,
-      manual ? l.editAction : l.saveCopy,
-      row.providerJson ?? row.rawSource,
-      multiline: true,
+      initial: NodeRows.toNode(row),
+      source: row.providerJson ?? row.rawSource,
+      copy: !manual,
     );
-    if (input == null || !context.mounted) return;
-    if (active()) return;
-    final parsed = ImportService.analyze(input);
-    if (parsed is! ImportNodes || parsed.parsed.nodes.length != 1) {
-      notice(context, l.unsupportedServer, kind: NoticeKind.error);
+    if (node == null || !context.mounted || active()) return;
+    final db = ref.read(appDatabaseProvider);
+    final current = await db.serverNodesDao.byId(row.id);
+    if (!context.mounted || active()) return;
+    if (current == null ||
+        current.subscriptionId != row.subscriptionId ||
+        current.rawSource != row.rawSource ||
+        current.providerJson != row.providerJson ||
+        current.name != row.name) {
+      notice(context, l.wizardChanged, kind: NoticeKind.error);
       return;
     }
-    final node = parsed.parsed.nodes.single.node;
     final saved = manual
         ? await repo.editManualNode(row.id, node)
         : (await repo.addManualNodes([node])).isNotEmpty;
@@ -226,7 +255,7 @@ Future<void> runNodeAction(
     try {
       final bytes = await compute(drawQrImage, row.rawSource);
       if (context.mounted) {
-        await showDialog<void>(
+        await showPrivateDialog<void>(
           context: context,
           builder: (ctx) => SurfaceAlert(
             title: Text(l.showQr),
@@ -285,6 +314,7 @@ Future<void> runNodeAction(
                 ref.read(appDatabaseProvider),
                 profile,
                 android: android,
+                subscriptionId: row.subscriptionId,
               ),
             );
           } on Object {
@@ -303,7 +333,7 @@ Future<void> runNodeAction(
           return;
         }
         var original = source != null;
-        await showDialog<void>(
+        await showPrivateDialog<void>(
           context: context,
           builder: (ctx) => StatefulBuilder(
             builder: (ctx, update) {
@@ -397,18 +427,36 @@ Future<Map<String, Object?>> previewConfig(
   AppDatabase db,
   ServerNode node, {
   required bool android,
+  int? subscriptionId,
 }) async {
-  final settings = await db.settingsDao.all();
+  final settings = ProviderOptions.forNodeConnection(
+    await db.settingsDao.all(),
+    subscriptionId,
+    node,
+  );
   if (android) {
     return AndroidProfile.build(
       node,
       settings,
       proxyAuth: const LocalAuth('preview', 'preview'),
+      networkMtu: await AndroidProfile.readNetworkMtu(settings),
       selectors: await resolveSelectors(db, settings, node),
     );
   }
   final port = int.tryParse(settings['vpn.port'] ?? '') ?? 0;
-  final socks = port > 0 ? port : 10808;
+  final chosenHttp = settings['vpn.mode'] == 'ports'
+      ? int.tryParse(settings['vpn.httpPort'] ?? '') ?? 0
+      : 0;
+  final socks = port > 0
+      ? port
+      : chosenHttp == 10808
+      ? 10809
+      : 10808;
+  final http = chosenHttp > 0
+      ? chosenHttp
+      : socks == 10809
+      ? 10810
+      : 10809;
   return await buildWindowsProfile(
     db,
     node,
@@ -416,12 +464,12 @@ Future<Map<String, Object?>> previewConfig(
     SidecarPorts(
       LocalProxyInbound(
         socksPort: socks,
-        httpPort: socks == 10809 ? 10810 : 10809,
+        httpPort: http,
         auth: settings['vpn.mode'] == 'ports'
             ? const LocalAuth('preview', 'preview')
             : null,
       ),
-      socks == 10811 ? 10812 : 10811,
+      [10811, 10812, 10813].firstWhere((p) => p != socks && p != http),
     ),
   );
 }

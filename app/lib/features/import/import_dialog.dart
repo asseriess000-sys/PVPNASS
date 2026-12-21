@@ -6,16 +6,22 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:pvpnass/core/di/providers.dart';
+import 'package:pvpnass/data/files/android_documents.dart';
 import 'package:pvpnass/data/import/import_service.dart';
 import 'package:pvpnass/data/parsers/subscription_text.dart';
+import 'package:pvpnass/data/sharing/android_pair.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
+import 'package:pvpnass/domain/subscription/subscription_entry.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
+import 'package:pvpnass/features/import/manual_profile.dart';
+import 'package:pvpnass/features/import/qr_camera.dart';
 import 'package:pvpnass/features/import/qr_image.dart';
+import 'package:pvpnass/features/settings/backup_tile.dart';
+import 'package:pvpnass/features/sharing/pair_dialog.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -39,10 +45,12 @@ class ImportDialog extends ConsumerStatefulWidget {
 
 class _ImportDialogState extends ConsumerState<ImportDialog> {
   final _input = TextEditingController();
+  final _documents = AndroidDocuments();
   ImportResult? _preview;
   FailureText? _error;
   bool _saving = false;
   bool _partial = false;
+  bool _paired = false;
 
   String? _clipboard;
   @override
@@ -97,6 +105,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
   }
 
   void _accept(String text) {
+    _paired = false;
     if (_tooLarge(text)) return;
     _input.text = text;
     _partial = false;
@@ -104,26 +113,70 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
     _analyze();
   }
 
+  Future<void> _receive() async {
+    if (!mounted) return;
+    final link = await receiveFromPhone(context);
+    if (!mounted || link == null) return;
+    // Ссылка не попадает ни в системную клавиатуру, ни в поле ввода.
+    final result = ImportService.singleSubscription(link);
+    setState(() {
+      _input.clear();
+      _clipboard = null;
+      _partial = false;
+      _paired = result is ImportSubscriptions;
+      _preview = _paired ? result : null;
+      _error = _paired
+          ? null
+          : FailureText(AppLocalizations.of(context).pairRejected, '');
+    });
+  }
+
   Future<void> _pick({
     required bool qr,
     bool clipboard = false,
     bool gallery = false,
+    bool receive = false,
   }) async {
     final l = AppLocalizations.of(context);
     setState(() => _saving = true);
     try {
       String? text;
       if (qr && Platform.isAndroid && !clipboard && !gallery) {
+        var paired = receive;
+        if (!paired) {
+          try {
+            paired = (await AndroidPair.network()).tv;
+          } on Object {
+            // Сканирование обычной подписки работает и без локальной сети.
+          }
+        }
+        if (!mounted) return;
+        if (paired) {
+          await _receive();
+          return;
+        }
         text = await showDialog<String>(
           context: context,
-          builder: (_) => const _CameraDialog(),
+          builder: (_) => QrCamera(offerPair: () => paired = true),
         );
+        if (paired && mounted) {
+          await _receive();
+          return;
+        }
       } else if (clipboard) {
         final bytes = await Pasteboard.image;
         if (bytes == null || bytes.length > 16 * 1024 * 1024) {
           throw const FormatException();
         }
         text = await compute(readQrImage, bytes);
+      } else if (Platform.isAndroid) {
+        final bytes = await _documents.pick(
+          qr ? LocalDocumentKind.qr : LocalDocumentKind.config,
+        );
+        if (bytes == null || !mounted) return;
+        text = qr
+            ? await compute(readQrImage, bytes)
+            : SubscriptionText.decode(bytes);
       } else {
         final result = await FilePicker.pickFiles(
           type: FileType.custom,
@@ -157,15 +210,25 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
 
   @override
   void dispose() {
+    _documents.cancel();
     _input.dispose();
     super.dispose();
   }
 
   void _analyze() {
+    _paired = false;
     if (_tooLarge(_input.text)) return;
     final result = widget.subscriptionOnly
         ? ImportService.singleSubscription(_input.text)
         : ImportService.analyze(_input.text);
+    // У файла есть открытый PrivateKey. Для подтверждения достаточно
+    // формата и количества серверов, текст файла на экране не нужен.
+    if (result is ImportNodes &&
+            result.parsed.format == SubscriptionFormat.wireguardConfig ||
+        result is ImportFailure &&
+            result.code == ImportFailureCode.wireguardConfig) {
+      _input.clear();
+    }
     final l = AppLocalizations.of(context);
     setState(() {
       _preview = result is ImportFailure ? null : result;
@@ -195,6 +258,30 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
         });
       }
     }
+  }
+
+  Future<void> _manual() async {
+    if (_saving || widget.subscriptionOnly) return;
+    FocusScope.of(context).unfocus();
+    final server = await showManualServer(context);
+    if (!mounted || server == null || _saving) return;
+    // У мастера уже было явное подтверждение. В поле обычного импорта
+    // не подставляем исходник, в нём есть учётные данные.
+    final result = ImportService.analyze(server.rawSource);
+    if (result is! ImportNodes ||
+        result.parsed.nodes.length != 1 ||
+        result.parsed.nodes.single.node != server) {
+      setState(() {
+        _error = FailureText(AppLocalizations.of(context).wizardRoundTrip, '');
+      });
+      return;
+    }
+    _input.clear();
+    _clipboard = null;
+    _partial = false;
+    _preview = result;
+    _paired = false;
+    await _save();
   }
 
   Future<void> _save() async {
@@ -323,6 +410,10 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (preview is ImportSubscriptions) ...[
+                    if (_paired) ...[
+                      Text(l.pairReceived),
+                      const SizedBox(height: 10),
+                    ],
                     Row(
                       children: [
                         Icon(
@@ -352,6 +443,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                         icon: const Icon(Icons.photo_outlined),
                         label: Text(l.qrImage),
                       ),
+                    if (Platform.isAndroid) _receiveButton(l),
                     if (Platform.isWindows)
                       TextButton.icon(
                         onPressed: () => _pick(qr: true, clipboard: true),
@@ -372,6 +464,21 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                     ),
                     if (error.action.isNotEmpty) Text(error.action),
                   ],
+                  if (!_saving)
+                    TextButton.icon(
+                      key: const Key('backup-from-import'),
+                      onPressed: () async {
+                        final restored = await showBackupDialog(
+                          context,
+                          BackupAction.restore,
+                        );
+                        if (restored && context.mounted) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                      icon: const Icon(Icons.restore_outlined),
+                      label: Text(l.backupImport),
+                    ),
                   if (_saving)
                     const Padding(
                       padding: EdgeInsets.only(top: 14),
@@ -427,6 +534,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                       enableSuggestions: false,
                       decoration: InputDecoration(labelText: l.inputLabel),
                       onChanged: (_) => setState(() {
+                        _paired = false;
                         _partial = false;
                         _clipboard = null;
                         _preview = null;
@@ -453,6 +561,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                             icon: const Icon(Icons.photo_outlined),
                             label: Text(l.qrImage),
                           ),
+                        if (Platform.isAndroid) _receiveButton(l),
                         if (Platform.isWindows)
                           Semantics(
                             hint: l.qrScreenHint,
@@ -470,6 +579,12 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                           label: Text(l.pasteAction),
                         ),
                         TextButton.icon(
+                          key: const Key('manual-create'),
+                          onPressed: _saving ? null : _manual,
+                          icon: const Icon(Icons.tune_rounded),
+                          label: Text(l.wizardCreate),
+                        ),
+                        TextButton.icon(
                           icon: const Icon(Icons.science_outlined),
                           onPressed: _saving
                               ? null
@@ -483,7 +598,19 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                       ],
                     ),
                     const Divider(height: 20),
+                    if (_paired && preview is ImportSubscriptions) ...[
+                      Text(l.pairReceived),
+                      Text(
+                        Uri.parse(preview.links.single.url).host,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     if (_partial) Text(l.partialImport),
+                    if (preview is ImportNodes &&
+                        preview.parsed.format ==
+                            SubscriptionFormat.wireguardConfig)
+                      Text(l.wireguardPreview),
                     if (summary != null)
                       Row(
                         children: [
@@ -532,37 +659,11 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
             ),
     );
   }
-}
 
-class _CameraDialog extends StatefulWidget {
-  const _CameraDialog();
-  @override
-  State<_CameraDialog> createState() => _CameraDialogState();
-}
-
-class _CameraDialogState extends State<_CameraDialog> {
-  bool _done = false;
-  @override
-  Widget build(BuildContext context) => SurfaceAlert(
-    title: Text(AppLocalizations.of(context).qrAction),
-    content: SizedBox(
-      width: 320,
-      height: 320,
-      child: MobileScanner(
-        onDetect: (capture) {
-          final text = capture.barcodes.firstOrNull?.rawValue;
-          if (!_done && text != null) {
-            _done = true;
-            Navigator.pop(context, text);
-          }
-        },
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-      ),
-    ],
+  Widget _receiveButton(AppLocalizations l) => TextButton.icon(
+    key: const Key('import-from-phone'),
+    onPressed: _saving ? null : () => _pick(qr: true, receive: true),
+    icon: const Icon(Icons.cast_rounded),
+    label: Text(l.pairReceive),
   );
 }

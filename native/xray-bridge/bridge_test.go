@@ -48,6 +48,16 @@ func TestOnlyAndroidSessionInput(t *testing.T) {
 	if !sessionInput(c) {
 		t.Fatal("unexpected rejection")
 	}
+	p := &Profile{config: c}
+	if p.configureMTU(1500, 1279) || p.configureMTU(1500, 1501) ||
+		p.configureMTU(1420, 1400) || !p.configureMTU(1500, 1412) ||
+		!p.configureMTU(1412, 1280) || !p.configureMTU(1280, 1500) ||
+		!p.configureMTU(1500, 1500) || !sessionInput(c) {
+		t.Fatal("MTU endpoints must agree across Android and Xray")
+	}
+	if PrepareVpn(`{"outbounds":[{"protocol":"freedom"}]}`, 1500, 1500) != nil {
+		t.Fatal("missing TUN")
+	}
 	c.Inbound = append(c.Inbound, in)
 	if sessionInput(c) {
 		t.Fatal("duplicate input")

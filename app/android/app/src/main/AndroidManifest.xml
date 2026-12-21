@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- Только по запросу владельца на время работающего VPN. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED"/>
@@ -11,14 +13,20 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <uses-feature android:name="android.software.leanback" android:required="false"/>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <application
         android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:label="PVPNASS"
+        android:banner="@drawable/tv_banner"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
+            android:banner="@drawable/tv_banner"
             android:exported="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
@@ -34,10 +42,6 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
             <!-- Долгое нажатие на плитку должно открыть клиент. Без фильтра
                  Android показывает системную карточку приложения. -->
             <intent-filter>
@@ -46,12 +50,68 @@
             </intent-filter>
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
             <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+                <data android:mimeType="image/png"/>
+                <data android:mimeType="image/webp"/>
+                <data android:mimeType="application/x-tgsticker"/>
+                <data android:mimeType="video/webm"/>
+            </intent-filter>
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="pvpnass" android:host="add"/>
+                <data android:scheme="pvpnass" android:host="import"/>
+                <data android:scheme="pvpnass" android:host="routing"/>
+                <data android:scheme="pvpnass" android:host="connect"/>
+                <data android:scheme="pvpnass" android:host="open"/>
+                <data android:scheme="pvpnass" android:host="disconnect"/>
+                <data android:scheme="pvpnass" android:host="close"/>
+                <data android:scheme="pvpnass" android:host="toggle"/>
+                <data android:scheme="pvpnass" android:host="status"/>
             </intent-filter>
         </activity>
+        <activity android:name=".AutomationActivity" android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity="" android:excludeFromRecents="true"
+            android:exported="true" android:noHistory="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="pvpnass" android:host="connect_without_ui"/>
+                <data android:scheme="pvpnass" android:host="open_without_ui"/>
+                <data android:scheme="pvpnass" android:host="disconnect_without_ui"/>
+                <data android:scheme="pvpnass" android:host="close_without_ui"/>
+                <data android:scheme="pvpnass" android:host="toggle_without_ui"/>
+            </intent-filter>
+        </activity>
+        <!-- Меняется только ярлык. Плитка и виджет всегда адресуют MainActivity. -->
+        <activity-alias android:name=".ClassicIcon" android:targetActivity=".MainActivity"
+            android:enabled="true" android:exported="true" android:icon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".AuroraIcon" android:targetActivity=".MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/icon_aurora">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".MintIcon" android:targetActivity=".MainActivity"
+            android:enabled="false" android:exported="true" android:icon="@drawable/icon_mint">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
         <service android:name=".PvpnVpnService" android:exported="true"
             android:stopWithTask="false"
             android:permission="android.permission.BIND_VPN_SERVICE"
@@ -68,6 +128,8 @@
              Служба доступна только этому приложению и только по bindService. -->
         <service android:name=".ProbeService" android:exported="false"
             android:process=":probe"/>
+        <service android:name=".SubscriptionJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service android:name=".ReleaseJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service android:name=".VpnTile" android:exported="true"

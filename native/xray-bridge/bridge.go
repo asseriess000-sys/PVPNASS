@@ -52,19 +52,59 @@ func Prepare(config string) (p *Profile) {
 		}
 	}()
 	c, err := core.LoadConfig("json", strings.NewReader(config))
-	if err != nil || c == nil || len(c.Outbound) == 0 || (len(c.Inbound) != 0 && !sessionInput(c)) {
+	if err != nil || c == nil || len(c.Outbound) == 0 ||
+		(len(c.Inbound) != 0 && (!sessionRoot(config) || !sessionInput(c))) {
 		return nil
 	}
 	return &Profile{config: c}
 }
 
+// Сохранённый профиль может быть создан в другой сети. Проверяем, что
+// исходный MTU одинаков в запросе и Xray, затем применяем ровно тот размер,
+// который Android задаст новому TUN. Остальные входы не меняются.
+func PrepareVpn(config string, requested, effective int) (p *Profile) {
+	defer func() {
+		if recover() != nil {
+			p = nil
+		}
+	}()
+	p = Prepare(config)
+	if p == nil || !p.configureMTU(requested, effective) {
+		return nil
+	}
+	return p
+}
+
+func (p *Profile) configureMTU(requested, effective int) bool {
+	if requested < 1280 || requested > 1500 || effective < 1280 || effective > 1500 {
+		return false
+	}
+	for _, in := range p.config.Inbound {
+		if in.GetTag() != "tun-in" {
+			continue
+		}
+		cfg, err := in.ProxySettings.GetInstance()
+		t, ok := cfg.(*tun.Config)
+		if err != nil || !ok || int(t.MTU) != requested {
+			return false
+		}
+		if requested != effective {
+			t.MTU = uint32(effective)
+			in.ProxySettings = serial.ToTypedMessage(t)
+		}
+		return true
+	}
+	return false
+}
+
 // Вход Android получает единственный fd от VpnService. Настройки Windows
 // (выбор исходящего интерфейса, маршруты, DNS) здесь недопустимы.
 func sessionInput(c *core.Config) bool {
-	if len(c.Inbound) != 1 || c.Inbound[0].GetTag() != "tun-in" {
-		return false
-	}
-	in := c.Inbound[0].GetProxySettings()
+	return localInputs(c, true) != nil
+}
+
+func tunInput(input *core.InboundHandlerConfig) bool {
+	in := input.GetProxySettings()
 	if in.GetType() != serial.GetMessageType(&tun.Config{}) {
 		return false
 	}
@@ -87,13 +127,19 @@ func open(ctx context.Context, c *core.Config, adaptive, providerFirst bool) (*c
 		pool = preparePool(c, providerFirst)
 	}
 	reusable := isolateWebSocketTCP(c)
-	s, err := core.NewWithContext(ctx, c)
+	limit := startLimits(c)
+	started := false
+	defer func() {
+		if !started {
+			limit.close()
+		}
+	}()
+	s, err := limit.newCore(ctx, c)
 	if err != nil {
 		return nil, nil, invalid
 	}
 	// Если второй порт занят, первый уже мог открыться. Очистка нужна
 	// и при ошибке, и при панике внутри обработчика стороннего профиля.
-	started := false
 	defer func() {
 		if !started {
 			_ = s.Close()
@@ -111,6 +157,15 @@ func open(ctx context.Context, c *core.Config, adaptive, providerFirst bool) (*c
 			return nil, nil, invalid
 		}
 	}
+	// Снаружи наблюдателя, чтобы отказ по локальной квоте не считался
+	// признаком недоступности мобильного сервера.
+	if limit != nil {
+		for i, output := range c.Outbound {
+			if output.GetTag() != "" && wrapHandler(m, output.Tag, limit.wrapAt(i)) != nil {
+				return nil, nil, invalid
+			}
+		}
+	}
 	if err = s.Start(); err != nil {
 		if errors.Is(err, syscall.EADDRINUSE) {
 			return nil, nil, syscall.EADDRINUSE
@@ -118,12 +173,18 @@ func open(ctx context.Context, c *core.Config, adaptive, providerFirst bool) (*c
 		return nil, nil, invalid
 	}
 	started = true
+	currentLimits = limit
 	return s, pool, nil
 }
 
-func (p *Profile) Start(fd int, adaptive, providerFirst bool) error {
+func (p *Profile) Start(fd int, adaptive, providerFirst bool) (err error) {
 	mu.Lock()
 	defer mu.Unlock()
+	defer func() {
+		if recover() != nil {
+			err = invalid
+		}
+	}()
 	if running != nil || fd <= 0 || p == nil || p.config == nil || !sessionInput(p.config) {
 		return invalid
 	}
@@ -131,23 +192,39 @@ func (p *Profile) Start(fd int, adaptive, providerFirst bool) error {
 		return invalid
 	}
 	defer os.Unsetenv("XRAY_TUN_FD")
-	var err error
-	running, mobile, err = open(context.Background(), p.copyConfig(), adaptive, providerFirst)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() {
+		if cancelSession == nil {
+			cancel()
+		}
+	}()
+	running, mobile, err = open(ctx, p.copyConfig(), adaptive, providerFirst)
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return errors.New("portUnavailable")
+	}
+	if err == nil {
+		cancelSession = cancel
+	}
 	return err
 }
 
 func Stop() error {
 	mu.Lock()
 	defer mu.Unlock()
+	if currentLimits != nil {
+		currentLimits.check.Cancel()
+	}
+	defer currentLimits.close()
+	currentLimits = nil
+	pendingLimits = limits{}
 	if running == nil {
 		return nil
 	}
 	s := running
 	running, mobile = nil, nil
-	if cancelProxy != nil {
-		cancelProxy()
-		cancelProxy = nil
-		proxyTags = [2]string{}
+	if cancelSession != nil {
+		cancelSession()
+		cancelSession = nil
 	}
 	if s.Close() != nil {
 		return errors.New("stop")
@@ -166,17 +243,18 @@ func QueryStats(up bool) int64 {
 	if !ok {
 		return 0
 	}
+	count := func(tag, direction string) int64 {
+		if c := m.GetCounter("inbound>>>" + tag + ">>>traffic>>>" + direction); c != nil {
+			return c.Value()
+		}
+		return 0
+	}
 	read := func(direction string) int64 {
-		count := func(tag string) int64 {
-			if c := m.GetCounter("inbound>>>" + tag + ">>>traffic>>>" + direction); c != nil {
-				return c.Value()
-			}
-			return 0
+		var sum int64
+		for tag := range currentLimits.inbound {
+			sum += count(tag, direction)
 		}
-		if cancelProxy != nil {
-			return count(proxyTags[0]) + count(proxyTags[1])
-		}
-		return count("tun-in")
+		return sum
 	}
 	if up {
 		return read("uplink")
@@ -185,13 +263,13 @@ func QueryStats(up bool) int64 {
 	if mobile != nil {
 		var sent, received int64
 		if !mobile.tracking {
-			sent = read("uplink")
+			sent = count("tun-in", "uplink")
 			tag := mobile.targets[mobile.index]
 			if c := m.GetCounter("outbound>>>" + tag + ">>>traffic>>>downlink"); c != nil {
 				received = c.Value()
 			}
 		}
-		mobile.fast = mobile.sample(time.Now(), sent, down, received)
+		mobile.fast = mobile.sample(time.Now(), sent, count("tun-in", "downlink"), received)
 	}
 	return down
 }

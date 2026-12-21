@@ -218,6 +218,14 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(foregroundColor: scheme.secondary),
       ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: scheme.secondary,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(PvRadii.md),
+          ),
+        ),
+      ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: scheme.secondary,
         linearTrackColor: scheme.onSurface.withValues(alpha: 0.14),

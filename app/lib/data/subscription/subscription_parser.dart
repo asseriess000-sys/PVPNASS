@@ -1,7 +1,9 @@
 import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/parsers/link_parser.dart';
 import 'package:pvpnass/data/parsers/text_codecs.dart';
+import 'package:pvpnass/data/parsers/wireguard_config.dart';
 import 'package:pvpnass/data/subscription/profile_document.dart';
+import 'package:pvpnass/data/subscription/provider_extras.dart';
 import 'package:pvpnass/data/subscription/stable_key.dart';
 import 'package:pvpnass/domain/nodes/proxy_outbound.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
@@ -47,13 +49,17 @@ abstract final class SubscriptionParser {
   static ParsedSubscription parse(
     String body, {
     EntryRules rules = const EntryRules(),
+    void Function(String)? onComment,
+    void Function(Map<String, Object?>)? onEnvelope,
   }) {
-    final text = body.replaceFirst('﻿', '').trim();
+    final input = body.replaceFirst('﻿', '').trim();
+    if (WireguardConfig.looksLike(input)) return _wireguard(input, rules);
+    final text = _payload(input, onComment);
     if (text.isEmpty) {
       throw const SubscriptionFailure(SubscriptionFailureCode.emptyResponse);
     }
 
-    final json = _jsonFormat(text, rules);
+    final json = _jsonFormat(text, rules, onComment, onEnvelope);
     if (json != null) return json;
 
     // Веб-страница панели часто содержит ссылки на приложения и поддержку.
@@ -62,24 +68,69 @@ abstract final class SubscriptionParser {
       throw const SubscriptionFailure(SubscriptionFailureCode.htmlPage);
     }
     if (text.contains('://')) {
-      return _links(text, SubscriptionFormat.plainLinks, rules);
+      return _links(text, SubscriptionFormat.plainLinks, rules, onComment);
     }
 
     final decoded = TextCodecs.base64Text(text);
     if (decoded != null) {
-      final inner = decoded.replaceFirst('﻿', '').trim();
+      final innerText = decoded.replaceFirst('﻿', '').trim();
+      if (WireguardConfig.looksLike(innerText)) {
+        return _wireguard(innerText, rules);
+      }
+      final inner = _payload(innerText, onComment);
       // В самом JSON тоже бывают URL, например адрес DoH.
-      final innerJson = _jsonFormat(inner, rules);
+      final innerJson = _jsonFormat(inner, rules, onComment, onEnvelope);
       if (innerJson != null) return innerJson;
       if (_isHtml(inner)) {
         throw const SubscriptionFailure(SubscriptionFailureCode.htmlPage);
       }
       if (inner.contains('://')) {
-        return _links(inner, SubscriptionFormat.base64Links, rules);
+        return _links(inner, SubscriptionFormat.base64Links, rules, onComment);
       }
     }
 
     throw const SubscriptionFailure(SubscriptionFailureCode.unknownFormat);
+  }
+
+  // Отдельный формат до обработки комментариев и списка ссылок. Если
+  // неизвестная строка содержит URL, нельзя импортировать его отдельно.
+  static ParsedSubscription _wireguard(String text, EntryRules rules) {
+    const invalid = SubscriptionFailure(
+      SubscriptionFailureCode.wireguardConfig,
+    );
+    try {
+      final item = LinkParser.parse(WireguardConfig.toLink(text));
+      if (item is! LinkParsed) throw invalid;
+      final builder = _Builder(rules)..addNode(item.node);
+      return builder.build(SubscriptionFormat.wireguardConfig);
+    } on FormatException {
+      throw invalid;
+    }
+  }
+
+  // Иногда служебные строки стоят перед всем JSON или перед Base64.
+  // У обычного списка оставляем исходный текст для точных номеров ошибок.
+  static String _payload(String text, void Function(String)? onComment) {
+    if (!text.startsWith('#')) return text;
+    final line = RegExp(r'#[^\r\n]*(?:[\r\n]\s*|$)');
+    var start = 0;
+    while (start < text.length) {
+      final match = line.matchAsPrefix(text, start);
+      if (match == null) break;
+      start = match.end;
+    }
+    final body = text.substring(start);
+    if (!body.startsWith('{') &&
+        !body.startsWith('[') &&
+        body.contains('://')) {
+      return text;
+    }
+    if (onComment != null) {
+      for (final item in line.allMatches(text.substring(0, start))) {
+        onComment(item[0]!.trimRight());
+      }
+    }
+    return body;
   }
 
   static bool _isHtml(String text) =>
@@ -95,12 +146,20 @@ abstract final class SubscriptionParser {
     String text,
     SubscriptionFormat format,
     EntryRules rules,
+    void Function(String)? onComment,
   ) {
     final builder = _Builder(rules);
     final lines = text.split(RegExp(r'\r\n?|\n'));
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i].trim();
       if (line.isEmpty || line.startsWith('#') || line.startsWith('//')) {
+        if (line.startsWith('#')) onComment?.call(line);
+        continue;
+      }
+      // Применимо только к списку подписки. В ручном импорте команду
+      // нельзя принять за обычную запись сервера или молча потерять.
+      if (onComment != null && ProviderExtras.isRoutingLine(line)) {
+        onComment(line);
         continue;
       }
       builder.addRecord(
@@ -111,7 +170,12 @@ abstract final class SubscriptionParser {
     return builder.build(format);
   }
 
-  static ParsedSubscription? _jsonFormat(String text, EntryRules rules) {
+  static ParsedSubscription? _jsonFormat(
+    String text,
+    EntryRules rules,
+    void Function(String)? onComment,
+    void Function(Map<String, Object?>)? onEnvelope,
+  ) {
     if (!text.startsWith('[') && !text.startsWith('{')) return null;
     final decoded = Json.tryDecode(text);
     if (decoded == null) {
@@ -123,7 +187,7 @@ abstract final class SubscriptionParser {
                 LinkParser.isNodeLink(line) ||
                 Json.map(Json.tryDecode(line))?['outbounds'] is List,
           )) {
-        return _links(text, SubscriptionFormat.plainLinks, rules);
+        return _links(text, SubscriptionFormat.plainLinks, rules, onComment);
       }
       throw const SubscriptionFailure(SubscriptionFailureCode.unknownFormat);
     }
@@ -135,6 +199,9 @@ abstract final class SubscriptionParser {
       }
       builder.addNode(node);
       return builder.build(SubscriptionFormat.xrayJsonObject);
+    }
+    if (decoded is Map && onEnvelope != null) {
+      onEnvelope(Json.map(decoded)!);
     }
     for (final (index, record) in ProfileDocument.records(decoded).indexed) {
       builder.addRecord(record, index + 1);

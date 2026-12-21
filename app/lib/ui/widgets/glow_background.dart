@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/seasonal/season_preferences.dart';
+import 'package:pvpnass/ui/seasonal/seasonal_sky.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/ambient_clock.dart';
@@ -11,16 +14,55 @@ import 'package:pvpnass/ui/widgets/landscape.dart';
 import 'package:pvpnass/ui/widgets/scene_painter.dart';
 
 class GlowBackground extends ConsumerStatefulWidget {
-  const GlowBackground({required this.child, super.key});
+  const GlowBackground({
+    required this.child,
+    this.decorations = true,
+    super.key,
+  });
   final Widget child;
+  final bool decorations;
   @override
   ConsumerState<GlowBackground> createState() => _GlowBackgroundState();
 }
 
 class _GlowBackgroundState extends ConsumerState<GlowBackground> {
   final ValueNotifier<Offset> _pointer = ValueNotifier(Offset.zero);
+  final ValueNotifier<bool> _scrolling = ValueNotifier(false);
+  Timer? _resume;
+  bool _moved = false;
+  bool _queued = false;
+  void _resumeAfterScroll() {
+    // Удалённый из дерева список может не прислать ScrollEnd.
+    if (_moved) {
+      _moved = false;
+      _resume = Timer(const Duration(milliseconds: 100), _resumeAfterScroll);
+    } else {
+      _resume = null;
+      if (mounted) _scrolling.value = false;
+    }
+  }
+
+  bool _trackScroll(ScrollNotification update) {
+    if (update.metrics.axis != Axis.vertical) return false;
+    if (update is ScrollUpdateNotification &&
+        (update.scrollDelta ?? 0).abs() > 1) {
+      _moved = _resume != null;
+      _resume ??= Timer(const Duration(milliseconds: 100), _resumeAfterScroll);
+      if (!_scrolling.value && !_queued) {
+        _queued = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _queued = false;
+          if (mounted) _scrolling.value = true;
+        });
+      }
+    }
+    return false;
+  }
+
   @override
   void dispose() {
+    _resume?.cancel();
+    _scrolling.dispose();
     _pointer.dispose();
     super.dispose();
   }
@@ -35,7 +77,12 @@ class _GlowBackgroundState extends ConsumerState<GlowBackground> {
 
   @override
   Widget build(BuildContext context) {
-    final style = ref.watch(studioProvider);
+    final original = ref.watch(studioProvider);
+    final black =
+        ref.watch(optionProvider('ui.amoled')).value == 'on' &&
+        Theme.of(context).brightness == Brightness.dark;
+    final style = black ? {...original, 'background': 'flat'} : original;
+    final decor = ref.watch(seasonalLookProvider);
     final motion = ref.watch(optionProvider('ui.motion'));
     final animated =
         ref.watch(glassQualityProvider) != GlassQuality.low &&
@@ -46,6 +93,8 @@ class _GlowBackgroundState extends ConsumerState<GlowBackground> {
         animated &&
         style['depth'] != 'off' &&
         landscapeAssets.containsKey(style['background']);
+    final weather =
+        widget.decorations && decor.scene != null && animated && decor.animated;
     return Listener(
       onPointerMove: depth ? _track : null,
       onPointerHover: depth ? _track : null,
@@ -59,7 +108,21 @@ class _GlowBackgroundState extends ConsumerState<GlowBackground> {
             animated: animated,
             pointer: depth ? _pointer : null,
           ),
-          BackdropGroup(child: widget.child),
+          if (decor.scene case final scene? when widget.decorations)
+            ValueListenableBuilder<bool>(
+              valueListenable: _scrolling,
+              builder: (_, busy, _) => SeasonalSky(
+                scene: scene,
+                level: decor.level,
+                // Пока за стеклом прокручивается список, сохраняем последний
+                // кадр украшений. После жеста продолжаем с того же места.
+                animated: weather && !busy,
+              ),
+            ),
+          NotificationListener<ScrollNotification>(
+            onNotification: weather ? _trackScroll : null,
+            child: BackdropGroup(child: widget.child),
+          ),
         ],
       ),
     );
@@ -101,7 +164,7 @@ class _StudioBackgroundState extends State<StudioBackground> {
     final color = theme.colorScheme.secondary;
     final type = widget.style['background'] ?? 'waves';
     final lines = type == 'waves' || type == 'orbit';
-    final scene = lines || type == 'flat' || type == 'photo'
+    final scene = lines || type == 'flat' || type == 'photo' || type == 'blend'
         ? null
         : sceneCatalog(AppLocalizations.of(context))[type];
     _clock.update(
@@ -114,7 +177,13 @@ class _StudioBackgroundState extends State<StudioBackground> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (type != 'flat')
+            if (type == 'blend')
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: studioGradient(widget.style, theme),
+                ),
+              )
+            else if (type != 'flat')
               DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: RadialGradient(
@@ -162,14 +231,29 @@ class _StudioBackgroundState extends State<StudioBackground> {
               ),
             if (widget.style['wallpaper'] case final String id
                 when type == 'photo') ...[
-              StudioPicture(
-                id,
-                fit: BoxFit.cover,
-                fallback: const SizedBox.shrink(),
+              ClipRect(
+                child: Transform.scale(
+                  scale: 1 + studioPercent(widget.style, 'photoZoom', 0) / 100,
+                  alignment: photoFocus(widget.style),
+                  child: StudioPicture(
+                    id,
+                    animate:
+                        widget.animated &&
+                        !widget.thumbnail &&
+                        widget.style['photoMotion'] != 'off',
+                    fit: BoxFit.cover,
+                    alignment: photoFocus(widget.style),
+                    fallback: const SizedBox.shrink(),
+                  ),
+                ),
               ),
               ColoredBox(
                 color: theme.scaffoldBackgroundColor.withValues(
-                  alpha: dark ? .64 : .78,
+                  alpha:
+                      (int.tryParse(widget.style['dimming'] ?? '')
+                              ?.clamp(0, 100) ??
+                          (dark ? 64 : 78)) /
+                      100,
                 ),
               ),
             ],
@@ -178,6 +262,30 @@ class _StudioBackgroundState extends State<StudioBackground> {
       ),
     );
   }
+}
+
+/// Угол градиента считается по той же шкале в миниатюре и на главной.
+/// В светлом режиме смешиваем цвет с фоном, чтобы текст оставался читаемым.
+LinearGradient studioGradient(Map<String, String> style, ThemeData theme) {
+  final strength = studioPercent(style, 'gradientStrength', 78) / 100;
+  final angle = studioPercent(style, 'gradientAngle', 14) * math.pi / 50;
+  final direction = Alignment(math.cos(angle), math.sin(angle));
+  Color stop(Color c) {
+    final dark = theme.brightness == Brightness.dark;
+    final a = dark
+        ? .78 - .45 * c.computeLuminance()
+        : .28 + .24 * c.computeLuminance();
+    return Color.alphaBlend(
+      c.withValues(alpha: strength * a),
+      theme.scaffoldBackgroundColor,
+    );
+  }
+
+  return LinearGradient(
+    begin: -direction,
+    end: direction,
+    colors: [stop(gradientStart(style)), stop(gradientEnd(style))],
+  );
 }
 
 class _Contours extends CustomPainter {

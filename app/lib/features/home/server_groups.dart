@@ -5,10 +5,17 @@ import 'package:pvpnass/data/subscription/node_rows.dart';
 /// Панель может дополнить ссылку одноимённым набором выходов. Это два
 /// разных подключения. Объединяем только их представление в списке.
 class ServerGroup {
-  const ServerGroup(this.first, [this.balancer]);
+  const ServerGroup(this.first, [this.balancer]) : balancedOnly = false;
+  const ServerGroup._visible(this.first, this.balancedOnly) : balancer = null;
 
   final ServerNodeRow first;
   final ServerNodeRow? balancer;
+  final bool balancedOnly;
+
+  /// Фильтр скрыл второй вариант. Сохраняем подпись балансировщика,
+  /// не предлагая скрытый адрес в меню или для парного замера.
+  ServerGroup visibleOnly(ServerNodeRow row) =>
+      ServerGroup._visible(row, balancer?.id == row.id);
 
   Iterable<ServerNodeRow> get variants => [first, ?balancer];
 

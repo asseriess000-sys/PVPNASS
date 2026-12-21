@@ -18,24 +18,36 @@ class SidecarPorts {
   static Future<SidecarPorts> allocate({
     required bool systemProxy,
     int socksPort = 0,
+    int httpPort = 0,
+    LocalAuth? credentials,
   }) async {
+    if (systemProxy && credentials != null ||
+        socksPort != 0 && socksPort == httpPort ||
+        socksPort < 0 ||
+        socksPort > 65535 ||
+        httpPort < 0 ||
+        httpPort > 65535) {
+      throw const FormatException();
+    }
     final sockets = <ServerSocket>[];
     try {
       // ОС выбирает три свободных порта. Одновременное резервирование
       // исключает повтор одного номера внутри одного конфига.
-      for (var i = 0; i < 3; i++) {
+      // Занимаем указанный вручную порт до выделения автоматических.
+      final httpFirst = socksPort == 0 && httpPort != 0;
+      final requests = httpFirst
+          ? [httpPort, socksPort, 0]
+          : [socksPort, httpPort, 0];
+      for (final requested in requests) {
         sockets.add(
-          await ServerSocket.bind(
-            InternetAddress.loopbackIPv4,
-            i == 0 ? socksPort : 0,
-          ),
+          await ServerSocket.bind(InternetAddress.loopbackIPv4, requested),
         );
       }
       return SidecarPorts(
         LocalProxyInbound(
-          socksPort: sockets[0].port,
-          httpPort: sockets[1].port,
-          auth: systemProxy ? null : LocalAuth.random(),
+          socksPort: sockets[httpFirst ? 1 : 0].port,
+          httpPort: sockets[httpFirst ? 0 : 1].port,
+          auth: systemProxy ? null : credentials ?? LocalAuth.random(),
         ),
         sockets[2].port,
       );

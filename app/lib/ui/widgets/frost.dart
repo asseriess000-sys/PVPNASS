@@ -16,6 +16,7 @@ class Frost extends ConsumerWidget {
     this.row = false,
     this.flat = false,
     this.highlight = false,
+    this.previewStyle,
     this.padding = EdgeInsets.zero,
     super.key,
   });
@@ -25,10 +26,14 @@ class Frost extends ConsumerWidget {
   final bool row;
   final bool flat;
   final bool highlight;
+
+  /// Карточки предпросмотра отражают черновик до сохранения темы.
+  final Map<String, String>? previewStyle;
   final EdgeInsetsGeometry padding;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final style = ref.watch(studioProvider);
+    final style =
+        previewStyle ?? ref.watch<Map<String, String>>(studioProvider);
     final quality = ref.watch(glassQualityProvider);
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;

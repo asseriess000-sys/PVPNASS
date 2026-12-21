@@ -3,31 +3,50 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:pvpnass/app/desktop_shell.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
+import 'package:pvpnass/data/settings/provider_options.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
+import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/data/vpn/android_proxy.dart';
+import 'package:pvpnass/data/vpn/android_runtime.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/data/xray/outbound_builder.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
+import 'package:pvpnass/domain/settings/server_sort.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/appearance_settings.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/home/latency_indicator.dart';
+import 'package:pvpnass/features/home/network_filter.dart';
 import 'package:pvpnass/features/home/server_folders.dart';
 import 'package:pvpnass/features/settings/about_panel.dart';
 import 'package:pvpnass/features/settings/android_apps.dart';
+import 'package:pvpnass/features/settings/android_automation.dart';
+import 'package:pvpnass/features/settings/android_native_options.dart';
 import 'package:pvpnass/features/settings/android_vpn_protection.dart';
+import 'package:pvpnass/features/settings/app_commands.dart';
+import 'package:pvpnass/features/settings/app_icon.dart';
+import 'package:pvpnass/features/settings/geo_data_screen.dart';
+import 'package:pvpnass/features/settings/ok_http_tile.dart';
+import 'package:pvpnass/features/settings/proxy_credentials.dart';
+import 'package:pvpnass/features/settings/season_calendar_tile.dart';
 import 'package:pvpnass/features/settings/selectors.dart';
+import 'package:pvpnass/features/settings/settings_help.dart';
 import 'package:pvpnass/features/settings/settings_transfer_tile.dart';
+import 'package:pvpnass/features/subscriptions/subscription_schedule_screen.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
+import 'package:pvpnass/ui/widgets/glow_background.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 final FutureProvider<bool> _startup = FutureProvider.autoDispose<bool>(
   (ref) => launchAtStartup.isEnabled(),
@@ -149,9 +168,16 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     // Показываем настройки службы, которую клиент действительно использует.
     final engine = ref.watch(vpnEngineProvider);
     final isAndroid = engine is AndroidVpnEngine;
+    final winPorts =
+        !isAndroid && ref.watch(optionProvider('vpn.mode')).value == 'ports';
     final theme = Theme.of(context);
     String? value(String key) => ref.watch(optionProvider(key)).value;
     final proxyOnly = isAndroid && value(AndroidProxy.modeKey) == 'proxy';
+    final combined =
+        isAndroid && value(AndroidProxy.modeKey) == AndroidProxy.combined;
+    final localDns = isAndroid && !proxyOnly && value('dns.local') == 'on';
+    final dnsPort = value('dns.localPort') ?? '10853';
+    final tun = isAndroid ? !proxyOnly : value('vpn.mode') == 'tun';
     final phase = isAndroid
         ? ref.watch(sessionProvider.select((s) => s.value?.phase)) ??
               engine.current.phase
@@ -160,15 +186,76 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
     final socks =
         value(AndroidProxy.socksKey) ?? '${AndroidProxy.defaultSocks}';
     final http = value(AndroidProxy.httpKey) ?? '${AndroidProxy.defaultHttp}';
+    final socksActive = value(AndroidProxy.socksEnabled) != 'off';
+    final httpActive = value(AndroidProxy.httpEnabled) != 'off';
     Future<void> save(String key, String v) async {
       try {
         final db = ref.read(appDatabaseProvider);
         if (isAndroid &&
-            (key == AndroidProxy.modeKey ||
+            const {
+              AndroidProxy.modeKey,
+              AndroidProxy.socksEnabled,
+              AndroidProxy.httpEnabled,
+              AndroidProxy.httpKey,
+              AndroidProxy.socksKey,
+              'dns.local',
+              'dns.localPort',
+            }.contains(key)) {
+          // Два быстрых нажатия не должны одновременно выключить оба
+          // входа или создать конфликт с локальным DNS.
+          final conflict = await db.transaction<String?>(() async {
+            final next = {...await db.settingsDao.all(), key: v};
+            final proxyOn =
+                next[AndroidProxy.modeKey] == 'proxy' ||
+                next[AndroidProxy.modeKey] == AndroidProxy.combined;
+            if (proxyOn &&
+                next[AndroidProxy.socksEnabled] == 'off' &&
+                next[AndroidProxy.httpEnabled] == 'off') {
+              return l.nativeKeepPort;
+            }
+            try {
+              final ports = AndroidProxy.read(next);
+              if (next[AndroidProxy.modeKey] == AndroidProxy.combined &&
+                  next['dns.local'] == 'on') {
+                final dns = AndroidProxy.parsePort(
+                  next['dns.localPort'] ?? '10853',
+                );
+                if (dns == null || ports?.socks == dns || ports?.http == dns) {
+                  return l.proxyPortConflict;
+                }
+              }
+            } on FormatException {
+              return l.proxyPortConflict;
+            }
+            await AndroidVpnEngine.channel.invokeMethod<void>('clearProfile');
+            await db.settingsDao.put(key, v);
+            return null;
+          });
+          if (context.mounted && conflict != null) {
+            notice(context, conflict, kind: NoticeKind.error);
+          }
+          return;
+        }
+        if (isAndroid &&
+            key == 'subs.notify' &&
+            v == 'on' &&
+            !(await Permission.notification.request()).isGranted &&
+            context.mounted) {
+          notice(context, l.providerDisabledAlerts);
+        }
+        if (isAndroid &&
+            (key == 'vpn.idleTimeout' ||
+                key == 'vpn.defaultDirect' ||
+                key == 'vpn.customRouting' ||
                 key.startsWith('dns.') ||
                 key == 'vpn.fragment' ||
                 key == 'vpn.mux' ||
+                LinkTuning.keys.contains(key) ||
                 key == 'vpn.blockAds' ||
+                key == 'vpn.blockUdp' ||
+                key == 'vpn.ipType' ||
+                key == 'vpn.lan' ||
+                key == 'vpn.routeOnly' ||
                 key == 'vpn.resolveRoutes' ||
                 key == 'vpn.detectDomains' ||
                 key == 'android.mtu' ||
@@ -329,10 +416,14 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       'fresh': l.pingFresh,
       'double': l.pingDouble,
     };
+    final target = value(ProbeSettings.service) ?? '';
+    final customTarget = ProbeSettings.validTarget(target);
+    final budget = int.tryParse(value(ProbeSettings.timeout) ?? '') ?? 10;
     final services = {
       'google': l.serviceGoogle,
       'cloudflare': l.serviceCloudflare,
       'apple': l.serviceApple,
+      if (customTarget) target: l.pingAddress,
     };
     final interval = value('subs.interval');
     final preferJson = value('vpn.useProfileRules') != 'off';
@@ -359,6 +450,9 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         link is LinkNode && link.isSupported && OutboundBuilder.canMux(link);
     final fragmentOn = value('vpn.fragment') == 'on';
     final muxOn = value('vpn.mux') == 'on';
+    final muxUdp = value(LinkTuning.udpModeKey) ?? 'skip';
+    Widget linkField(String key, String title, String fallback) =>
+        field(key, title, fallback, valid: (v) => LinkTuning.valid(key, v));
     final skipped = [
       if (hasJson)
         l.linkOptionsProfile
@@ -382,7 +476,11 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         : l.routingLink;
     final hours = int.tryParse(interval ?? '');
     final mode = isAndroid
-        ? (proxyOnly ? l.proxyOnly : l.androidMode)
+        ? (proxyOnly
+              ? l.proxyOnly
+              : combined
+              ? l.combinedMode
+              : l.androidMode)
         : switch (value('vpn.mode')) {
             'tun' => l.tunMode,
             'ports' => l.portsMode,
@@ -393,18 +491,27 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         mode,
         [
           l.autoConnect,
+          l.startChoice,
+          l.startLast,
+          l.startFastest,
+          l.startRandom,
           l.swapAsk,
           l.swapRestore,
           if (isAndroid) ...[
             l.androidMode,
             l.proxyOnly,
-            if (proxyOnly) ...[
-              l.proxySocks,
-              l.proxyHttp,
-            ] else ...[
-              l.mobileMtu,
-              l.meteredVpn,
-            ],
+            l.combinedMode,
+            l.manualAccess,
+            l.proxyCreateAccess,
+            l.nativeSocksEnabled,
+            l.nativeSeparateProxy,
+            l.httpEnabled,
+            l.nativeHotspot,
+            l.nativeGateway,
+            l.proxyAccessWhere,
+            if (!proxyOnly) ...[l.nativeWake, l.nativeScreenStop],
+            if (proxyOnly || combined) ...[l.proxySocks, l.proxyHttp],
+            if (!proxyOnly) ...[l.mobileMtu, l.dynamicMtu, 'MTU', l.meteredVpn],
           ],
           if (!isAndroid) ...[
             l.startupLabel,
@@ -413,6 +520,11 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
             l.installHelper,
             l.tunMode,
             l.systemProxyMode,
+            l.portsMode,
+            l.winPortsHelp,
+            l.proxySocks,
+            l.proxyHttp,
+            l.manualAccess,
           ],
         ],
       ),
@@ -432,6 +544,17 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           l.pingMode,
           l.pingTimeout,
           l.pingSamples,
+          l.pingDisplay,
+          l.activeCheck,
+          l.activeCheckTitle,
+          l.pingBars,
+          l.pingDigits,
+          l.pingCombined,
+          l.pingDot,
+          l.pingV2Check,
+          l.pingV2ShowTime,
+          l.pingAddress,
+          'URL',
           ...modes.values,
         ],
       ),
@@ -442,9 +565,27 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           l.adFilter,
           l.resolverMode,
           l.detectDomains,
+          l.policySniff,
+          l.policyUdp,
+          l.policyLan,
+          l.policyLanProxy,
+          'routeOnly',
+          'UDP',
           'sniffing',
           l.routeDefault,
           l.selTitle,
+          l.selProfiles,
+          l.routingEnableLocal,
+          l.routingDefaultDirect,
+          l.routingImportTitle,
+          l.routingImportHint,
+          if (isAndroid && !proxyOnly) ...[
+            l.nativeRoutes,
+            l.nativeLan,
+            'CIDR',
+            'IPv4',
+            'IPv6',
+          ],
           if (isAndroid && !proxyOnly) l.androidApps,
           if (!isAndroid) l.directProcesses,
           l.bypassRoute,
@@ -465,24 +606,75 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           l.dnsQuery,
           l.dnsV4,
           l.dnsV6,
+          l.dnsFromProfile,
+          l.dnsEndpoint,
+          l.policyServerIp,
+          l.policyIp4,
+          l.policyIp6,
+          'IPv4',
+          'IPv6',
+          if (isAndroid && !proxyOnly) ...[l.dnsLoopback, l.dnsListenPort],
         ],
       ),
       l.updateSettings: (
         interval == 'off'
             ? l.refreshOff
+            : interval == '30m'
+            ? l.providerOptionsHalf
             : hours == null
             ? l.providerDefault
             : l.intervalHours(hours),
-        [l.intervalLabel, l.refreshOff, l.refreshHint],
+        [
+          l.intervalLabel,
+          l.refreshOff,
+          l.refreshHint,
+          l.scheduleTitle,
+          l.scheduleDue,
+          l.scheduleHint,
+          if (isAndroid) l.scheduleBackground,
+          l.providerOnStart,
+          l.providerNotice,
+          l.hwidLabel,
+          l.agentLabel,
+          l.providerAllowCopies,
+          l.providerSort,
+          l.timeoutRequest,
+          l.providerOptionsTitle,
+          if (isAndroid) ...[
+            l.okHttpLabel,
+            l.providerTestStart,
+            l.providerTestRefresh,
+          ],
+        ],
       ),
       l.appearance: (
         [l.settingsTheme, l.settingsLanguage, l.qualityLabel].join(' · '),
         [
           l.animationsLabel,
           l.themeStudio,
+          l.styleAmoled,
+          l.styleHoliday,
+          l.stylePower,
+          l.styleLiveRates,
+          l.providerOptionsExpand,
+          l.decorTitle,
+          l.decorAuto,
+          l.decorNewYear,
+          l.decorHolidays,
+          l.decorSeasons,
+          l.decorWinter,
+          if (isAndroid) ...[
+            l.styleIcon,
+            l.styleDynamic,
+            l.stylePin,
+            l.styleOnePage,
+          ],
           l.fontSizeLabel,
           if (isAndroid) l.hapticLabel,
           l.folderChoices,
+          l.networkFilterLabel,
+          if (isAndroid) l.networkFilterNetwork,
+          l.networkFilterQuota,
           l.sortLayout,
           l.listDensity,
           l.sortTooltip,
@@ -507,20 +699,57 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
             l.alertLatency,
             l.alertSwitch,
             l.widgetName,
+            l.nativeQuickTile,
+            l.nativePinWidget,
+            l.nativeSpeedIcon,
+            l.nativeTileAdd,
+            l.nativeTileDetails,
+            l.nativeAutomation,
+            l.nativeAutomationRevoke,
+            'Tasker',
+            'pvpnass://',
           ],
         ),
       l.advancedSettings: (
         isAndroid ? l.prefsTransfer : [l.logLevel, 'SOCKS'].join(' · '),
         [
-          if (canFragment || fragmentOn) ...[l.fragmentLabel, l.fragmentHint],
-          if (canMux || muxOn) ...[l.muxLabel, l.muxHint],
+          if (canFragment || fragmentOn) ...[
+            l.fragmentLabel,
+            l.fragmentHint,
+            l.fragmentBytes,
+            l.fragmentDelay,
+          ],
+          if (canMux || muxOn) ...[
+            l.muxLabel,
+            l.muxHint,
+            l.muxTcpLimit,
+            l.muxUdpMode,
+            l.muxQuicPolicy,
+          ],
           ...skipped,
           if (!isAndroid) ...[l.portLabel, l.logDebug],
-          l.agentLabel,
-          l.hwidLabel,
           l.prefsTransfer,
           l.prefsExport,
           l.prefsImport,
+          l.backupTitle,
+          l.backupRestore,
+          l.backupReset,
+          l.coreIdle,
+          l.geoDataTitle,
+          l.geoDataFind,
+          l.geoDataSummary,
+          l.geoDataUpdates,
+          'geoip.dat',
+          'geosite.dat',
+          if (isAndroid) ...[
+            l.tunnelMemory,
+            l.nativeActiveOutbounds,
+            l.nativeActiveOutboundsHint,
+            l.nativeMemory,
+            l.nativeMemoryDesc,
+            l.nativeTcp,
+            l.nativeUdp,
+          ],
         ],
       ),
       l.aboutApp: (
@@ -532,6 +761,21 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           l.helperProtocol,
           l.licensesAction,
           l.logsTitle,
+          l.helpTitle,
+          'FAQ',
+          l.commandsTitle,
+          l.commandsStatus,
+          'pvpnass://status',
+          l.commandsToggle,
+          l.commandsImportCode,
+          l.statsTitle,
+          l.statsRecording,
+          l.statsRetention,
+          l.statsClear,
+          l.statsSettings,
+          l.statsActivity,
+          l.statsTunnelTitle,
+          l.statsTunnelHint,
           l.distribution,
           l.appBuild,
           l.versionSearch,
@@ -687,6 +931,17 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         groups: [
           [const AppearanceSettings()],
           [
+            toggle('ui.amoled', l.styleAmoled),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(l.styleAmoledNote, style: theme.textTheme.bodySmall),
+            ),
+            if (isAndroid && engine.device['accent'] != null)
+              toggle('ui.dynamicAccent', l.styleDynamic),
+            const SeasonCalendarTile(),
+            if (isAndroid) const LauncherIconPicker(),
+          ],
+          [
             FontScale(
               value: (int.tryParse(value('ui.font') ?? '') ?? 100).clamp(
                 85,
@@ -711,11 +966,48 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                 aura: ref.read(auraProvider),
               ),
             ),
+            ListTile(
+              key: const Key('settings-network-filter'),
+              leading: const GlassGlyph(Icons.filter_alt_outlined),
+              title: Text(l.networkFilterLabel),
+              subtitle: Text(l.networkFilterSelection),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => showNetworkFilter(context),
+            ),
             toggle('ui.swipeFolders', l.swipeFolders, fallback: 'on'),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text(l.folderHint, style: theme.textTheme.bodySmall),
             ),
+          ],
+          [
+            choice('ui.compactPower', l.stylePower, {
+              'off': l.stylePowerClassic,
+              'on': l.stylePowerSmall,
+            }),
+            toggle('ui.showSpeed', l.styleLiveRates, fallback: 'on'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                l.styleLiveRatesHint,
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            toggle('ui.keepExpanded', l.providerOptionsExpand),
+            if (isAndroid) ...[
+              toggle('ui.inlineServers', l.styleOnePage),
+              if (value('ui.inlineServers') == 'on') ...[
+                GlassSwitch(
+                  title: Text(l.stylePin),
+                  value: value('ui.unpinPower') != 'on',
+                  onChanged: (pin) => save('ui.unpinPower', pin ? 'off' : 'on'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(l.stylePinHint, style: theme.textTheme.bodySmall),
+                ),
+              ],
+            ],
           ],
           [
             choice('ui.glass', l.qualityLabel, {
@@ -737,43 +1029,98 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           else
             choice(AndroidProxy.modeKey, l.connectionMode, {
               'vpn': l.androidMode,
+              AndroidProxy.combined: l.combinedMode,
               'proxy': l.proxyOnly,
             }),
-          if (proxyOnly) ...[
-            Text(l.proxyHint),
+          if (proxyOnly || combined) ...[
+            Text(proxyOnly ? l.proxyHint : l.combinedHint),
             if (!locked) ...[
               Text(l.proxyPortsHint),
-              field(
-                AndroidProxy.socksKey,
-                l.proxySocks,
-                '${AndroidProxy.defaultSocks}',
-                valid: (s) => AndroidProxy.parsePort(s) != null && s != http,
+              toggle(
+                AndroidProxy.socksEnabled,
+                l.nativeSocksEnabled,
+                fallback: 'on',
               ),
-              field(
-                AndroidProxy.httpKey,
-                l.proxyHttp,
-                '${AndroidProxy.defaultHttp}',
-                valid: (s) => AndroidProxy.parsePort(s) != null && s != socks,
-              ),
+              if (socksActive)
+                field(
+                  AndroidProxy.socksKey,
+                  l.proxySocks,
+                  '${AndroidProxy.defaultSocks}',
+                  valid: (s) =>
+                      AndroidProxy.parsePort(s) != null &&
+                      (!httpActive || s != http) &&
+                      (!localDns || s != dnsPort),
+                ),
+              toggle(AndroidProxy.httpEnabled, l.httpEnabled, fallback: 'on'),
+              if (httpActive)
+                field(
+                  AndroidProxy.httpKey,
+                  l.proxyHttp,
+                  '${AndroidProxy.defaultHttp}',
+                  valid: (s) =>
+                      AndroidProxy.parsePort(s) != null &&
+                      (!socksActive || s != socks) &&
+                      (!localDns || s != dnsPort),
+                ),
+              if (socksActive) Text(l.nativeMixedPort),
+              ProxyCredentials(socks: socksActive, http: httpActive),
             ],
+            ListTile(
+              leading: const Icon(Icons.wifi_tethering_rounded),
+              title: Text(l.proxyAccessWhere),
+              subtitle: Text(l.proxyAccessSteps),
+            ),
           ] else
             Text(l.androidHint),
         ] else
           choice('vpn.mode', l.connectionMode, {
             'proxy': l.systemProxyMode,
             'tun': l.tunMode,
-            if (value('vpn.mode') == 'ports') 'ports': l.portsMode,
+            'ports': l.portsMode,
           }),
+        if (winPorts) ...[
+          Text(l.winPortsHelp),
+          Text(l.winPortsAuto),
+          field(
+            'vpn.port',
+            l.proxySocks,
+            '0',
+            valid: (s) =>
+                s == '0' ||
+                AndroidProxy.parsePort(s) != null &&
+                    s != ref.read(optionProvider('vpn.httpPort')).value,
+          ),
+          field(
+            'vpn.httpPort',
+            l.proxyHttp,
+            '0',
+            valid: (s) =>
+                s == '0' ||
+                AndroidProxy.parsePort(s) != null &&
+                    s != ref.read(optionProvider('vpn.port')).value,
+          ),
+          const ProxyCredentials(),
+        ],
         if (desktop != null) const _TunServiceTile(),
         toggle('vpn.autoConnect', l.autoConnect),
+        choice('vpn.startChoice', l.startChoice, {
+          'last': l.startLast,
+          'fastest': l.startFastest,
+          'random': l.startRandom,
+        }),
+        Text(l.startChoiceHint),
+        Text(l.startRulesHint),
         toggle('vpn.confirmSwitch', l.swapAsk),
         toggle('vpn.restoreSwitch', l.swapRestore, fallback: 'on'),
         Text(proxyOnly ? l.proxySwap : l.swapHint),
         if (isAndroid && !proxyOnly) ...[
+          const AndroidWakeLockTile(),
           choice('android.mtu', l.mobileMtu, {
             for (final n in [1500, 1420, 1400, 1380, 1280])
               n.toString(): n.toString(),
+            'auto': l.dynamicMtu,
           }),
+          if (value('android.mtu') == 'auto') Text(l.dynamicMtuHint),
           if ((int.tryParse(engine.device['sdk'] ?? '') ?? 0) >= 29)
             toggle('android.metered', l.meteredVpn),
         ],
@@ -830,6 +1177,27 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         }),
         if (!direct) ...[
           choice(ProbeSettings.service, l.pingService, services),
+          ListTile(
+            key: const Key('custom-probe-url'),
+            title: Text(l.pingAddress),
+            subtitle: Text(
+              customTarget
+                  ? [target, l.pingAddressHint].join('\n')
+                  : l.pingAddressHint,
+            ),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () async {
+              final result = await editText(
+                context,
+                l.pingAddress,
+                customTarget ? target : 'https://www.gstatic.com/generate_204',
+                valid: ProbeSettings.validTarget,
+              );
+              if (result != null && result != target && context.mounted) {
+                await save(ProbeSettings.service, result);
+              }
+            },
+          ),
           choice(ProbeSettings.mode, l.pingMode, modes),
         ],
         Padding(
@@ -841,24 +1209,119 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         }),
         choice(ProbeSettings.timeout, l.pingTimeout, {
           for (final n in ProbeSettings.seconds) n.toString(): l.pingSeconds(n),
+          if (budget >= 1 && budget <= 20)
+            budget.toString(): l.pingSeconds(budget),
         }),
-        Padding(padding: const EdgeInsets.all(16), child: Text(l.pingHint)),
+        field(
+          ProbeSettings.timeout,
+          l.pingExact,
+          '10',
+          valid: (v) {
+            final n = int.tryParse(v);
+            return n != null && n.toString() == v && n >= 1 && n <= 20;
+          },
+        ),
+        choice(ProbeSettings.display, l.pingDisplay, {
+          'time': l.pingDigits,
+          'bars': l.pingBars,
+          'both': l.pingCombined,
+          'dot': l.pingDot,
+          'check': l.pingV2Check,
+        }),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Wrap(
+            spacing: 24,
+            runSpacing: 10,
+            children: [
+              if (value(ProbeSettings.display) == 'check')
+                const LatencyLegend()
+              else
+                for (final ms in const [35, 120, 240, 480])
+                  LatencyIndicator(ms),
+            ],
+          ),
+        ),
+        toggle(ProbeSettings.showTime, l.pingV2ShowTime),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Text([l.pingV2Hint, l.pingHint].join('\n\n')),
+        ),
+        toggle('ui.showCheck', l.activeCheckTitle, fallback: 'on'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Text(l.activeCheckNote),
+        ),
       ]),
       ?section(l.routingSettings, Icons.route_outlined, [
         toggle('vpn.useProfileRules', l.useProfileRules, fallback: 'on'),
         Text(nextRoute),
+        toggle('vpn.customRouting', l.routingEnableLocal, fallback: 'on'),
+        if (value('vpn.customRouting') == 'off')
+          Text(l.routingPaused)
+        else ...[
+          GlassSwitch(
+            title: Text(l.routingDefaultDirect),
+            value: value('vpn.defaultDirect') == 'on',
+            onChanged: (enabled) async {
+              if (enabled &&
+                  await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => SurfaceAlert(
+                          title: Text(l.routingConfirmDirect),
+                          content: Text(l.routingDefaultHint),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: Text(
+                                MaterialLocalizations.of(ctx).cancelButtonLabel,
+                              ),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: Text(l.saveAction),
+                            ),
+                          ],
+                        ),
+                      ) !=
+                      true) {
+                return;
+              }
+              if (context.mounted) {
+                await save('vpn.defaultDirect', enabled ? 'on' : 'off');
+              }
+            },
+          ),
+          if (value('vpn.defaultDirect') == 'on') Text(l.routingDefaultHint),
+        ],
         ListTile(
           leading: const Icon(Icons.alt_route_rounded),
           title: Text(l.selTitle),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => openSelectors(context),
         ),
+        ListTile(
+          key: const Key('routing-import-link'),
+          leading: const Icon(Icons.playlist_add_rounded),
+          title: Text(l.routingImportTitle),
+          subtitle: Text(l.routingImportHint),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => openRoutingImport(context),
+        ),
         toggle('vpn.blockAds', l.adFilter),
+        toggle('vpn.blockUdp', l.policyUdp),
+        Text(l.policyUdpHint),
+        if (isAndroid && !proxyOnly) const AndroidExcludedRoutesTile(),
+        if (preferJson && hasJson) Text(l.policyAppOnly),
         if (!isAndroid && value('vpn.mode') == 'tun')
           Text(l.tunDetectDomains)
         else ...[
           toggle('vpn.detectDomains', l.detectDomains, fallback: 'on'),
           Text(l.detectDomainsHint),
+        ],
+        if (!isAndroid && tun || value('vpn.detectDomains') != 'off') ...[
+          toggle('vpn.routeOnly', l.policySniff, fallback: 'on'),
+          Text(l.policySniffHint),
         ],
         choice('vpn.resolveRoutes', l.resolverMode, {
           'auto': l.resolverAuto,
@@ -871,6 +1334,16 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           'bypassLan': l.lanRoute,
           'bypassLanRu': l.bypassRoute,
         }),
+        if (isAndroid && tun && value(AndroidRuntime.lan) == 'on')
+          Text(l.policyLanExcluded)
+        else ...[
+          choice('vpn.lan', l.policyLan, {
+            'auto': l.policyLanAuto,
+            'proxy': l.policyLanProxy,
+            'direct': l.policyLanDirect,
+          }),
+          Text(l.policyLanHint),
+        ],
         if (desktop != null)
           field(
             'vpn.directProcesses',
@@ -897,6 +1370,36 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       ]),
       ?section(l.dnsSettings, Icons.dns_outlined, [
         Text(l.dnsScope),
+        toggle('dns.useProfile', l.dnsFromProfile, fallback: 'on'),
+        Text(l.dnsFromProfileHint),
+        choice('vpn.ipType', l.policyServerIp, {
+          'auto': l.policyIpAuto,
+          'ipv4': l.policyIp4,
+          'ipv6': l.policyIp6,
+        }),
+        Text(l.policyIpHelp),
+        if (!tun)
+          if (ServerIpOrder.read(value('vpn.ipType')) == ServerIpOrder.auto)
+            toggle('dns.resolveServer', l.dnsEndpoint)
+          else
+            Text(l.policyIpResolution),
+        Text(l.dnsEndpointHint),
+        if (isAndroid && !proxyOnly) ...[
+          toggle('dns.local', l.dnsLoopback),
+          if (localDns) ...[
+            Text(l.dnsLoopbackHint),
+            field(
+              'dns.localPort',
+              l.dnsListenPort,
+              '10853',
+              valid: (s) =>
+                  AndroidProxy.parsePort(s) != null &&
+                  (!combined ||
+                      (!socksActive || s != socks) &&
+                          (!httpActive || s != http)),
+            ),
+          ],
+        ],
         choice('dns.query', l.dnsQuery, {
           'useIp': l.dnsBoth,
           'useIpv4': l.dnsV4,
@@ -955,6 +1458,8 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           const [],
           groups: [
             [
+              const AndroidTileOptions(),
+              const AndroidAutomationTile(),
               _WidgetTarget(
                 servers: value('android.widgetServers') == 'on',
                 onSelect: (list) =>
@@ -972,11 +1477,19 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
               _AlertExample(
                 server: value('android.showServer') != 'off',
                 speed: value('android.showSpeed') != 'off',
+                speedIcon: value('android.showSpeedIcon') == 'on',
+                alwaysOn:
+                    !proxyOnly &&
+                    (ref.watch(
+                          sessionProvider.select((s) => s.value?.alwaysOn),
+                        ) ??
+                        engine.current.alwaysOn),
                 latency: value('android.showDelay') == 'on',
                 change: value('android.showSwitch') != 'off',
               ),
               toggle('android.showServer', l.showServer, fallback: 'on'),
               toggle('android.showSpeed', l.showSpeed, fallback: 'on'),
+              toggle('android.showSpeedIcon', l.nativeSpeedIcon),
               toggle('android.showDelay', l.alertLatency),
               toggle('android.showSwitch', l.alertSwitch, fallback: 'on'),
             ],
@@ -1003,13 +1516,86 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         choice('subs.interval', l.intervalLabel, {
           'auto': l.providerDefault,
           'off': l.refreshOff,
-          for (final h in [1, 6, 12, 24, 72]) h.toString(): l.intervalHours(h),
+          '30m': l.providerOptionsHalf,
+          for (final h in {
+            1,
+            2,
+            3,
+            4,
+            6,
+            8,
+            12,
+            24,
+            48,
+            72,
+            168,
+            if (hours != null && hours > 0 && hours <= 730) hours,
+          })
+            h.toString(): l.intervalHours(h),
         }),
+        const SubscriptionScheduleTile(),
+        field(
+          'subs.timeout',
+          l.timeoutRequest,
+          '',
+          allowEmpty: true,
+          emptyLabel: l.providerDefault,
+          valid: (s) => ProviderOptions.valid('subs.timeout', s),
+        ),
+        Text(l.timeoutRequestHint),
+        if (isAndroid) const OkHttpTile(),
+        if (interval != 'off') toggle('subs.startup', l.providerOnStart),
+        toggle('subs.notify', l.providerNotice),
+        if (isAndroid) ...[
+          toggle('subs.pingStart', l.providerTestStart),
+          toggle('subs.pingRefresh', l.providerTestRefresh),
+          Text(l.providerTestHelp),
+        ],
+        choice(ServerSort.key, l.providerSort, {
+          ServerSort.provider.value: l.sortOrder,
+          ServerSort.latency.value: l.sortPing,
+          ServerSort.alphabet.value: l.sortName,
+        }),
+        const Divider(),
+        Text(l.providerNewDefaults, style: theme.textTheme.titleMedium),
+        Text(l.providerNewHelp),
+        toggle('subs.allowDuplicates', l.providerAllowCopies),
+        Text(l.providerCopiesHelp),
+        toggle('subs.hwid', l.hwidLabel, fallback: 'on'),
+        Text(l.hwidHint),
+        field(
+          'subs.agent',
+          l.agentLabel,
+          '',
+          allowEmpty: true,
+          emptyLabel: l.providerDefault,
+          valid: SubscriptionRepository.validAgent,
+        ),
       ]),
       ?section(l.advancedSettings, Icons.tune, [
         Text(l.providerSettingsHint),
+        field(
+          'vpn.idleTimeout',
+          l.coreIdle,
+          '',
+          allowEmpty: true,
+          valid: (s) => XrayConfigOptions.readIdle(s)?.toString() == s,
+        ),
+        Text(l.coreIdleHint),
+        if (isAndroid) ...[
+          const AndroidMemoryTile(),
+          toggle('ui.memory', l.tunnelMemory),
+          toggle('ui.activeOutbounds', l.nativeActiveOutbounds),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              l.nativeActiveOutboundsHint,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ],
 
-        if (!isAndroid)
+        if (!isAndroid && !winPorts && !tun)
           field(
             'vpn.port',
             l.portLabel,
@@ -1022,8 +1608,33 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         if (skipped.isNotEmpty) Text(skipped.join(' ')),
         if (canFragment || fragmentOn) toggle('vpn.fragment', l.fragmentLabel),
         if (canFragment) Text(l.fragmentHint),
+        if (canFragment && fragmentOn) ...[
+          linkField(LinkTuning.lengthKey, l.fragmentBytes, '100-200'),
+          linkField(LinkTuning.delayKey, l.fragmentDelay, '0'),
+          Text(l.fragmentFormat, style: theme.textTheme.bodySmall),
+        ],
         if (canMux || muxOn) toggle('vpn.mux', l.muxLabel),
         if (canMux) Text(l.muxHint),
+        if (canMux && muxOn) ...[
+          linkField(LinkTuning.tcpKey, l.muxTcpLimit, '128'),
+          Text(l.muxTcpHelp, style: theme.textTheme.bodySmall),
+          if (value('vpn.blockUdp') == 'on')
+            Text(l.muxUdpInactive)
+          else ...[
+            choice(LinkTuning.udpModeKey, l.muxUdpMode, {
+              'skip': l.muxUdpSkip,
+              'shared': l.muxUdpShare,
+              'separate': l.muxUdpSeparate,
+            }),
+            if (muxUdp == 'separate')
+              linkField(LinkTuning.udpKey, l.muxUdpLimit, '16'),
+            choice(LinkTuning.quicKey, l.muxQuicPolicy, {
+              'skip': l.muxQuicSkip,
+              if (muxUdp != 'skip') 'allow': l.muxQuicAllow,
+              'reject': l.muxQuicReject,
+            }),
+          ],
+        ],
         if (!isAndroid)
           choice('vpn.logLevel', l.logLevel, {
             'warning': l.logWarn,
@@ -1031,10 +1642,32 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
             'info': l.logInfo,
             'debug': l.logDebug,
           }),
-        Text(l.geoHint),
+        const GeoDataTile(),
         const SettingsTransferTile(),
       ]),
-      ?section(l.aboutApp, Icons.info_outline, [const AboutPanel()]),
+      ?section(l.aboutApp, Icons.info_outline, [
+        const AboutPanel(),
+        SettingsHelpTile(
+          openSection: (ctx, title) {
+            Navigator.push<void>(
+              ctx,
+              MaterialPageRoute(
+                builder: (pageContext) => Scaffold(
+                  body: GlowBackground(
+                    child: SafeArea(
+                      child: SettingsView(
+                        initialSection: title,
+                        onBack: () => Navigator.pop(pageContext),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        const CommandsTile(),
+      ]),
     ];
     final list = ListView(
       // При вводе первой буквы поле остаётся тем же. Замена ключа
@@ -1142,18 +1775,28 @@ class _AlertExample extends StatelessWidget {
   const _AlertExample({
     required this.server,
     required this.speed,
+    required this.speedIcon,
+    required this.alwaysOn,
     required this.latency,
     required this.change,
   });
   final bool server;
   final bool speed;
+  final bool speedIcon;
+  final bool alwaysOn;
   final bool latency;
   final bool change;
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final actionStyle = theme.textTheme.labelMedium?.copyWith(
+      color: theme.colorScheme.secondary,
+    );
+    // Как в Android speedLabel для значений из sampleTransfer.
+    final sample = ((2456 + 310) / 1024).toStringAsFixed(1);
     return Container(
+      key: const Key('notification-preview'),
       padding: const EdgeInsets.all(14),
       margin: const EdgeInsets.fromLTRB(14, 4, 14, 12),
       decoration: BoxDecoration(
@@ -1166,7 +1809,29 @@ class _AlertExample extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l.alertSample, style: theme.textTheme.bodySmall),
+          Row(
+            children: [
+              if (speedIcon)
+                Text(
+                  '$sample\n${l.nativeMiBRate}', // i18n-ignore numeric example
+                  key: const Key('notification-speed-icon'),
+                  semanticsLabel:
+                      '${l.nativeSpeedIcon}, $sample ${l.nativeMiBRate}', // i18n-ignore numeric example
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurface,
+                    height: 1.1,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  textAlign: TextAlign.center,
+                )
+              else
+                const Icon(Icons.shield_outlined, size: 24),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(l.alertSample, style: theme.textTheme.bodySmall),
+              ),
+            ],
+          ),
           const SizedBox(height: 8),
           Text(
             server ? l.balancedProfile : l.appTitle,
@@ -1181,11 +1846,16 @@ class _AlertExample extends StatelessWidget {
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 8),
-          Text(
-            [if (change) l.swapNow, l.disconnectAction].join('     '),
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.secondary,
-            ),
+          Wrap(
+            spacing: 18,
+            runSpacing: 6,
+            children: [
+              if (change) Text(l.swapNow, style: actionStyle),
+              Text(
+                alwaysOn ? l.sysVpn : l.disconnectAction,
+                style: actionStyle,
+              ),
+            ],
           ),
         ],
       ),

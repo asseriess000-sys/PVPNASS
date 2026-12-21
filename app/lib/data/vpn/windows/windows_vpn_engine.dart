@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/secure/secure_store.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
+import 'package:pvpnass/data/settings/provider_options.dart';
 import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/subscription/subscription_client.dart';
 import 'package:pvpnass/data/vpn/endpoint_probe.dart';
+import 'package:pvpnass/data/vpn/proxy_account.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/data/vpn/windows/windows_xray_sidecar.dart';
@@ -22,10 +25,25 @@ class WindowsVpnEngine implements SessionEngine {
     this.recover = WindowsBroker.recover,
     this.coreHash = const String.fromEnvironment('PVPNASS_XRAY_SHA256'),
     this.onTransition,
+    this.secrets,
     this.showRates,
+    this.watchPaths,
   });
   final AppDatabase db;
+  final SecureStore? secrets;
   final bool Function()? showRates;
+  final Stream<void> Function()? watchPaths;
+  int _path = 0;
+  Stream<int> get pathChanges =>
+      watchPaths?.call().map((_) {
+        // Сначала исключаем отложенные ответы, затем уведомляем интерфейс.
+        // Соединение пользователя и выбор сервера не меняем.
+        cancelMeasurements();
+        _firstReply.reset();
+        unawaited(db.serverNodesDao.clearDelays().catchError((Object _) {}));
+        return ++_path;
+      }) ??
+      const Stream.empty();
   final String coreHash;
   final void Function(VpnSession)? onTransition;
   final Future<Broker> Function(bool tun) open;
@@ -43,6 +61,11 @@ class WindowsVpnEngine implements SessionEngine {
   Stream<VpnSession> get changes => _events.stream;
   Broker? _broker;
   LocalHttpProxy? _proxy;
+  LocalProxyInbound? _loopback;
+  LocalProxyInbound? get loopback =>
+      current.phase == VpnPhase.connected && _sessionMode == 'ports'
+      ? _loopback
+      : null;
   LocalHttpProxy? get proxy =>
       current.phase == VpnPhase.connected ? _proxy : null;
   Future<void> _opening = Future.value();
@@ -51,6 +74,8 @@ class WindowsVpnEngine implements SessionEngine {
   final _firstReply = FirstReplyWatch();
   int _lastUp = 0;
   int _lastDown = 0;
+  int _previousUp = 0;
+  int _previousDown = 0;
   int _lastMs = 0;
   bool _system = false;
   bool _startSent = false;
@@ -61,7 +86,11 @@ class WindowsVpnEngine implements SessionEngine {
   @override
   String? get sessionMode => _sessionMode;
   void _emit(VpnSession session) {
-    if (current.phase != session.phase) onTransition?.call(session);
+    if (session.phase != current.phase ||
+        session.waitingForReply != current.waitingForReply ||
+        session.error != current.error) {
+      onTransition?.call(session);
+    }
     current = session;
     _events.add(session);
   }
@@ -87,14 +116,27 @@ class WindowsVpnEngine implements SessionEngine {
         failure = VpnError.sampleNode;
         throw StateError('sample');
       }
-      final settings = await db.settingsDao.all();
+      final settings = ProviderOptions.forNodeConnection(
+        await db.settingsDao.all(),
+        row!.subscriptionId,
+        node,
+      );
       final tun = settings['vpn.mode'] == 'tun';
-      _system = !tun && settings['vpn.mode'] != 'ports';
+      final localOnly = settings['vpn.mode'] == 'ports';
+      _system = !tun && !localOnly;
       final port = tun ? 0 : int.tryParse(settings['vpn.port'] ?? '') ?? 0;
-      if (port != 0) failure = VpnError.portUnavailable;
+      final http = localOnly
+          ? int.tryParse(settings['vpn.httpPort'] ?? '') ?? 0
+          : 0;
+      final account = localOnly && settings[ProxyAccount.enabled] == 'on'
+          ? await ProxyAccount.read(secrets ?? PlatformSecureStore())
+          : null;
+      if (port != 0 || http != 0) failure = VpnError.portUnavailable;
       final ports = await SidecarPorts.allocate(
         systemProxy: _system,
         socksPort: port,
+        httpPort: http,
+        credentials: account,
       );
       failure = VpnError.unsupportedProfile;
       final useProfile =
@@ -104,13 +146,24 @@ class WindowsVpnEngine implements SessionEngine {
       failure = tun ? VpnError.helperUnavailable : VpnError.coreUnavailable;
       final broker = _broker = await open(tun);
       if (generation != _generation) return;
-      await _checkVersion(broker);
+      await _checkVersion(
+        broker,
+        profileOptions:
+            tun &&
+            (_requiresNewProfile(config) ||
+                settings['vpn.routeOnly'] == 'off' ||
+                ServerIpOrder.read(settings['vpn.ipType']) !=
+                    ServerIpOrder.auto ||
+                XrayConfigOptions.readIdle(settings['vpn.idleTimeout']) !=
+                    null),
+      );
       failure = VpnError.connectionFailed;
       if (generation != _generation) return;
       _startSent = true;
       final local = await _launch(broker, config, ports, system: _system);
       if (generation != _generation) return;
       _proxy = local;
+      _loopback = localOnly ? ports.inbound : null;
       _profileRules = useProfile;
       _sessionMode = tun ? 'tun' : (_system ? 'proxy' : 'ports');
       _clock
@@ -119,6 +172,8 @@ class WindowsVpnEngine implements SessionEngine {
       _firstReply.reset();
       _lastUp = 0;
       _lastDown = 0;
+      _previousUp = 0;
+      _previousDown = 0;
       _lastMs = 0;
       _emit(VpnSession(VpnPhase.connected, nodeId: id));
       _schedule(id, generation);
@@ -139,9 +194,66 @@ class WindowsVpnEngine implements SessionEngine {
     }
   }
 
-  Future<void> _checkVersion(Broker broker) async {
+  // Служба 1.0.7 тоже использует протокол 4, но ещё не принимает
+  // дополнительные поля. Проверяем итоговый конфиг, включая остальные
+  // серверы в группе. Обычный Mux и WebSocket с одним Host ей знакомы.
+  static bool _requiresNewProfile(Map<String, Object?> config) {
+    final outbounds = config['outbounds'];
+    if (outbounds is! List<Object?>) return false;
+    for (final item in outbounds.whereType<Map<Object?, Object?>>()) {
+      final settings = item['settings'];
+      if (item['protocol'] == 'wireguard' &&
+          settings is Map<Object?, Object?>) {
+        final peers = settings['peers'];
+        if (settings.containsKey('remoteDNS') ||
+            peers is List<Object?> &&
+                peers.whereType<Map<Object?, Object?>>().any(
+                  (peer) => peer.containsKey('allowedIPs'),
+                )) {
+          return true;
+        }
+      }
+      final stream = item['streamSettings'];
+      if (stream is! Map<Object?, Object?>) continue;
+      final ws = stream['wsSettings'];
+      if (ws is Map<Object?, Object?>) {
+        final headers = ws['headers'];
+        if (headers is Map<Object?, Object?> &&
+            headers.keys.any((key) => key != 'Host')) {
+          return true;
+        }
+      }
+      final mask = stream['finalmask'];
+      if (mask is! Map<Object?, Object?>) continue;
+      final quic = mask['quicParams'];
+      if (quic is Map<Object?, Object?> &&
+          (quic.containsKey('brutalUp') || quic.containsKey('brutalDown'))) {
+        return true;
+      }
+      final udp = mask['udp'];
+      if (udp is List<Object?>) {
+        for (final entry in udp.whereType<Map<Object?, Object?>>()) {
+          final options = entry['settings'];
+          if (options is Map<Object?, Object?> &&
+              options.containsKey('interval')) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  Future<void> _checkVersion(
+    Broker broker, {
+    bool profileOptions = false,
+  }) async {
     final version = await broker.call('version');
-    if (!WindowsBroker.compatible(version, coreHash)) {
+    if (!WindowsBroker.compatible(
+      version,
+      coreHash,
+      profileOptions: profileOptions,
+    )) {
       throw const BrokerError(-2);
     }
   }
@@ -199,8 +311,16 @@ class WindowsVpnEngine implements SessionEngine {
       if (generation != _generation) return;
       final ms = _clock.elapsedMilliseconds;
       final delta = _lastMs < 0 ? 0 : ms - _lastMs;
-      final up = (counts?['up'] as int?) ?? _lastUp;
-      final down = (counts?['down'] as int?) ?? _lastDown;
+      final sent = counts?['up'] as int?;
+      final received = counts?['down'] as int?;
+      final valid =
+          sent != null && received != null && sent >= 0 && received >= 0;
+      final up = valid ? sent : _lastUp;
+      final down = valid ? received : _lastDown;
+      // При перезапуске ядра служба продолжает тот же сеанс.
+      // Пропуск выборки не означает сброс счётчика.
+      if (up < _lastUp) _previousUp += _lastUp;
+      if (down < _lastDown) _previousDown += _lastDown;
       int rate(int n, int before) => delta <= 0 || n < before
           ? 0
           : ((n - before) * 1000 / (1024 * delta)).round();
@@ -211,14 +331,18 @@ class WindowsVpnEngine implements SessionEngine {
           seconds: ms ~/ 1000,
           waitingForReply: _firstReply.sample(
             seconds: ms ~/ 1000,
-            sent: counts?['up'] as int?,
-            received: counts?['down'] as int?,
+            sent: valid ? up : null,
+            received: valid ? down : null,
           ),
           downloadKiB: rate(down, _lastDown),
           uploadKiB: rate(up, _lastUp),
+          hasRateSample:
+              valid && delta > 0 && down >= _lastDown && up >= _lastUp,
+          sentBytes: valid ? _previousUp + up : null,
+          receivedBytes: valid ? _previousDown + down : null,
         ),
       );
-      if (counts != null) {
+      if (valid) {
         _lastMs = ms;
         _lastDown = down;
         _lastUp = up;
@@ -247,6 +371,7 @@ class WindowsVpnEngine implements SessionEngine {
     _timer?.cancel();
     _clock.stop();
     _proxy = null;
+    _loopback = null;
     _profileRules = null;
     _sessionMode = null;
     final broker = _broker;
@@ -360,7 +485,10 @@ class WindowsVpnEngine implements SessionEngine {
         node.summary.address == 'demo.invalid') {
       return null;
     }
-    final options = await ProbeSettings.read(db);
+    final options = await ProbeSettings.read(
+      db,
+      subscriptionId: row.subscriptionId,
+    );
     int? result;
     try {
       if (expired()) return null;
@@ -413,12 +541,14 @@ class WindowsVpnEngine implements SessionEngine {
     }
     if (expired()) return null;
     return await db.transaction(() async {
-      if (await ProbeSettings.read(db) != options || expired()) {
+      if (await ProbeSettings.read(db, subscriptionId: row.subscriptionId) !=
+              options ||
+          expired()) {
         return null;
       }
       // До внедрения Keepalive кэш содержал только холодные замеры.
       if (await db.settingsDao.get(ProbeSettings.mode) == null) {
-        await db.serverNodesDao.clearDelays();
+        await db.serverNodesDao.clearDelays(invalidate: false);
         await db.settingsDao.put(ProbeSettings.mode, options.mode);
       }
       final saved = await db.serverNodesDao.saveMeasuredDelay(
@@ -454,9 +584,18 @@ Future<Map<String, Object?>> buildWindowsProfile(
     XrayConfigOptions(
       inbound: tun ? const TunInbound() : ports.inbound,
       statsApiPort: ports.stats,
+      idleTimeout: XrayConfigOptions.readIdle(settings['vpn.idleTimeout']),
       mux: settings['vpn.mux'] == 'on',
+      linkTuning: LinkTuning.read(settings),
       useSubscriptionRules: useProfile,
       blockAds: settings['vpn.blockAds'] == 'on',
+      blockUdp: settings['vpn.blockUdp'] == 'on',
+      routeOnly: settings['vpn.routeOnly'] != 'off',
+      lan: LanPolicy.read(settings['vpn.lan']),
+      ipOrder: ServerIpOrder.read(settings['vpn.ipType']),
+      defaultDirect:
+          settings['vpn.customRouting'] != 'off' &&
+          settings['vpn.defaultDirect'] == 'on',
       resolveRoutes: RouteResolution.read(settings['vpn.resolveRoutes']),
       // Служба TUN сама создаёт вход с распознаванием имён.
       detectDomains: tun || settings['vpn.detectDomains'] != 'off',
@@ -473,6 +612,8 @@ Future<Map<String, Object?>> buildWindowsProfile(
               .firstOrNull ??
           XrayLogLevel.warning,
       dns: DnsOptions(
+        useProfile: settings['dns.useProfile'] != 'off',
+        resolveServer: settings['dns.resolveServer'] == 'on',
         queryStrategy: DnsQueryStrategy.fromSetting(settings['dns.query']),
         direct: settings['dns.direct'] ?? const DnsOptions().direct,
         remote:

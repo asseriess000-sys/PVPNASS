@@ -352,7 +352,8 @@ mixin _$StreamSettings {
  String? get mode;/// RAW: `none`/`http`; mKCP: `none`/`srtp`/`utp`/`wechat-video`/`dtls`/`wireguard`/`dns`.
  String? get headerType;/// mKCP: пароль обфускации.
  String? get seed;/// WebSocket: период «пинга» в секундах (Remnawave отдаёт `heartbeatPeriod`).
- int? get heartbeatPeriod;/// XHTTP: дополнительные настройки (параметр `extra` — JSON).
+ int? get heartbeatPeriod;/// Дополнительные заголовки начального запроса WebSocket.
+ WebSocketHeaders? get wsHeaders;/// XHTTP: дополнительные настройки (параметр `extra` — JSON).
  Map<String, Object?>? get xhttpExtra;/// `streamSettings.finalmask` как есть (параметр `fm` — JSON).
  Map<String, Object?>? get finalmask;
 /// Create a copy of StreamSettings
@@ -366,20 +367,20 @@ $StreamSettingsCopyWith<StreamSettings> get copyWith => _$StreamSettingsCopyWith
 @override
 bool operator ==(Object other) {
   final _this = this as StreamSettings;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is StreamSettings&&(identical(other.network, _this.network) || other.network == _this.network)&&(identical(other.security, _this.security) || other.security == _this.security)&&(identical(other.host, _this.host) || other.host == _this.host)&&(identical(other.path, _this.path) || other.path == _this.path)&&(identical(other.serviceName, _this.serviceName) || other.serviceName == _this.serviceName)&&(identical(other.authority, _this.authority) || other.authority == _this.authority)&&(identical(other.mode, _this.mode) || other.mode == _this.mode)&&(identical(other.headerType, _this.headerType) || other.headerType == _this.headerType)&&(identical(other.seed, _this.seed) || other.seed == _this.seed)&&(identical(other.heartbeatPeriod, _this.heartbeatPeriod) || other.heartbeatPeriod == _this.heartbeatPeriod)&&const DeepCollectionEquality().equals(other.xhttpExtra, _this.xhttpExtra)&&const DeepCollectionEquality().equals(other.finalmask, _this.finalmask));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is StreamSettings&&(identical(other.network, _this.network) || other.network == _this.network)&&(identical(other.security, _this.security) || other.security == _this.security)&&(identical(other.host, _this.host) || other.host == _this.host)&&(identical(other.path, _this.path) || other.path == _this.path)&&(identical(other.serviceName, _this.serviceName) || other.serviceName == _this.serviceName)&&(identical(other.authority, _this.authority) || other.authority == _this.authority)&&(identical(other.mode, _this.mode) || other.mode == _this.mode)&&(identical(other.headerType, _this.headerType) || other.headerType == _this.headerType)&&(identical(other.seed, _this.seed) || other.seed == _this.seed)&&(identical(other.heartbeatPeriod, _this.heartbeatPeriod) || other.heartbeatPeriod == _this.heartbeatPeriod)&&(identical(other.wsHeaders, _this.wsHeaders) || other.wsHeaders == _this.wsHeaders)&&const DeepCollectionEquality().equals(other.xhttpExtra, _this.xhttpExtra)&&const DeepCollectionEquality().equals(other.finalmask, _this.finalmask));
 }
 
 
 @override
 int get hashCode {
   final _this = this as StreamSettings;
-  return Object.hash(runtimeType,_this.network,_this.security,_this.host,_this.path,_this.serviceName,_this.authority,_this.mode,_this.headerType,_this.seed,_this.heartbeatPeriod,const DeepCollectionEquality().hash(_this.xhttpExtra),const DeepCollectionEquality().hash(_this.finalmask));
+  return Object.hash(runtimeType,_this.network,_this.security,_this.host,_this.path,_this.serviceName,_this.authority,_this.mode,_this.headerType,_this.seed,_this.heartbeatPeriod,_this.wsHeaders,const DeepCollectionEquality().hash(_this.xhttpExtra),const DeepCollectionEquality().hash(_this.finalmask));
 }
 
 @override
 String toString() {
   final _this = this as StreamSettings;
-  return 'StreamSettings(network: ${_this.network}, security: ${_this.security}, host: ${_this.host}, path: ${_this.path}, serviceName: ${_this.serviceName}, authority: ${_this.authority}, mode: ${_this.mode}, headerType: ${_this.headerType}, seed: ${_this.seed}, heartbeatPeriod: ${_this.heartbeatPeriod}, xhttpExtra: ${_this.xhttpExtra}, finalmask: ${_this.finalmask})';
+  return 'StreamSettings(network: ${_this.network}, security: ${_this.security}, host: ${_this.host}, path: ${_this.path}, serviceName: ${_this.serviceName}, authority: ${_this.authority}, mode: ${_this.mode}, headerType: ${_this.headerType}, seed: ${_this.seed}, heartbeatPeriod: ${_this.heartbeatPeriod}, wsHeaders: ${_this.wsHeaders}, xhttpExtra: ${_this.xhttpExtra}, finalmask: ${_this.finalmask})';
 }
 
 
@@ -390,7 +391,7 @@ abstract mixin class $StreamSettingsCopyWith<$Res>  {
   factory $StreamSettingsCopyWith(StreamSettings value, $Res Function(StreamSettings) _then) = _$StreamSettingsCopyWithImpl;
 @useResult
 $Res call({
- TransportType network, SecurityOptions security, String? host, String? path, String? serviceName, String? authority, String? mode, String? headerType, String? seed, int? heartbeatPeriod, Map<String, Object?>? xhttpExtra, Map<String, Object?>? finalmask
+ TransportType network, SecurityOptions security, String? host, String? path, String? serviceName, String? authority, String? mode, String? headerType, String? seed, int? heartbeatPeriod, WebSocketHeaders? wsHeaders, Map<String, Object?>? xhttpExtra, Map<String, Object?>? finalmask
 });
 
 
@@ -407,7 +408,7 @@ class _$StreamSettingsCopyWithImpl<$Res>
 
 /// Create a copy of StreamSettings
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? network = null,Object? security = null,Object? host = freezed,Object? path = freezed,Object? serviceName = freezed,Object? authority = freezed,Object? mode = freezed,Object? headerType = freezed,Object? seed = freezed,Object? heartbeatPeriod = freezed,Object? xhttpExtra = freezed,Object? finalmask = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? network = null,Object? security = null,Object? host = freezed,Object? path = freezed,Object? serviceName = freezed,Object? authority = freezed,Object? mode = freezed,Object? headerType = freezed,Object? seed = freezed,Object? heartbeatPeriod = freezed,Object? wsHeaders = freezed,Object? xhttpExtra = freezed,Object? finalmask = freezed,}) {
   return _then(StreamSettings(
 network: null == network ? _self.network : network // ignore: cast_nullable_to_non_nullable
 as TransportType,security: null == security ? _self.security : security // ignore: cast_nullable_to_non_nullable
@@ -419,7 +420,8 @@ as String?,mode: freezed == mode ? _self.mode : mode // ignore: cast_nullable_to
 as String?,headerType: freezed == headerType ? _self.headerType : headerType // ignore: cast_nullable_to_non_nullable
 as String?,seed: freezed == seed ? _self.seed : seed // ignore: cast_nullable_to_non_nullable
 as String?,heartbeatPeriod: freezed == heartbeatPeriod ? _self.heartbeatPeriod : heartbeatPeriod // ignore: cast_nullable_to_non_nullable
-as int?,xhttpExtra: freezed == xhttpExtra ? _self.xhttpExtra : xhttpExtra // ignore: cast_nullable_to_non_nullable
+as int?,wsHeaders: freezed == wsHeaders ? _self.wsHeaders : wsHeaders // ignore: cast_nullable_to_non_nullable
+as WebSocketHeaders?,xhttpExtra: freezed == xhttpExtra ? _self.xhttpExtra : xhttpExtra // ignore: cast_nullable_to_non_nullable
 as Map<String, Object?>?,finalmask: freezed == finalmask ? _self.finalmask : finalmask // ignore: cast_nullable_to_non_nullable
 as Map<String, Object?>?,
   ));
@@ -515,10 +517,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( TransportType network,  SecurityOptions security,  String? host,  String? path,  String? serviceName,  String? authority,  String? mode,  String? headerType,  String? seed,  int? heartbeatPeriod,  Map<String, Object?>? xhttpExtra,  Map<String, Object?>? finalmask)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( TransportType network,  SecurityOptions security,  String? host,  String? path,  String? serviceName,  String? authority,  String? mode,  String? headerType,  String? seed,  int? heartbeatPeriod,  WebSocketHeaders? wsHeaders,  Map<String, Object?>? xhttpExtra,  Map<String, Object?>? finalmask)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _StreamSettings() when $default != null:
-return $default(_that.network,_that.security,_that.host,_that.path,_that.serviceName,_that.authority,_that.mode,_that.headerType,_that.seed,_that.heartbeatPeriod,_that.xhttpExtra,_that.finalmask);case _:
+return $default(_that.network,_that.security,_that.host,_that.path,_that.serviceName,_that.authority,_that.mode,_that.headerType,_that.seed,_that.heartbeatPeriod,_that.wsHeaders,_that.xhttpExtra,_that.finalmask);case _:
   return orElse();
 
 }
@@ -536,10 +538,10 @@ return $default(_that.network,_that.security,_that.host,_that.path,_that.service
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( TransportType network,  SecurityOptions security,  String? host,  String? path,  String? serviceName,  String? authority,  String? mode,  String? headerType,  String? seed,  int? heartbeatPeriod,  Map<String, Object?>? xhttpExtra,  Map<String, Object?>? finalmask)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( TransportType network,  SecurityOptions security,  String? host,  String? path,  String? serviceName,  String? authority,  String? mode,  String? headerType,  String? seed,  int? heartbeatPeriod,  WebSocketHeaders? wsHeaders,  Map<String, Object?>? xhttpExtra,  Map<String, Object?>? finalmask)  $default,) {final _that = this;
 switch (_that) {
 case _StreamSettings():
-return $default(_that.network,_that.security,_that.host,_that.path,_that.serviceName,_that.authority,_that.mode,_that.headerType,_that.seed,_that.heartbeatPeriod,_that.xhttpExtra,_that.finalmask);case _:
+return $default(_that.network,_that.security,_that.host,_that.path,_that.serviceName,_that.authority,_that.mode,_that.headerType,_that.seed,_that.heartbeatPeriod,_that.wsHeaders,_that.xhttpExtra,_that.finalmask);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -556,10 +558,10 @@ return $default(_that.network,_that.security,_that.host,_that.path,_that.service
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( TransportType network,  SecurityOptions security,  String? host,  String? path,  String? serviceName,  String? authority,  String? mode,  String? headerType,  String? seed,  int? heartbeatPeriod,  Map<String, Object?>? xhttpExtra,  Map<String, Object?>? finalmask)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( TransportType network,  SecurityOptions security,  String? host,  String? path,  String? serviceName,  String? authority,  String? mode,  String? headerType,  String? seed,  int? heartbeatPeriod,  WebSocketHeaders? wsHeaders,  Map<String, Object?>? xhttpExtra,  Map<String, Object?>? finalmask)?  $default,) {final _that = this;
 switch (_that) {
 case _StreamSettings() when $default != null:
-return $default(_that.network,_that.security,_that.host,_that.path,_that.serviceName,_that.authority,_that.mode,_that.headerType,_that.seed,_that.heartbeatPeriod,_that.xhttpExtra,_that.finalmask);case _:
+return $default(_that.network,_that.security,_that.host,_that.path,_that.serviceName,_that.authority,_that.mode,_that.headerType,_that.seed,_that.heartbeatPeriod,_that.wsHeaders,_that.xhttpExtra,_that.finalmask);case _:
   return null;
 
 }
@@ -571,7 +573,7 @@ return $default(_that.network,_that.security,_that.host,_that.path,_that.service
 
 
 class _StreamSettings implements StreamSettings {
-  const _StreamSettings({this.network = TransportType.raw, this.security = const SecurityOptions(), this.host, this.path, this.serviceName, this.authority, this.mode, this.headerType, this.seed, this.heartbeatPeriod,  Map<String, Object?>? xhttpExtra,  Map<String, Object?>? finalmask}): _xhttpExtra = xhttpExtra,_finalmask = finalmask;
+  const _StreamSettings({this.network = TransportType.raw, this.security = const SecurityOptions(), this.host, this.path, this.serviceName, this.authority, this.mode, this.headerType, this.seed, this.heartbeatPeriod, this.wsHeaders,  Map<String, Object?>? xhttpExtra,  Map<String, Object?>? finalmask}): _xhttpExtra = xhttpExtra,_finalmask = finalmask;
   
 
 @override@JsonKey() final  TransportType network;
@@ -592,6 +594,8 @@ class _StreamSettings implements StreamSettings {
 @override final  String? seed;
 /// WebSocket: период «пинга» в секундах (Remnawave отдаёт `heartbeatPeriod`).
 @override final  int? heartbeatPeriod;
+/// Дополнительные заголовки начального запроса WebSocket.
+@override final  WebSocketHeaders? wsHeaders;
 /// XHTTP: дополнительные настройки (параметр `extra` — JSON).
  final  Map<String, Object?>? _xhttpExtra;
 /// XHTTP: дополнительные настройки (параметр `extra` — JSON).
@@ -625,18 +629,18 @@ _$StreamSettingsCopyWith<_StreamSettings> get copyWith => __$StreamSettingsCopyW
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _StreamSettings&&(identical(other.network, network) || other.network == network)&&(identical(other.security, security) || other.security == security)&&(identical(other.host, host) || other.host == host)&&(identical(other.path, path) || other.path == path)&&(identical(other.serviceName, serviceName) || other.serviceName == serviceName)&&(identical(other.authority, authority) || other.authority == authority)&&(identical(other.mode, mode) || other.mode == mode)&&(identical(other.headerType, headerType) || other.headerType == headerType)&&(identical(other.seed, seed) || other.seed == seed)&&(identical(other.heartbeatPeriod, heartbeatPeriod) || other.heartbeatPeriod == heartbeatPeriod)&&const DeepCollectionEquality().equals(other.xhttpExtra, _xhttpExtra)&&const DeepCollectionEquality().equals(other.finalmask, _finalmask));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _StreamSettings&&(identical(other.network, network) || other.network == network)&&(identical(other.security, security) || other.security == security)&&(identical(other.host, host) || other.host == host)&&(identical(other.path, path) || other.path == path)&&(identical(other.serviceName, serviceName) || other.serviceName == serviceName)&&(identical(other.authority, authority) || other.authority == authority)&&(identical(other.mode, mode) || other.mode == mode)&&(identical(other.headerType, headerType) || other.headerType == headerType)&&(identical(other.seed, seed) || other.seed == seed)&&(identical(other.heartbeatPeriod, heartbeatPeriod) || other.heartbeatPeriod == heartbeatPeriod)&&(identical(other.wsHeaders, wsHeaders) || other.wsHeaders == wsHeaders)&&const DeepCollectionEquality().equals(other.xhttpExtra, _xhttpExtra)&&const DeepCollectionEquality().equals(other.finalmask, _finalmask));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,network,security,host,path,serviceName,authority,mode,headerType,seed,heartbeatPeriod,const DeepCollectionEquality().hash(_xhttpExtra),const DeepCollectionEquality().hash(_finalmask));
+    return Object.hash(runtimeType,network,security,host,path,serviceName,authority,mode,headerType,seed,heartbeatPeriod,wsHeaders,const DeepCollectionEquality().hash(_xhttpExtra),const DeepCollectionEquality().hash(_finalmask));
 }
 
 @override
 String toString() {
-    return 'StreamSettings(network: $network, security: $security, host: $host, path: $path, serviceName: $serviceName, authority: $authority, mode: $mode, headerType: $headerType, seed: $seed, heartbeatPeriod: $heartbeatPeriod, xhttpExtra: $xhttpExtra, finalmask: $finalmask)';
+    return 'StreamSettings(network: $network, security: $security, host: $host, path: $path, serviceName: $serviceName, authority: $authority, mode: $mode, headerType: $headerType, seed: $seed, heartbeatPeriod: $heartbeatPeriod, wsHeaders: $wsHeaders, xhttpExtra: $xhttpExtra, finalmask: $finalmask)';
 }
 
 
@@ -647,7 +651,7 @@ abstract mixin class _$StreamSettingsCopyWith<$Res> implements $StreamSettingsCo
   factory _$StreamSettingsCopyWith(_StreamSettings value, $Res Function(_StreamSettings) _then) = __$StreamSettingsCopyWithImpl;
 @override @useResult
 $Res call({
- TransportType network, SecurityOptions security, String? host, String? path, String? serviceName, String? authority, String? mode, String? headerType, String? seed, int? heartbeatPeriod, Map<String, Object?>? xhttpExtra, Map<String, Object?>? finalmask
+ TransportType network, SecurityOptions security, String? host, String? path, String? serviceName, String? authority, String? mode, String? headerType, String? seed, int? heartbeatPeriod, WebSocketHeaders? wsHeaders, Map<String, Object?>? xhttpExtra, Map<String, Object?>? finalmask
 });
 
 
@@ -664,7 +668,7 @@ class __$StreamSettingsCopyWithImpl<$Res>
 
 /// Create a copy of StreamSettings
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? network = null,Object? security = null,Object? host = freezed,Object? path = freezed,Object? serviceName = freezed,Object? authority = freezed,Object? mode = freezed,Object? headerType = freezed,Object? seed = freezed,Object? heartbeatPeriod = freezed,Object? xhttpExtra = freezed,Object? finalmask = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? network = null,Object? security = null,Object? host = freezed,Object? path = freezed,Object? serviceName = freezed,Object? authority = freezed,Object? mode = freezed,Object? headerType = freezed,Object? seed = freezed,Object? heartbeatPeriod = freezed,Object? wsHeaders = freezed,Object? xhttpExtra = freezed,Object? finalmask = freezed,}) {
   return _then(_StreamSettings(
 network: null == network ? _self.network : network // ignore: cast_nullable_to_non_nullable
 as TransportType,security: null == security ? _self.security : security // ignore: cast_nullable_to_non_nullable
@@ -676,7 +680,8 @@ as String?,mode: freezed == mode ? _self.mode : mode // ignore: cast_nullable_to
 as String?,headerType: freezed == headerType ? _self.headerType : headerType // ignore: cast_nullable_to_non_nullable
 as String?,seed: freezed == seed ? _self.seed : seed // ignore: cast_nullable_to_non_nullable
 as String?,heartbeatPeriod: freezed == heartbeatPeriod ? _self.heartbeatPeriod : heartbeatPeriod // ignore: cast_nullable_to_non_nullable
-as int?,xhttpExtra: freezed == xhttpExtra ? _self._xhttpExtra : xhttpExtra // ignore: cast_nullable_to_non_nullable
+as int?,wsHeaders: freezed == wsHeaders ? _self.wsHeaders : wsHeaders // ignore: cast_nullable_to_non_nullable
+as WebSocketHeaders?,xhttpExtra: freezed == xhttpExtra ? _self._xhttpExtra : xhttpExtra // ignore: cast_nullable_to_non_nullable
 as Map<String, Object?>?,finalmask: freezed == finalmask ? _self._finalmask : finalmask // ignore: cast_nullable_to_non_nullable
 as Map<String, Object?>?,
   ));
@@ -820,15 +825,15 @@ return http(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String id,  String encryption,  String? flow)?  vless,TResult Function( String id,  String security,  int alterId)?  vmess,TResult Function( String password)?  trojan,TResult Function( String method,  String password,  String? plugin,  String? pluginOptions)?  shadowsocks,TResult Function( String auth,  String? obfs,  String? obfsPassword,  String? hopPorts)?  hysteria2,TResult Function( String secretKey,  String publicKey,  String? preSharedKey,  List<String> addresses,  List<int> reserved,  int? mtu,  int? keepAlive)?  wireguard,TResult Function( String? user,  String? pass)?  socks,TResult Function( String? user,  String? pass)?  http,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String id,  String encryption,  String? flow)?  vless,TResult Function( String id,  String security,  int alterId)?  vmess,TResult Function( String password)?  trojan,TResult Function( String method,  String password,  String? plugin,  String? pluginOptions)?  shadowsocks,TResult Function( String auth,  String? obfs,  String? obfsPassword,  String? hopPorts,  int? hopInterval,  int? upMbps,  int? downMbps)?  hysteria2,TResult Function( String secretKey,  String publicKey,  String? preSharedKey,  List<String> addresses,  List<String> allowedIPs,  List<String> dns,  List<int> reserved,  int? mtu,  int? keepAlive)?  wireguard,TResult Function( String? user,  String? pass)?  socks,TResult Function( String? user,  String? pass)?  http,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case VlessSettings() when vless != null:
 return vless(_that.id,_that.encryption,_that.flow);case VmessSettings() when vmess != null:
 return vmess(_that.id,_that.security,_that.alterId);case TrojanSettings() when trojan != null:
 return trojan(_that.password);case ShadowsocksSettings() when shadowsocks != null:
 return shadowsocks(_that.method,_that.password,_that.plugin,_that.pluginOptions);case Hysteria2Settings() when hysteria2 != null:
-return hysteria2(_that.auth,_that.obfs,_that.obfsPassword,_that.hopPorts);case WireguardSettings() when wireguard != null:
-return wireguard(_that.secretKey,_that.publicKey,_that.preSharedKey,_that.addresses,_that.reserved,_that.mtu,_that.keepAlive);case SocksSettings() when socks != null:
+return hysteria2(_that.auth,_that.obfs,_that.obfsPassword,_that.hopPorts,_that.hopInterval,_that.upMbps,_that.downMbps);case WireguardSettings() when wireguard != null:
+return wireguard(_that.secretKey,_that.publicKey,_that.preSharedKey,_that.addresses,_that.allowedIPs,_that.dns,_that.reserved,_that.mtu,_that.keepAlive);case SocksSettings() when socks != null:
 return socks(_that.user,_that.pass);case HttpSettings() when http != null:
 return http(_that.user,_that.pass);case _:
   return orElse();
@@ -848,15 +853,15 @@ return http(_that.user,_that.pass);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String id,  String encryption,  String? flow)  vless,required TResult Function( String id,  String security,  int alterId)  vmess,required TResult Function( String password)  trojan,required TResult Function( String method,  String password,  String? plugin,  String? pluginOptions)  shadowsocks,required TResult Function( String auth,  String? obfs,  String? obfsPassword,  String? hopPorts)  hysteria2,required TResult Function( String secretKey,  String publicKey,  String? preSharedKey,  List<String> addresses,  List<int> reserved,  int? mtu,  int? keepAlive)  wireguard,required TResult Function( String? user,  String? pass)  socks,required TResult Function( String? user,  String? pass)  http,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String id,  String encryption,  String? flow)  vless,required TResult Function( String id,  String security,  int alterId)  vmess,required TResult Function( String password)  trojan,required TResult Function( String method,  String password,  String? plugin,  String? pluginOptions)  shadowsocks,required TResult Function( String auth,  String? obfs,  String? obfsPassword,  String? hopPorts,  int? hopInterval,  int? upMbps,  int? downMbps)  hysteria2,required TResult Function( String secretKey,  String publicKey,  String? preSharedKey,  List<String> addresses,  List<String> allowedIPs,  List<String> dns,  List<int> reserved,  int? mtu,  int? keepAlive)  wireguard,required TResult Function( String? user,  String? pass)  socks,required TResult Function( String? user,  String? pass)  http,}) {final _that = this;
 switch (_that) {
 case VlessSettings():
 return vless(_that.id,_that.encryption,_that.flow);case VmessSettings():
 return vmess(_that.id,_that.security,_that.alterId);case TrojanSettings():
 return trojan(_that.password);case ShadowsocksSettings():
 return shadowsocks(_that.method,_that.password,_that.plugin,_that.pluginOptions);case Hysteria2Settings():
-return hysteria2(_that.auth,_that.obfs,_that.obfsPassword,_that.hopPorts);case WireguardSettings():
-return wireguard(_that.secretKey,_that.publicKey,_that.preSharedKey,_that.addresses,_that.reserved,_that.mtu,_that.keepAlive);case SocksSettings():
+return hysteria2(_that.auth,_that.obfs,_that.obfsPassword,_that.hopPorts,_that.hopInterval,_that.upMbps,_that.downMbps);case WireguardSettings():
+return wireguard(_that.secretKey,_that.publicKey,_that.preSharedKey,_that.addresses,_that.allowedIPs,_that.dns,_that.reserved,_that.mtu,_that.keepAlive);case SocksSettings():
 return socks(_that.user,_that.pass);case HttpSettings():
 return http(_that.user,_that.pass);}
 }
@@ -872,15 +877,15 @@ return http(_that.user,_that.pass);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String id,  String encryption,  String? flow)?  vless,TResult? Function( String id,  String security,  int alterId)?  vmess,TResult? Function( String password)?  trojan,TResult? Function( String method,  String password,  String? plugin,  String? pluginOptions)?  shadowsocks,TResult? Function( String auth,  String? obfs,  String? obfsPassword,  String? hopPorts)?  hysteria2,TResult? Function( String secretKey,  String publicKey,  String? preSharedKey,  List<String> addresses,  List<int> reserved,  int? mtu,  int? keepAlive)?  wireguard,TResult? Function( String? user,  String? pass)?  socks,TResult? Function( String? user,  String? pass)?  http,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String id,  String encryption,  String? flow)?  vless,TResult? Function( String id,  String security,  int alterId)?  vmess,TResult? Function( String password)?  trojan,TResult? Function( String method,  String password,  String? plugin,  String? pluginOptions)?  shadowsocks,TResult? Function( String auth,  String? obfs,  String? obfsPassword,  String? hopPorts,  int? hopInterval,  int? upMbps,  int? downMbps)?  hysteria2,TResult? Function( String secretKey,  String publicKey,  String? preSharedKey,  List<String> addresses,  List<String> allowedIPs,  List<String> dns,  List<int> reserved,  int? mtu,  int? keepAlive)?  wireguard,TResult? Function( String? user,  String? pass)?  socks,TResult? Function( String? user,  String? pass)?  http,}) {final _that = this;
 switch (_that) {
 case VlessSettings() when vless != null:
 return vless(_that.id,_that.encryption,_that.flow);case VmessSettings() when vmess != null:
 return vmess(_that.id,_that.security,_that.alterId);case TrojanSettings() when trojan != null:
 return trojan(_that.password);case ShadowsocksSettings() when shadowsocks != null:
 return shadowsocks(_that.method,_that.password,_that.plugin,_that.pluginOptions);case Hysteria2Settings() when hysteria2 != null:
-return hysteria2(_that.auth,_that.obfs,_that.obfsPassword,_that.hopPorts);case WireguardSettings() when wireguard != null:
-return wireguard(_that.secretKey,_that.publicKey,_that.preSharedKey,_that.addresses,_that.reserved,_that.mtu,_that.keepAlive);case SocksSettings() when socks != null:
+return hysteria2(_that.auth,_that.obfs,_that.obfsPassword,_that.hopPorts,_that.hopInterval,_that.upMbps,_that.downMbps);case WireguardSettings() when wireguard != null:
+return wireguard(_that.secretKey,_that.publicKey,_that.preSharedKey,_that.addresses,_that.allowedIPs,_that.dns,_that.reserved,_that.mtu,_that.keepAlive);case SocksSettings() when socks != null:
 return socks(_that.user,_that.pass);case HttpSettings() when http != null:
 return http(_that.user,_that.pass);case _:
   return null;
@@ -1184,7 +1189,7 @@ as String?,
 
 
 class Hysteria2Settings extends ProtocolSettings {
-  const Hysteria2Settings({required this.auth, this.obfs, this.obfsPassword, this.hopPorts}): super._();
+  const Hysteria2Settings({required this.auth, this.obfs, this.obfsPassword, this.hopPorts, this.hopInterval, this.upMbps, this.downMbps}): super._();
   
 
  final  String auth;
@@ -1193,6 +1198,9 @@ class Hysteria2Settings extends ProtocolSettings {
  final  String? obfsPassword;
 /// Прыжки по портам (`443,20000-30000` в адресе или `mport=`).
  final  String? hopPorts;
+ final  int? hopInterval;
+ final  int? upMbps;
+ final  int? downMbps;
 
 /// Create a copy of ProtocolSettings
 /// with the given fields replaced by the non-null parameter values.
@@ -1204,18 +1212,18 @@ $Hysteria2SettingsCopyWith<Hysteria2Settings> get copyWith => _$Hysteria2Setting
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is Hysteria2Settings&&(identical(other.auth, auth) || other.auth == auth)&&(identical(other.obfs, obfs) || other.obfs == obfs)&&(identical(other.obfsPassword, obfsPassword) || other.obfsPassword == obfsPassword)&&(identical(other.hopPorts, hopPorts) || other.hopPorts == hopPorts));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Hysteria2Settings&&(identical(other.auth, auth) || other.auth == auth)&&(identical(other.obfs, obfs) || other.obfs == obfs)&&(identical(other.obfsPassword, obfsPassword) || other.obfsPassword == obfsPassword)&&(identical(other.hopPorts, hopPorts) || other.hopPorts == hopPorts)&&(identical(other.hopInterval, hopInterval) || other.hopInterval == hopInterval)&&(identical(other.upMbps, upMbps) || other.upMbps == upMbps)&&(identical(other.downMbps, downMbps) || other.downMbps == downMbps));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,auth,obfs,obfsPassword,hopPorts);
+    return Object.hash(runtimeType,auth,obfs,obfsPassword,hopPorts,hopInterval,upMbps,downMbps);
 }
 
 @override
 String toString() {
-    return 'ProtocolSettings.hysteria2(auth: $auth, obfs: $obfs, obfsPassword: $obfsPassword, hopPorts: $hopPorts)';
+    return 'ProtocolSettings.hysteria2(auth: $auth, obfs: $obfs, obfsPassword: $obfsPassword, hopPorts: $hopPorts, hopInterval: $hopInterval, upMbps: $upMbps, downMbps: $downMbps)';
 }
 
 
@@ -1226,7 +1234,7 @@ abstract mixin class $Hysteria2SettingsCopyWith<$Res> implements $ProtocolSettin
   factory $Hysteria2SettingsCopyWith(Hysteria2Settings value, $Res Function(Hysteria2Settings) _then) = _$Hysteria2SettingsCopyWithImpl;
 @useResult
 $Res call({
- String auth, String? obfs, String? obfsPassword, String? hopPorts
+ String auth, String? obfs, String? obfsPassword, String? hopPorts, int? hopInterval, int? upMbps, int? downMbps
 });
 
 
@@ -1243,13 +1251,16 @@ class _$Hysteria2SettingsCopyWithImpl<$Res>
 
 /// Create a copy of ProtocolSettings
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? auth = null,Object? obfs = freezed,Object? obfsPassword = freezed,Object? hopPorts = freezed,}) {
+@pragma('vm:prefer-inline') $Res call({Object? auth = null,Object? obfs = freezed,Object? obfsPassword = freezed,Object? hopPorts = freezed,Object? hopInterval = freezed,Object? upMbps = freezed,Object? downMbps = freezed,}) {
   return _then(Hysteria2Settings(
 auth: null == auth ? _self.auth : auth // ignore: cast_nullable_to_non_nullable
 as String,obfs: freezed == obfs ? _self.obfs : obfs // ignore: cast_nullable_to_non_nullable
 as String?,obfsPassword: freezed == obfsPassword ? _self.obfsPassword : obfsPassword // ignore: cast_nullable_to_non_nullable
 as String?,hopPorts: freezed == hopPorts ? _self.hopPorts : hopPorts // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,hopInterval: freezed == hopInterval ? _self.hopInterval : hopInterval // ignore: cast_nullable_to_non_nullable
+as int?,upMbps: freezed == upMbps ? _self.upMbps : upMbps // ignore: cast_nullable_to_non_nullable
+as int?,downMbps: freezed == downMbps ? _self.downMbps : downMbps // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 
@@ -1260,7 +1271,7 @@ as String?,
 
 
 class WireguardSettings extends ProtocolSettings {
-  const WireguardSettings({required this.secretKey, required this.publicKey, this.preSharedKey,  List<String> addresses = const <String>[],  List<int> reserved = const <int>[], this.mtu, this.keepAlive}): _addresses = addresses,_reserved = reserved,super._();
+  const WireguardSettings({required this.secretKey, required this.publicKey, this.preSharedKey,  List<String> addresses = const <String>[],  List<String> allowedIPs = const <String>[],  List<String> dns = const <String>[],  List<int> reserved = const <int>[], this.mtu, this.keepAlive}): _addresses = addresses,_allowedIPs = allowedIPs,_dns = dns,_reserved = reserved,super._();
   
 
  final  String secretKey;
@@ -1271,6 +1282,20 @@ class WireguardSettings extends ProtocolSettings {
   if (_addresses is EqualUnmodifiableListView) return _addresses;
   // ignore: implicit_dynamic_type
   return EqualUnmodifiableListView(_addresses);
+}
+
+ final  List<String> _allowedIPs;
+@JsonKey() List<String> get allowedIPs {
+  if (_allowedIPs is EqualUnmodifiableListView) return _allowedIPs;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_allowedIPs);
+}
+
+ final  List<String> _dns;
+@JsonKey() List<String> get dns {
+  if (_dns is EqualUnmodifiableListView) return _dns;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_dns);
 }
 
  final  List<int> _reserved;
@@ -1293,18 +1318,18 @@ $WireguardSettingsCopyWith<WireguardSettings> get copyWith => _$WireguardSetting
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is WireguardSettings&&(identical(other.secretKey, secretKey) || other.secretKey == secretKey)&&(identical(other.publicKey, publicKey) || other.publicKey == publicKey)&&(identical(other.preSharedKey, preSharedKey) || other.preSharedKey == preSharedKey)&&const DeepCollectionEquality().equals(other.addresses, _addresses)&&const DeepCollectionEquality().equals(other.reserved, _reserved)&&(identical(other.mtu, mtu) || other.mtu == mtu)&&(identical(other.keepAlive, keepAlive) || other.keepAlive == keepAlive));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is WireguardSettings&&(identical(other.secretKey, secretKey) || other.secretKey == secretKey)&&(identical(other.publicKey, publicKey) || other.publicKey == publicKey)&&(identical(other.preSharedKey, preSharedKey) || other.preSharedKey == preSharedKey)&&const DeepCollectionEquality().equals(other.addresses, _addresses)&&const DeepCollectionEquality().equals(other.allowedIPs, _allowedIPs)&&const DeepCollectionEquality().equals(other.dns, _dns)&&const DeepCollectionEquality().equals(other.reserved, _reserved)&&(identical(other.mtu, mtu) || other.mtu == mtu)&&(identical(other.keepAlive, keepAlive) || other.keepAlive == keepAlive));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,secretKey,publicKey,preSharedKey,const DeepCollectionEquality().hash(_addresses),const DeepCollectionEquality().hash(_reserved),mtu,keepAlive);
+    return Object.hash(runtimeType,secretKey,publicKey,preSharedKey,const DeepCollectionEquality().hash(_addresses),const DeepCollectionEquality().hash(_allowedIPs),const DeepCollectionEquality().hash(_dns),const DeepCollectionEquality().hash(_reserved),mtu,keepAlive);
 }
 
 @override
 String toString() {
-    return 'ProtocolSettings.wireguard(secretKey: $secretKey, publicKey: $publicKey, preSharedKey: $preSharedKey, addresses: $addresses, reserved: $reserved, mtu: $mtu, keepAlive: $keepAlive)';
+    return 'ProtocolSettings.wireguard(secretKey: $secretKey, publicKey: $publicKey, preSharedKey: $preSharedKey, addresses: $addresses, allowedIPs: $allowedIPs, dns: $dns, reserved: $reserved, mtu: $mtu, keepAlive: $keepAlive)';
 }
 
 
@@ -1315,7 +1340,7 @@ abstract mixin class $WireguardSettingsCopyWith<$Res> implements $ProtocolSettin
   factory $WireguardSettingsCopyWith(WireguardSettings value, $Res Function(WireguardSettings) _then) = _$WireguardSettingsCopyWithImpl;
 @useResult
 $Res call({
- String secretKey, String publicKey, String? preSharedKey, List<String> addresses, List<int> reserved, int? mtu, int? keepAlive
+ String secretKey, String publicKey, String? preSharedKey, List<String> addresses, List<String> allowedIPs, List<String> dns, List<int> reserved, int? mtu, int? keepAlive
 });
 
 
@@ -1332,12 +1357,14 @@ class _$WireguardSettingsCopyWithImpl<$Res>
 
 /// Create a copy of ProtocolSettings
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? secretKey = null,Object? publicKey = null,Object? preSharedKey = freezed,Object? addresses = null,Object? reserved = null,Object? mtu = freezed,Object? keepAlive = freezed,}) {
+@pragma('vm:prefer-inline') $Res call({Object? secretKey = null,Object? publicKey = null,Object? preSharedKey = freezed,Object? addresses = null,Object? allowedIPs = null,Object? dns = null,Object? reserved = null,Object? mtu = freezed,Object? keepAlive = freezed,}) {
   return _then(WireguardSettings(
 secretKey: null == secretKey ? _self.secretKey : secretKey // ignore: cast_nullable_to_non_nullable
 as String,publicKey: null == publicKey ? _self.publicKey : publicKey // ignore: cast_nullable_to_non_nullable
 as String,preSharedKey: freezed == preSharedKey ? _self.preSharedKey : preSharedKey // ignore: cast_nullable_to_non_nullable
 as String?,addresses: null == addresses ? _self._addresses : addresses // ignore: cast_nullable_to_non_nullable
+as List<String>,allowedIPs: null == allowedIPs ? _self._allowedIPs : allowedIPs // ignore: cast_nullable_to_non_nullable
+as List<String>,dns: null == dns ? _self._dns : dns // ignore: cast_nullable_to_non_nullable
 as List<String>,reserved: null == reserved ? _self._reserved : reserved // ignore: cast_nullable_to_non_nullable
 as List<int>,mtu: freezed == mtu ? _self.mtu : mtu // ignore: cast_nullable_to_non_nullable
 as int?,keepAlive: freezed == keepAlive ? _self.keepAlive : keepAlive // ignore: cast_nullable_to_non_nullable

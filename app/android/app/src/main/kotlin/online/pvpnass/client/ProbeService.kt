@@ -107,7 +107,7 @@ internal class ProbeClient(private val context: Context) {
             return
         }
         active = request
-        val seconds = (request.args["timeout"] as? Number)?.toLong()?.coerceIn(5L, 20L) ?: 10L
+        val seconds = (request.args["timeout"] as? Number)?.toLong()?.coerceIn(1L, 20L) ?: 10L
         main.postDelayed(timeout, seconds * 1000L + 8000L)
         VpnState.probes.execute {
             // Геобазы обновляет только основной процесс.

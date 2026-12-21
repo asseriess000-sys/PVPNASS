@@ -66,6 +66,56 @@ Name: "{userdesktop}\PVPNASS"; Filename: "{app}\pvpnass.exe"; WorkingDir: "{app}
 {#ClientFile("share_plus_plugin.dll")}
 {#ClientFile("sqlite3.dll")}
 {#ClientFile("url_launcher_windows_plugin.dll")}
+#ifndef LegacyBeta1
+; The release bundle is pinned and checked in tools/check-media-bundle.ps1.
+; Do not use *.dll here. Old versions or debug-only plugins may remain on disk.
+{#ClientFile("ffmpeg_kit_flutter_new_video_plugin.dll")}
+{#ClientFile("avcodec-63.dll")}
+{#ClientFile("avdevice-63.dll")}
+{#ClientFile("avfilter-12.dll")}
+{#ClientFile("avformat-63.dll")}
+{#ClientFile("avutil-61.dll")}
+{#ClientFile("libass-9.dll")}
+{#ClientFile("libbrotlicommon.dll")}
+{#ClientFile("libbrotlidec.dll")}
+{#ClientFile("libbz2-1.dll")}
+{#ClientFile("libcryptopp.dll")}
+{#ClientFile("libdav1d-7.dll")}
+{#ClientFile("libexpat-1.dll")}
+{#ClientFile("libffmpegkit.dll")}
+{#ClientFile("libfontconfig-1.dll")}
+{#ClientFile("libfreetype-6.dll")}
+{#ClientFile("libfribidi-0.dll")}
+{#ClientFile("libgcc_s_seh-1.dll")}
+{#ClientFile("libglib-2.0-0.dll")}
+{#ClientFile("libgraphite2.dll")}
+{#ClientFile("libharfbuzz-0.dll")}
+{#ClientFile("libiconv-2.dll")}
+{#ClientFile("libintl-8.dll")}
+{#ClientFile("libkvazaar-7.dll")}
+{#ClientFile("liblzma-5.dll")}
+{#ClientFile("libogg-0.dll")}
+{#ClientFile("libpcre2-8-0.dll")}
+{#ClientFile("libpng16-16.dll")}
+{#ClientFile("libsharpyuv-0.dll")}
+{#ClientFile("libsnappy.dll")}
+{#ClientFile("libstdc++-6.dll")}
+{#ClientFile("libtheoradec-2.dll")}
+{#ClientFile("libtheoraenc-2.dll")}
+{#ClientFile("libunibreak-7.dll")}
+{#ClientFile("libva_win32.dll")}
+{#ClientFile("libva.dll")}
+{#ClientFile("libvpx-1.dll")}
+{#ClientFile("libwebp-7.dll")}
+{#ClientFile("libwebpmux-3.dll")}
+{#ClientFile("libwinpthread-1.dll")}
+{#ClientFile("libz-1.dll")}
+{#ClientFile("libzimg-2.dll")}
+{#ClientFile("swresample-7.dll")}
+{#ClientFile("swscale-10.dll")}
+{#ClientFile("zlib1.dll")}
+Source: "{#Payload}\licenses\ffmpeg_kit_flutter_new_video\*"; DestDir: "{app}\licenses\ffmpeg_kit_flutter_new_video"; Flags: recursesubdirs ignoreversion
+#endif
 Source: "{#CRT}\msvcp140.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#CRT}\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#CRT}\vcruntime140_1.dll"; DestDir: "{app}"; Flags: ignoreversion

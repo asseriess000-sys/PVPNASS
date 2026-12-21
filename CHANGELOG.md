@@ -1,5 +1,53 @@
 # История выпусков PVPNASS
 
+## [1.0.8](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.8) · 21 декабря 2026 / 21 December 2026
+
+### Новое
+
+- **Резервная копия** — сохраните подписки, серверы и настройки в зашифрованный файл. Для восстановления нужен ваш пароль.
+- **Свои темы** — соберите дневной и ночной варианты, выберите фон из фото или короткого видео и посмотрите результат на весь экран. Темой можно поделиться в одном файле.
+- **Кнопки со стикерами** — назначьте картинки для трёх состояний. На Android отправьте файл из Telegram через «Поделиться». Набор по публичной ссылке загружается через stickerapi.sbs только по вашей команде.
+- **Сезоны и праздники** — четыре времени года и двадцать праздников меняют оформление по местному календарю. Можно оставить любимый вариант, убрать отдельные даты или отключить движение.
+- **VPN и прокси одновременно** — на Android можно включить локальные порты вместе с туннелем, оставить только SOCKS5 и выбрать свой логин и пароль.
+- **Главный экран** — настройте быстрые действия, папки, компактную кнопку, список серверов под ней и чёрный фон для OLED. На Android можно сменить значок и взять цвета системы.
+- **Маршруты** — импорт наборов правил с проверкой перед применением. Можно временно отключить свои правила.
+
+### Улучшения
+
+- **Пинг** — собственный адрес HTTPS, время ожидания от 1 до 20 секунд и пять вариантов отображения результата.
+- **Подписки** — для каждой доступны свои параметры обновления, сортировки, пинга и маршрутов. На Android можно разрешить обновления в фоне.
+- **Подключение** — настройте порты локального прокси, правила для UDP, проверку текущего соединения и выбор сервера при запуске. Для совместимых ссылок доступны Mux и Fragment.
+- **Туннель Android** — настройка DNS, исключений IP, работы при блокировке, ограничений памяти и числа соединений.
+- **Статистика** — график скорости за текущий сеанс и выбор срока хранения журнала.
+
+### Исправления
+
+- **Маршрутизация** — если домен отсутствует в списке, режим поиска по IP теперь даёт ядру выполнить вторую проверку.
+
+### New
+
+- **Encrypted backup** — save subscriptions, servers and settings to a password-protected file. Keep the password for restoring it.
+- **Custom themes** — design separate day and night layouts, add a photo or short video, then preview your theme in full screen. Share both designs in one file.
+- **Sticker buttons** — pick pictures for three connection states. On Android share a file from Telegram. Public pack links use stickerapi.sbs only when you choose to load a pack.
+- **Seasons and holidays** — four seasons and twenty holidays follow your local calendar. Keep a favourite design, skip dates or turn off motion.
+- **VPN and proxy together** — on Android you can run local ports alongside the tunnel, keep only SOCKS5 and set your own username and password.
+- **Home screen** — set up shortcuts, folders, a compact button, inline servers and an OLED black background. Android also supports app icons and the system accent.
+- **Routing** — review imported rules before applying them and pause your custom rules at any time.
+
+### Improvements
+
+- **Latency** — custom HTTPS target, timeouts from 1 to 20 seconds and five ways to display the result.
+- **Subscriptions** — each provider can have its own refresh, sorting, latency and routing settings. Android can refresh providers in the background if enabled.
+- **Connection** — choose local proxy ports, UDP rules, active session checks and startup server selection. Mux and Fragment are available for compatible links.
+- **Android tunnel** — DNS settings, IP exclusions, screen lock behaviour, memory and connection limits.
+- **Statistics** — a speed chart for the current session and log retention controls.
+
+### Fixes
+
+- **Routing** — after a domain miss, IPIfNonMatch now allows a second pass over IP rules.
+
+[Исходники FFmpegKit и лицензии / FFmpegKit sources and licenses](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.8/PVPNASS-1.0.8-media-sources.zip)
+
 ## [1.0.7](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.7) · 21 декабря 2026
 
 ### Новое

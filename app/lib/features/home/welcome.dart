@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
 import 'package:pvpnass/features/import/import_dialog.dart';
+import 'package:pvpnass/features/settings/backup_tile.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -324,6 +325,69 @@ class _WelcomeFormState extends State<_WelcomeForm> {
     if (_ready) await _open(ImportSource.input, _text.text.trim());
   }
 
+  // Сохраняем короткий первый экран. Переезд на другое устройство
+  // доступен даже без адреса подписки и без разрешения на камеру.
+  Widget _linkMenu(BuildContext overlay, EditableTextState field) {
+    final media = MediaQuery.of(overlay);
+    final anchor = field.contextMenuAnchors.primaryAnchor;
+    final offset = Offset(10, media.padding.top + 10);
+    final items = <ContextMenuButtonItem>[
+      ...field.contextMenuButtonItems,
+      ContextMenuButtonItem(
+        label: AppLocalizations.of(context).backupShort,
+        onPressed: () async {
+          field.hideToolbar();
+          if (_opening) return;
+          _opening = true;
+          try {
+            await showBackupDialog(context, BackupAction.restore);
+          } finally {
+            _opening = false;
+          }
+        },
+      ),
+    ];
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        10,
+        offset.dy,
+        10,
+        media.viewInsets.bottom + 10,
+      ),
+      child: CustomSingleChildLayout(
+        delegate: DesktopTextSelectionToolbarLayoutDelegate(
+          anchor: anchor - offset,
+        ),
+        child: SizedBox(
+          width: 218,
+          child: Frost(
+            menu: true,
+            radius: 16,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final item in items)
+                    TextButton(
+                      onPressed: item.onPressed,
+                      child: Text(
+                        AdaptiveTextSelectionToolbar.getButtonLabel(
+                          context,
+                          item,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -394,6 +458,7 @@ class _WelcomeFormState extends State<_WelcomeForm> {
                 Expanded(
                   child: TextField(
                     key: const Key('welcome-link'),
+                    contextMenuBuilder: _linkMenu,
                     controller: _text,
                     onChanged: _changed,
                     onSubmitted: (_) => _continue(),

@@ -6,6 +6,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root 'app\build\installer'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $payload = Join-Path $root 'app\build\windows\x64\runner\Release'
+$packageOptions = @()
 if ($BetaZip) {
     $approved = '9f0ebcac746ed12b82b2fab6eb2f01af3ba103c90f4f0555fa783a933840d311'
     if ((Get-FileHash -LiteralPath $BetaZip).Hash -ne $approved) { throw 'Unexpected Beta 1 ZIP' }
@@ -13,12 +14,14 @@ if ($BetaZip) {
     Expand-Archive -LiteralPath $BetaZip -DestinationPath $stage
     $payload = Join-Path $stage 'PVPNASS'
     $ReleaseSuffix = 'beta.1'
+    $packageOptions += '/DLegacyBeta1=1'
 } else {
     $flutterBin = Split-Path -Parent (Get-Command flutter -CommandType Application | Select-Object -First 1).Source
     $engine = Join-Path $flutterBin 'cache\artifacts\engine\windows-x64-release\flutter_windows.dll'
     if ((Get-FileHash -LiteralPath $engine).Hash -ne (Get-FileHash -LiteralPath "$payload\flutter_windows.dll").Hash) {
         throw 'Expected a Flutter release build'
     }
+    & (Join-Path $PSScriptRoot 'check-media-bundle.ps1') -Payload $payload
 }
 
 $version = (Get-Item -LiteralPath "$payload\pvpnass.exe").VersionInfo.ProductVersion
@@ -61,9 +64,12 @@ foreach ($name in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
 $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
 $iscc = if ($compiler) { $compiler.Source } else { Join-Path $env:USERPROFILE 'AppData\Local\Programs\Inno Setup 6\ISCC.exe' }
 $tunHash = (Get-FileHash -LiteralPath "$payload\pvpnass-tun-setup.exe" -Algorithm SHA256).Hash
-& $iscc /Q "/DPayload=$payload" "/DTunSHA256=$tunHash" "/DCRT=$RuntimeDir" "/DAppRelease=$release" "/DFileVersion=$fileVersion" "/O$out" "$root\native\windows-installer\setup.iss"
+& $iscc /Q @packageOptions "/DPayload=$payload" "/DTunSHA256=$tunHash" "/DCRT=$RuntimeDir" "/DAppRelease=$release" "/DFileVersion=$fileVersion" "/O$out" "$root\native\windows-installer\setup.iss"
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
 $name = "PVPNASS-$release-windows-x64-setup.exe"
+if ((Get-Item -LiteralPath "$out\$name").Length -gt 128MB) {
+    throw 'Windows installer exceeds the download limit in deployed PVPNASS clients (128 MiB)'
+}
 $hash = (Get-FileHash -LiteralPath "$out\$name").Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$out\$name.sha256" -Encoding ASCII -Value "$hash  $name"
 Write-Host "$out\$name"

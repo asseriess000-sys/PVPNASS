@@ -1,16 +1,27 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
+import 'package:pvpnass/data/themes/android_document.dart';
+import 'package:pvpnass/data/themes/draft_pictures.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/home/day_compare.dart';
+import 'package:pvpnass/features/home/home_actions.dart';
+import 'package:pvpnass/features/home/sticker_picker.dart';
 import 'package:pvpnass/features/home/studio_catalog.dart';
+import 'package:pvpnass/features/home/studio_color.dart';
+import 'package:pvpnass/features/home/studio_library.dart';
+import 'package:pvpnass/features/home/studio_photo.dart';
+import 'package:pvpnass/features/home/studio_preview.dart';
+import 'package:pvpnass/features/settings/backup_files.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/seasonal/seasonal_sky.dart';
 import 'package:pvpnass/ui/theme/app_theme.dart';
+import 'package:pvpnass/ui/theme/appearance_cycle.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
@@ -19,9 +30,11 @@ import 'package:pvpnass/ui/widgets/glow_background.dart';
 import 'package:pvpnass/ui/widgets/landscape.dart';
 import 'package:pvpnass/ui/widgets/power_effect.dart';
 import 'package:pvpnass/ui/widgets/power_sticker.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 class ThemeStudio extends ConsumerStatefulWidget {
-  const ThemeStudio({super.key});
+  const ThemeStudio({this.stickers, super.key});
+  final Map<String, String>? stickers;
   @override
   ConsumerState<ThemeStudio> createState() => _ThemeStudioState();
 }
@@ -104,9 +117,150 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
   String phase = 'off';
   bool busy = false;
   int tab = 0;
+  String _buttonFilter = 'all';
+  bool _compactPreview = false;
+  bool _fullscreen = false;
+  bool _paired = false;
+  Map<String, String> _other = {};
+  String? _editing;
+  String? _editingOther;
+  late String _base;
+  late String? _basePair;
+  bool _leaving = false;
+  bool _asking = false;
+  bool get _changed =>
+      _editing != null ||
+      (_paired && _editingOther != null) ||
+      _base != jsonEncode(draft) ||
+      _basePair != _cycle();
+  String? _cycle() {
+    if (!_paired) return null;
+    return jsonEncode({
+      'day': jsonEncode({...(dayPreview ? draft : _other), 'scheme': 'day'}),
+      'night': jsonEncode({
+        ...(dayPreview ? _other : draft),
+        'scheme': 'night',
+      }),
+    });
+  }
+
+  void _switchDay(bool day, {bool choose = false}) {
+    setState(() {
+      if (_paired && dayPreview != day) {
+        final before = draft;
+        draft = _other;
+        _other = before;
+        final name = _editing;
+        _editing = _editingOther;
+        _editingOther = name;
+      }
+      dayPreview = day;
+      if (choose || _paired) draft['scheme'] = day ? 'day' : 'night';
+    });
+  }
+
+  void _select(Map<String, String> value, {String? editAs}) {
+    setState(() {
+      draft = {...value};
+      _editing = editAs;
+      // У одной записи библиотеки может быть только один редактируемый
+      // оригинал. Второй вариант остаётся копией с собственными правками.
+      if (editAs != null && editAs == _editingOther) _editingOther = null;
+      if (_paired) {
+        draft['scheme'] = dayPreview ? 'day' : 'night';
+      } else {
+        dayPreview =
+            draft['scheme'] == 'day' ||
+            !draft.containsKey('scheme') &&
+                Theme.of(context).brightness == Brightness.light;
+      }
+      phase = 'off';
+    });
+    if (editAs != null) _switch(1);
+  }
+
+  Future<void> _leave() async {
+    if (busy || _asking || _leaving) return;
+    _asking = true;
+    try {
+      final l = AppLocalizations.of(context);
+      if (_changed &&
+          await showDialog<bool>(
+                context: context,
+                builder: (ctx) => SurfaceAlert(
+                  title: Text(l.studioConfirmBack),
+                  content: Text(l.studioMyHint),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(l.studioDiscard),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(l.studioKeepEditing),
+                    ),
+                  ],
+                ),
+              ) !=
+              true) {
+        return;
+      }
+      if (mounted) {
+        _leaving = true;
+        Navigator.pop(context);
+      }
+    } finally {
+      _asking = false;
+    }
+  }
+
+  late final StickerTarget _target;
+  final _documents = AndroidThemePicker();
+  late final DraftPictures _media;
+  final _tabs = ScrollController();
+  final List<GlobalKey> _tabAnchors = List.generate(6, (_) => GlobalKey());
+  final _list = ScrollController();
+  void _revealTab() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_tabs.hasClients) return;
+      final anchor = _tabAnchors[tab].currentContext;
+      if (anchor == null) return;
+      Scrollable.ensureVisible(anchor, alignment: .5);
+    });
+  }
+
+  void _switch(int index) {
+    setState(() {
+      tab = index;
+      query = '';
+      _search.clear();
+    });
+    if (_list.hasClients) _list.jumpTo(0);
+    _revealTab();
+  }
+
+  void _useStickers(Map<String, String> picked) {
+    if (!mounted || picked.isEmpty) return;
+    setState(() {
+      draft.addAll(picked);
+      phase = picked.keys.first;
+    });
+    _switch(3);
+  }
+
+  Future<void> _telegram() async {
+    final chosen = await chooseStickers(context, phase: phase);
+    if (mounted && chosen != null) _useStickers(chosen);
+  }
+
   final _search = TextEditingController();
   @override
   void dispose() {
+    if (_target.apply == _useStickers) _target.apply = null;
+    _documents.cancel();
+    _media.release(this);
+    _tabs.dispose();
+    _list.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -123,6 +277,13 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     _catalog = StudioCatalog(AppLocalizations.of(context));
     if (firstLoad) {
       dayPreview = Theme.of(context).brightness == Brightness.light;
+      final pair = studioValues(_basePair);
+      if (pair.containsKey('day') && pair.containsKey('night')) {
+        dayPreview = ref.read(activeDayProvider);
+        _other = studioValues(pair[dayPreview ? 'night' : 'day']);
+        _paired = _other.isNotEmpty;
+        _basePair = _cycle();
+      }
       firstLoad = false;
     }
   }
@@ -130,34 +291,92 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
   @override
   void initState() {
     super.initState();
-    draft = {...ref.read(studioProvider)};
+    draft = {
+      ...ref.read(
+        ref.read(optionProvider('ui.dynamicAccent')).value == 'on'
+            ? savedStudioProvider
+            : studioProvider,
+      ),
+    };
+    _target = ref.read(stickerTargetProvider)..apply = _useStickers;
+    _media = ref.read(draftPicturesProvider);
+    _base = jsonEncode(draft);
+    _basePair = ref.read(optionProvider(studioCycleKey)).value;
+    if (widget.stickers case final picked? when picked.isNotEmpty) {
+      draft.addAll(picked);
+      phase = picked.keys.first;
+      tab = 3;
+      _revealTab();
+    }
   }
 
   Future<void> persist(
     String key,
     Map<String, String> value, {
     bool close = false,
+    VoidCallback? saved,
   }) async {
     if (busy) return;
     setState(() => busy = true);
     try {
-      await ref
-          .read(appDatabaseProvider)
-          .settingsDao
-          .put(key, jsonEncode(value));
+      final db = ref.read(appDatabaseProvider);
+      final cycle = close ? _cycle() : null;
+      final name = _editing;
+      final paired = _paired;
+      final second = paired ? _editingOther : null;
+      final other = paired ? Map.of(_other) : const <String, String>{};
+      final snapshot = Map.of(value);
+      const storage = ThemeBackupPictures();
+      await _media.save(
+        themes: [
+          if (close) snapshot,
+          if (close && paired) other,
+          if (key == savedButtonsKey || key == savedThemesKey)
+            ...snapshot.values.map(studioValues),
+        ],
+        create: storage.store,
+        discard: storage.discard,
+        persist: () => db.transaction(() async {
+          final dao = db.settingsDao;
+          await dao.put(key, jsonEncode(snapshot));
+          if (close) {
+            if (cycle != null) {
+              await dao.put(studioCycleKey, cycle);
+            } else {
+              await dao.remove(studioCycleKey);
+            }
+            if (name != null || second != null) {
+              final saved = studioValues(await dao.get(savedThemesKey));
+              await dao.put(
+                savedThemesKey,
+                jsonEncode({
+                  ...saved,
+                  ?second: jsonEncode(other),
+                  ?name: jsonEncode(snapshot),
+                }),
+              );
+            }
+          }
+        }),
+      );
+      if (mounted) saved?.call();
       if (mounted &&
           close &&
-          value.containsKey('scheme') &&
+          !paired &&
+          snapshot.containsKey('scheme') &&
           ref.read(appPreferencesProvider).theme != ThemePreference.scheduled) {
         await ref
             .read(appPreferencesProvider.notifier)
             .setTheme(
-              value['scheme'] == 'day'
+              snapshot['scheme'] == 'day'
                   ? ThemePreference.light
                   : ThemePreference.dark,
             );
       }
-      if (mounted && close) Navigator.pop(context);
+      if (mounted && close) {
+        _leaving = true;
+        Navigator.pop(context);
+      }
     } on Object {
       if (mounted) {
         notice(
@@ -177,7 +396,13 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     setState(() => busy = true);
     try {
       if (exporting) {
-        final bytes = await ThemePackage.encode(draft);
+        final bytes = await ThemePackage.encode(
+          _paired ? {...draft, 'scheme': dayPreview ? 'day' : 'night'} : draft,
+          other: _paired
+              ? {..._other, 'scheme': dayPreview ? 'night' : 'day'}
+              : null,
+          media: _media,
+        );
         final path = await FilePicker.saveFile(
           fileName: 'PVPNASS-theme.json',
           bytes: bytes,
@@ -186,24 +411,20 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           notice(context, l.fileSaved, kind: NoticeKind.success);
         }
       } else {
-        final choice = await FilePicker.pickFiles(
-          type: FileType.custom,
-          allowedExtensions: ['json'],
-        );
-        final path = choice?.files.single.path;
-        if (path == null || !mounted) return;
-        final source = File(path);
-        if (await source.length() > ThemePackage.maxBytes) {
-          throw const FormatException();
-        }
-        final imported = await ThemePackage.decode(await source.readAsBytes());
-        if (mounted) {
+        final bytes = await _documents.theme();
+        if (bytes == null || !mounted) return;
+        final imported = await ThemePackage.read(bytes, media: _media);
+        if (!mounted) return;
+        if (imported.length == 1) {
+          _select(imported.first);
+        } else {
           setState(() {
-            draft = imported;
-            dayPreview =
-                imported['scheme'] == 'day' ||
-                !imported.containsKey('scheme') &&
-                    Theme.of(context).brightness == Brightness.light;
+            draft = imported.first;
+            _other = imported.last;
+            _paired = true;
+            dayPreview = draft['scheme'] == 'day';
+            _editing = null;
+            _editingOther = null;
             phase = 'off';
           });
         }
@@ -225,19 +446,23 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
-      );
-      final path = result?.files.single.path;
-      if (path == null || !mounted) return;
+      final bytes = await _documents.picture();
+      if (bytes == null || !mounted) return;
       final wallpaper = key == 'wallpaper';
-      final id = await savePicture(File(path), wallpaper: wallpaper);
+      final id = await saveStudioBytes(
+        bytes,
+        wallpaper: wallpaper,
+        draft: _media,
+      );
       if (mounted) {
         setState(() {
           draft[key] = id;
           if (wallpaper) {
-            draft['background'] = 'photo';
+            draft
+              ..remove('photoX')
+              ..remove('photoY')
+              ..remove('photoZoom')
+              ..['background'] = 'photo';
           } else {
             phase = key;
           }
@@ -258,9 +483,74 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
 
   @override
   Widget build(BuildContext context) {
+    _media.retain(this, [draft, _other]);
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final saved = studioValues(ref.watch(optionProvider(savedThemesKey)).value);
+    final buttonsSaved = studioValues(
+      ref.watch(optionProvider(savedButtonsKey)).value,
+    );
+    Future<void> startProject() async {
+      final name = await nameArtwork(context, {
+        ...saved,
+        ?_editingOther: '',
+      }, button: false);
+      if (name == null || !mounted) return;
+      setState(() => _editing = name);
+      _switch(1);
+    }
+
+    Future<void> saveNamed({required bool button}) async {
+      final library = button ? buttonsSaved : saved;
+      final name = await nameArtwork(context, {
+        ...library,
+        if (!button) ...{?_editing: '', ?_editingOther: ''},
+      }, button: button);
+      if (name == null || !mounted) return;
+      await persist(button ? savedButtonsKey : savedThemesKey, {
+        ...library,
+        name: jsonEncode(button ? buttonOf(draft) : draft),
+      });
+    }
+
+    Widget saveArt({required bool button}) => OutlinedButton.icon(
+      key: Key(button ? 'studio-save-button' : 'studio-save-theme'),
+      onPressed: busy ? null : () => saveNamed(button: button),
+      icon: const Icon(Icons.bookmark_add_outlined),
+      label: Text(button ? l.studioButtonSave : l.themeSave),
+    );
+    Widget project() => OutlinedButton.icon(
+      key: const Key('studio-new-theme'),
+      onPressed: busy ? null : startProject,
+      icon: const Icon(Icons.add_rounded),
+      label: Text(l.studioNew),
+    );
+    Widget percentage(String key, String title, int start, {int min = 0}) {
+      final v = (int.tryParse(draft[key] ?? '') ?? start).clamp(min, 100);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              '$title · $v%', // i18n-ignore percent
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
+          Slider(
+            key: ValueKey('studio-slider-$key'),
+            min: min.toDouble(),
+            max: 100,
+            divisions: 100 - min,
+            value: v.toDouble(),
+            label: '$v%', // i18n-ignore percent
+            onChanged: (value) =>
+                setState(() => draft[key] = value.round().toString()),
+          ),
+        ],
+      );
+    }
+
     final preview = !dayPreview ? AppTheme.dark(draft) : AppTheme.light(draft);
     final labels = _catalog.labels;
     final accent = accentOf(draft);
@@ -315,6 +605,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
       'waves': l.themeWaves,
       'orbit': l.themeOrbit,
       'glow': l.themeGlow,
+      'blend': l.studioCustomGradient,
       for (final e in scenes.entries) e.key: e.value.name,
       'flat': l.themeFlat,
       if (draft['wallpaper'] != null) 'photo': l.themePhoto,
@@ -351,7 +642,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
       ref.watch(optionProvider('ui.themeFavorites')).value,
     );
     final motion =
-        ref.watch(optionProvider('ui.motion')).value != 'off' &&
+        ref.watch(motionAllowedProvider) &&
         !MediaQuery.disableAnimationsOf(context) &&
         ref.watch(glassQualityProvider) != GlassQuality.low;
     final tabs = [
@@ -363,6 +654,23 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
       l.studioMine,
     ];
     final presets = _catalog.presets;
+    Future<void> setColor(String field, String label, Color initial) async {
+      final chosen = await chooseStudioColor(
+        context,
+        initial: initial,
+        title: label,
+      );
+      if (chosen != null && mounted) {
+        setState(() => draft[field] = colorCode(chosen));
+      }
+    }
+
+    Widget colorPicker(String field, String label, Color initial) => IconButton(
+      key: Key('studio-color-$field'),
+      tooltip: l.studioColorPick,
+      icon: const Icon(Icons.colorize),
+      onPressed: busy ? null : () => setColor(field, label, initial),
+    );
     Widget colorRow(String key, String title) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -394,6 +702,15 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                   semanticLabel: colorCode(c),
                 ),
               ),
+            colorPicker(
+              key,
+              title,
+              studioColor(
+                draft,
+                key,
+                studioColor(draft, 'onColor', PvColors.signal),
+              ),
+            ),
           ],
         ),
       ],
@@ -438,7 +755,11 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           onTap: () => setState(() {
             if (preset) {
               draft = {...spec};
-              dayPreview = light;
+              if (!_paired) {
+                dayPreview = light;
+              } else {
+                draft['scheme'] = dayPreview ? 'day' : 'night';
+              }
             } else if (icon) {
               draft
                 ..remove('off')
@@ -664,7 +985,22 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     );
     final content = <Widget>[
       if (tab == 0) ...[
-        heading(l.themePreset),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              project(),
+              FilledButton.tonalIcon(
+                key: const Key('studio-quick-buttons'),
+                onPressed: () => _switch(3),
+                icon: const Icon(Icons.touch_app_rounded),
+                label: Text(l.studioButtons),
+              ),
+            ],
+          ),
+        ),
         TextField(
           key: const Key('studio-search'),
           controller: _search,
@@ -758,6 +1094,11 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
               onChanged: (v) =>
                   setState(() => draft[option.key] = v ? 'on' : 'off'),
             ),
+        if (auraLayout)
+          ShortcutEditor(
+            style: draft,
+            change: (key, value) => setState(() => draft[key] = value),
+          ),
         heading(l.settingsTheme),
         Wrap(
           spacing: 8,
@@ -766,13 +1107,40 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
               ChoiceChip(
                 label: Text(v ? l.themeLight : l.themeDark),
                 selected: v == dayPreview,
-                onSelected: (_) => setState(() {
-                  dayPreview = v;
-                  draft['scheme'] = v ? 'day' : 'night';
-                }),
+                onSelected: (_) => _switchDay(v, choose: true),
               ),
           ],
         ),
+        SwitchListTile(
+          key: const Key('studio-separate'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.studioPair),
+          subtitle: Text(l.studioPairHint),
+          value: _paired,
+          onChanged: (v) => setState(() {
+            _paired = v;
+            if (v && _other.isEmpty) {
+              _other = {...draft, 'scheme': dayPreview ? 'night' : 'day'};
+            }
+          }),
+        ),
+        if (_paired) ...[
+          Text(l.studioPairActive(dayPreview ? l.studioDay : l.studioNight)),
+          TextButton.icon(
+            onPressed: () => setState(
+              () => _other = {...draft, 'scheme': dayPreview ? 'night' : 'day'},
+            ),
+            icon: const Icon(Icons.copy_all_rounded),
+            label: Text(l.studioPairMirror),
+          ),
+        ],
+        heading(l.studioCompare),
+        DayCompare(
+          day: !_paired || dayPreview ? draft : _other,
+          night: !_paired || !dayPreview ? draft : _other,
+        ),
+        const SizedBox(height: 8),
+        Text(l.studioCompareHelp, style: theme.textTheme.bodySmall),
         if (showTimer) ...[
           heading(l.studioTimer),
           choices('clock', 'normal', {
@@ -798,22 +1166,12 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                 ),
               ),
             IconButton(
-              icon: Icon(Icons.colorize, semanticLabel: l.themeCustom),
-              onPressed: () async {
-                final input = await editText(
-                  context,
-                  l.themeCustom,
-                  '#${colorCode(accent)}',
-                  valid: (v) => RegExp(r'^#?[a-fA-F0-9]{6}$').hasMatch(v),
-                );
-                if (input != null && mounted) {
-                  setState(
-                    () => draft['accent'] = input
-                        .replaceAll('#', '')
-                        .toUpperCase(),
-                  );
-                }
-              },
+              key: const Key('studio-color-accent'),
+              tooltip: l.themeCustom,
+              icon: const Icon(Icons.colorize),
+              onPressed: busy
+                  ? null
+                  : () => setColor('accent', l.themeAccent, accent),
             ),
           ],
         ),
@@ -832,6 +1190,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
         choices('card', 'liquid', {
           'classic': l.themeClassic,
           'liquid': l.studioGlass,
+          'matte': l.studioMatte,
           'outline': l.studioBorder,
           'minimal': l.studioMinimal,
         }),
@@ -865,6 +1224,58 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           'round': l.studioRound,
         }),
         heading(l.themeBackground),
+        if (draft['background'] == 'blend') ...[
+          for (final (key, title, value) in [
+            ('gradientFrom', l.studioGradientFrom, gradientStart(draft)),
+            ('gradientTo', l.studioGradientTo, gradientEnd(draft)),
+          ])
+            ListTile(
+              key: Key('studio-color-$key'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(title),
+              subtitle: Text('#${colorCode(value)}'), // i18n-ignore HEX
+              leading: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: value,
+                  border: Border.all(color: theme.colorScheme.outline),
+                ),
+              ),
+              trailing: const Icon(Icons.colorize),
+              onTap: busy ? null : () => setColor(key, title, value),
+            ),
+          TextButton.icon(
+            key: const Key('studio-gradient-swap'),
+            onPressed: () => setState(() {
+              final start = colorCode(gradientStart(draft));
+              draft['gradientFrom'] = colorCode(gradientEnd(draft));
+              draft['gradientTo'] = start;
+            }),
+            icon: const Icon(Icons.swap_vert_rounded),
+            label: Text(l.studioGradientSwap),
+          ),
+          Text(
+            '${l.studioGradientRotate} · ${(studioPercent(draft, 'gradientAngle', 14) * 3.6).round()}°', // i18n-ignore degrees
+            style: theme.textTheme.titleSmall,
+          ),
+          Slider(
+            key: const Key('studio-gradient-angle'),
+            max: 100,
+            divisions: 100,
+            value: studioPercent(draft, 'gradientAngle', 14).toDouble(),
+            onChanged: (v) =>
+                setState(() => draft['gradientAngle'] = v.round().toString()),
+          ),
+          percentage('gradientStrength', l.studioGradientBlend, 78),
+        ] else
+          OutlinedButton.icon(
+            key: const Key('studio-gradient-start'),
+            onPressed: () => setState(() => draft['background'] = 'blend'),
+            icon: const Icon(Icons.gradient_rounded),
+            label: Text(l.studioCustomGradient),
+          ),
         if (landscapeAssets.containsKey(draft['background']))
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -874,12 +1285,53 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             onChanged: (v) => setState(() => draft['depth'] = v ? 'on' : 'off'),
           ),
         upload('wallpaper', l.themeWallpaper),
+        if (draft['background'] == 'photo') ...[
+          OutlinedButton.icon(
+            key: const Key('studio-photo-position'),
+            onPressed: busy
+                ? null
+                : () async {
+                    final v = await choosePhotoPosition(
+                      context,
+                      draft,
+                      preview,
+                    );
+                    if (v != null && mounted) setState(() => draft.addAll(v));
+                  },
+            icon: const Icon(Icons.crop_rounded),
+            label: Text(l.studioPhotoPosition),
+          ),
+          percentage('dimming', l.studioDimming, dayPreview ? 78 : 64),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.studioPhotoMotion),
+            value: draft['photoMotion'] != 'off',
+            onChanged: (v) =>
+                setState(() => draft['photoMotion'] = v ? 'on' : 'off'),
+          ),
+        ],
+        Text(l.studioMediaHelp, style: theme.textTheme.bodySmall),
         grid([
           for (final e in backgrounds.entries)
             tile(e.key, e.value, {...draft, 'background': e.key}),
         ]),
       ],
       if (tab == 3) ...[
+        ListTile(
+          key: const Key('studio-telegram'),
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.send_rounded),
+          title: Text(l.studioTelegram),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: busy ? null : _telegram,
+        ),
+        if (buttonsSaved.isNotEmpty)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.studioMyButtons),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => _switch(5),
+          ),
         if (stickerStyles.contains(draft['power']))
           SwitchListTile(
             title: Text(l.studioDynamic),
@@ -892,24 +1344,143 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           value: draft['buttonSize'] ?? 'normal',
           onChanged: (v) => setState(() => draft['buttonSize'] = v),
         ),
+        if (const ['off', 'busy', 'on'].any(draft.containsKey)) ...[
+          heading(l.studioFrame),
+          choices('buttonFrame', 'theme', {
+            'theme': l.studioFrameTheme,
+            'free': l.studioFrameFree,
+            'circle': l.studioFrameCircle,
+            'tile': l.studioFrameTile,
+          }),
+          percentage('buttonArtSize', l.studioArtScale, 65, min: 30),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.studioButtonMotion),
+            value: draft['buttonMotion'] != 'off',
+            onChanged: (v) =>
+                setState(() => draft['buttonMotion'] = v ? 'on' : 'off'),
+          ),
+        ],
+        SwitchListTile(
+          key: const Key('studio-button-badge'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.studioButtonBadge),
+          value: draft['buttonBadge'] != 'off',
+          onChanged: (v) =>
+              setState(() => draft['buttonBadge'] = v ? 'on' : 'off'),
+        ),
+        saveArt(button: true),
         heading(l.themePower),
-        grid([
-          for (final e in buttons.entries)
-            tile(e.key, e.value, {
-              'accent': colorCode(accent),
-              'power': e.key,
-            }, icon: true),
-        ]),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (final item in {
+              'all': l.studioAllButtons,
+              'effects': l.studioButtonEffects,
+              'faces': l.studioButtonFaces,
+              'mine': l.studioCustom,
+            }.entries)
+              ChoiceChip(
+                key: ValueKey('power-filter-${item.key}'),
+                label: Text(item.value),
+                selected: _buttonFilter == item.key,
+                onSelected: (_) => setState(() => _buttonFilter = item.key),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (_buttonFilter != 'mine')
+          grid([
+            for (final e in buttons.entries)
+              if (_buttonFilter == 'all' ||
+                  (_buttonFilter == 'faces') == stickerStyles.contains(e.key))
+                tile(e.key, e.value, {
+                  'accent': colorCode(accent),
+                  'power': e.key,
+                }, icon: true),
+          ]),
         heading(l.studioCustom),
+        Text(l.studioButtonHint, style: theme.textTheme.bodySmall),
         for (final item in {
           'off': l.statusOff,
           'busy': l.statusBusy,
           'on': l.statusOn,
         }.entries)
           upload(item.key, item.value),
+        Text(l.studioMediaHelp, style: theme.textTheme.bodySmall),
       ],
       if (tab == 5) ...[
+        const SizedBox(height: 10),
+        Text(l.studioMyHint, style: theme.textTheme.bodyMedium),
         const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [project(), saveArt(button: false)],
+        ),
+        heading(l.themeSaved),
+        if (saved.isEmpty)
+          Text(l.studioNewHint, style: theme.textTheme.bodySmall),
+        for (final name in saved.keys)
+          StudioLibraryEntry(
+            name: name,
+            library: saved,
+            reserved: {?_editing, ?_editingOther},
+            button: false,
+            style: draft,
+            update: (items) async {
+              final added = items.keys.where((id) => !saved.containsKey(id));
+              final renamed = added.length == 1 ? added.first : null;
+              await persist(
+                savedThemesKey,
+                items,
+                saved: () {
+                  if (items.containsKey(name)) return;
+                  setState(() {
+                    if (_editing == name) _editing = renamed;
+                    if (_editingOther == name) _editingOther = renamed;
+                  });
+                },
+              );
+            },
+            select: _select,
+          ),
+        heading(l.studioMyButtons),
+        Text(l.studioButtonReuse, style: theme.textTheme.bodySmall),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            saveArt(button: true),
+            FilledButton.tonalIcon(
+              key: const Key('studio-mine-telegram'),
+              onPressed: busy ? null : _telegram,
+              icon: const Icon(Icons.send_rounded),
+              label: Text(l.studioTelegram),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (buttonsSaved.isEmpty)
+          Text(l.studioButtonEmpty, style: theme.textTheme.bodySmall),
+        for (final name in buttonsSaved.keys)
+          StudioLibraryEntry(
+            name: name,
+            library: buttonsSaved,
+            button: true,
+            style: draft,
+            update: (items) => persist(savedButtonsKey, items),
+            select: (item, {editAs}) {
+              setState(() {
+                draft = applyButton(draft, item);
+                phase = 'off';
+              });
+              _switch(3);
+            },
+          ),
+        const SizedBox(height: 20),
         Text(l.themePackInfo),
         Wrap(
           spacing: 8,
@@ -925,52 +1496,6 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
               onPressed: busy ? null : () => package(exporting: true),
             ),
           ],
-        ),
-        heading(l.themeSaved),
-        for (final entry in saved.entries)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(entry.key),
-            leading: Icon(
-              Icons.palette_rounded,
-              color: accentOf(studioValues(entry.value)),
-            ),
-            onTap: () => setState(() {
-              draft = studioValues(entry.value);
-              dayPreview =
-                  draft['scheme'] == 'day' ||
-                  !draft.containsKey('scheme') &&
-                      theme.brightness == Brightness.light;
-            }),
-            trailing: IconButton(
-              icon: Icon(Icons.delete_outline, semanticLabel: l.deleteAction),
-              onPressed: () async {
-                if (await confirmRemoval(context, entry.key) && mounted) {
-                  await persist(savedThemesKey, {...saved}..remove(entry.key));
-                }
-              },
-            ),
-          ),
-        OutlinedButton.icon(
-          onPressed: busy
-              ? null
-              : () async {
-                  final name = await editText(
-                    context,
-                    l.themeName,
-                    '',
-                    valid: (v) =>
-                        v.isNotEmpty && v.length <= 40 && !saved.containsKey(v),
-                  );
-                  if (name != null && mounted) {
-                    await persist(savedThemesKey, {
-                      ...saved,
-                      name: jsonEncode(draft),
-                    });
-                  }
-                },
-          icon: const Icon(Icons.bookmark_add_outlined),
-          label: Text(l.themeSave),
         ),
       ],
     ];
@@ -996,24 +1521,25 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
       ('busy', l.previewBusy, l.statusBusy),
       ('on', l.previewOn, l.statusOn),
     ];
+    Widget samplePower(double size) => SeasonPower(
+      style: draft,
+      phase: stage,
+      child: SizedBox.square(
+        dimension: size * buttonSize(draft),
+        child: FittedBox(
+          child: PowerEffect(
+            phase: stage,
+            preview: draft,
+            label: l.studioPhase,
+            onPressed: advance,
+          ),
+        ),
+      ),
+    );
     final buttonPreview = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          child: Center(
-            child: SizedBox.square(
-              dimension: 122 * buttonSize(draft),
-              child: FittedBox(
-                child: PowerEffect(
-                  phase: stage,
-                  preview: draft,
-                  label: l.studioPhase,
-                  onPressed: advance,
-                ),
-              ),
-            ),
-          ),
-        ),
+        Expanded(child: Center(child: samplePower(122))),
         Container(
           constraints: const BoxConstraints(maxWidth: 236),
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -1082,7 +1608,10 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           borderRadius: BorderRadius.circular(studioRadius(draft, 26)),
           child: SizedBox(
             height:
-                (tab == 3 ? 174 : 112) +
+                (tab == 3
+                    ? 174
+                    : 137 +
+                          (auraLayout && draft['shortcuts'] == 'on' ? 29 : 0)) +
                 MediaQuery.textScalerOf(context).scale(52),
             child: Stack(
               fit: StackFit.expand,
@@ -1111,7 +1640,10 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                       children: [
                         if (showTimer)
                           Text(
-                            '00:00:00',
+                            phase ==
+                                    'on' // i18n-ignore timer example
+                                ? '00:12:34'
+                                : '00:00:00',
                             style: clockStyle(
                               draft,
                               preview.textTheme.titleMedium!,
@@ -1119,17 +1651,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                             ),
                           ),
                         const SizedBox(height: 4),
-                        SizedBox.square(
-                          dimension: 64 * buttonSize(draft),
-                          child: FittedBox(
-                            child: PowerEffect(
-                              phase: stage,
-                              preview: draft,
-                              label: l.studioPhase,
-                              onPressed: advance,
-                            ),
-                          ),
-                        ),
+                        samplePower(64),
                         const SizedBox(height: 6),
                         if (showStatus)
                           Text(
@@ -1149,33 +1671,15 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                             ),
                           ),
                         const SizedBox(height: 5),
-                        Container(
-                          width: 190,
-                          height: 15,
-                          decoration: BoxDecoration(
-                            color: panelColor(
-                              draft,
-                              preview.colorScheme.surface,
-                              .58,
-                            ),
-                            borderRadius: BorderRadius.circular(
-                              studioRadius(draft, 22) / 3,
-                            ),
-                            border: Border.all(
-                              color: preview.colorScheme.onSurface.withValues(
-                                alpha: .28,
-                              ),
-                            ),
+                        if (auraLayout && draft['shortcuts'] == 'on') ...[
+                          ActionShelf(
+                            style: draft,
+                            commands: const {},
+                            preview: true,
                           ),
-                          alignment: Alignment.center,
-                          child: Container(
-                            height: 3,
-                            width: 55,
-                            color: preview.colorScheme.secondary.withValues(
-                              alpha: .64,
-                            ),
-                          ),
-                        ),
+                          const SizedBox(height: 5),
+                        ],
+                        StudioServerPreview(style: draft, small: true),
                       ],
                     ),
                   ),
@@ -1190,7 +1694,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                       size: 20,
                     ),
                     tooltip: dayPreview ? l.studioNight : l.studioDay,
-                    onPressed: () => setState(() => dayPreview = !dayPreview),
+                    onPressed: () => _switchDay(!dayPreview),
                   ),
                 ),
                 Positioned(
@@ -1200,75 +1704,25 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                     icon: const Icon(Icons.fullscreen_rounded),
                     tooltip: l.studioView,
                     onPressed: () async {
-                      await showDialog<void>(
-                        context: context,
-                        builder: (ctx) => StatefulBuilder(
-                          builder: (ctx, refresh) => Dialog.fullscreen(
-                            child: Theme(
-                              data: preview,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  StudioBackground(
-                                    style: draft,
-                                    animated: motion,
-                                  ),
-                                  Center(
-                                    child: SingleChildScrollView(
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (showTimer)
-                                            Text(
-                                              '00:00:00',
-                                              style: clockStyle(
-                                                draft,
-                                                preview
-                                                    .textTheme
-                                                    .headlineMedium!,
-                                                32,
-                                              ),
-                                            ),
-                                          const SizedBox(height: 32),
-                                          SizedBox.square(
-                                            dimension: 153 * buttonSize(draft),
-                                            child: FittedBox(
-                                              child: PowerEffect(
-                                                preview: draft,
-                                                phase: switch (phase) {
-                                                  'on' => VpnPhase.connected,
-                                                  'busy' => VpnPhase.connecting,
-                                                  _ => VpnPhase.disconnected,
-                                                },
-                                                onPressed: () {
-                                                  advance();
-                                                  refresh(() {});
-                                                },
-                                                label: l.studioPhase,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 16),
-                                          Text(
-                                            l.themePreview,
-                                            style: preview.textTheme.bodyMedium,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  const SafeArea(
-                                    child: Align(
-                                      alignment: Alignment.topRight,
-                                      child: CloseButton(),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                      setState(() => _fullscreen = true);
+                      try {
+                        await showDialog<void>(
+                          context: context,
+                          builder: (ctx) => Theme(
+                            data: preview,
+                            child: StudioHomePreview(
+                              style: Map.of(draft),
+                              animated: motion,
+                              phase: phase,
+                              change: (v) {
+                                if (mounted) setState(() => phase = v);
+                              },
                             ),
                           ),
-                        ),
-                      );
+                        );
+                      } finally {
+                        if (mounted) setState(() => _fullscreen = false);
+                      }
                     },
                   ),
                 ),
@@ -1283,120 +1737,184 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                 MediaQuery.viewInsetsOf(context).bottom >
             600 &&
         MediaQuery.textScalerOf(context).scale(14) <= 18;
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        titleSpacing: 4,
-        scrolledUnderElevation: 0,
-        title: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(l.themeStudio, maxLines: 1),
-        ),
-        actions: [
-          IconButton(
-            icon: Icon(Icons.restart_alt, semanticLabel: l.resetValue),
-            onPressed: () => setState(() {
-              draft = {...auraStyle};
-              dayPreview = theme.brightness == Brightness.light;
-              phase = 'off';
-            }),
-          ),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(end: 10),
-            child: FilledButton(
-              style: FilledButton.styleFrom(shape: const StadiumBorder()),
-              onPressed: busy
-                  ? null
-                  : () => persist(studioKey, draft, close: true),
-              child: Text(l.saveAction),
+    return PopScope(
+      canPop: (!_changed && !busy) || _leaving,
+      onPopInvokedWithResult: (popped, _) async {
+        if (!popped) await _leave();
+      },
+      child: TickerMode(
+        enabled: !_fullscreen,
+        child: Scaffold(
+          appBar: AppBar(
+            backgroundColor: theme.scaffoldBackgroundColor,
+            titleSpacing: 4,
+            scrolledUnderElevation: 0,
+            title: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                _editing == null
+                    ? l.themeStudio
+                    : l.studioNameNotice(_editing!),
+                maxLines: 1,
+              ),
             ),
+            actions: [
+              IconButton(
+                icon: Icon(Icons.restart_alt, semanticLabel: l.resetValue),
+                onPressed: () => setState(() {
+                  draft = {...auraStyle};
+                  if (!_paired) {
+                    dayPreview = theme.brightness == Brightness.light;
+                  } else {
+                    draft['scheme'] = dayPreview ? 'day' : 'night';
+                  }
+                  phase = 'off';
+                }),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 10),
+                child: FilledButton(
+                  style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                  onPressed: busy
+                      ? null
+                      : () => persist(studioKey, draft, close: true),
+                  child: Text(l.saveAction),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-      body: GlowBackground(
-        child: Material(
-          color: theme.scaffoldBackgroundColor.withValues(alpha: .58),
-          child: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 620),
-                child: Column(
-                  children: [
-                    if (tall)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-                        child: sample,
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                      child: Frost(
-                        radius: 28,
-                        child: TabEdge(
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            primary: false,
-                            padding: const EdgeInsetsDirectional.only(
-                              start: 3,
-                              end: 28,
+          body: GlowBackground(
+            child: Material(
+              color: theme.scaffoldBackgroundColor.withValues(alpha: .58),
+              child: SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 620),
+                    child: Column(
+                      children: [
+                        if (tall && !_compactPreview)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+                            child: sample,
+                          ),
+                        if (tall)
+                          Semantics(
+                            button: true,
+                            label: _compactPreview
+                                ? l.studioExpandPreview
+                                : l.studioShrinkPreview,
+                            child: InkWell(
+                              key: const Key('studio-collapse'),
+                              onTap: () => setState(
+                                () => _compactPreview = !_compactPreview,
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                              child: SizedBox(
+                                width: 112,
+                                height: 32,
+                                child: Center(
+                                  child: _compactPreview
+                                      ? const Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                        )
+                                      : Container(
+                                          width: 42,
+                                          height: 5,
+                                          decoration: BoxDecoration(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant
+                                                .withValues(alpha: .54),
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                              ),
                             ),
-                            child: Row(
-                              children: [
-                                for (final i in [0, 3, 5, 4, 1, 2])
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 3,
-                                    ),
-                                    child: ChoiceChip(
-                                      key: ValueKey('theme-tab-$i'),
-                                      shape: const StadiumBorder(),
-                                      side: BorderSide.none,
-                                      color: WidgetStateProperty.resolveWith(
-                                        (states) =>
-                                            states.contains(
-                                              WidgetState.selected,
-                                            )
-                                            ? theme.colorScheme.secondary
-                                                  .withValues(alpha: .19)
-                                            : Colors.transparent,
+                          ),
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            16,
+                            tall ? 0 : 10,
+                            16,
+                            10,
+                          ),
+                          child: Frost(
+                            radius: 28,
+                            child: TabEdge(
+                              child: SingleChildScrollView(
+                                controller: _tabs,
+                                scrollDirection: Axis.horizontal,
+                                primary: false,
+                                padding: const EdgeInsetsDirectional.only(
+                                  start: 3,
+                                  end: 28,
+                                ),
+                                child: Row(
+                                  children: [
+                                    for (final i in [0, 3, 5, 4, 1, 2])
+                                      Padding(
+                                        key: _tabAnchors[i],
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 3,
+                                        ),
+                                        child: ChoiceChip(
+                                          key: ValueKey('theme-tab-$i'),
+                                          shape: const StadiumBorder(),
+                                          side: BorderSide.none,
+                                          color:
+                                              WidgetStateProperty.resolveWith(
+                                                (states) =>
+                                                    states.contains(
+                                                      WidgetState.selected,
+                                                    )
+                                                    ? theme
+                                                          .colorScheme
+                                                          .secondary
+                                                          .withValues(
+                                                            alpha: .19,
+                                                          )
+                                                    : Colors.transparent,
+                                              ),
+                                          labelStyle: TextStyle(
+                                            color: tab == i
+                                                ? theme.colorScheme.onSurface
+                                                : theme
+                                                      .colorScheme
+                                                      .onSurfaceVariant,
+                                            fontWeight: tab == i
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                          ),
+                                          showCheckmark: false,
+                                          selected: tab == i,
+                                          label: Text(tabs[i]),
+                                          onSelected: (_) => _switch(i),
+                                        ),
                                       ),
-                                      labelStyle: TextStyle(
-                                        color: tab == i
-                                            ? theme.colorScheme.onSurface
-                                            : theme
-                                                  .colorScheme
-                                                  .onSurfaceVariant,
-                                        fontWeight: tab == i
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                      ),
-                                      showCheckmark: false,
-                                      selected: tab == i,
-                                      label: Text(tabs[i]),
-                                      onSelected: (_) => setState(() {
-                                        tab = i;
-                                        query = '';
-                                        _search.clear();
-                                      }),
-                                    ),
-                                  ),
-                              ],
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    if (busy) const LinearProgressIndicator(),
-                    Expanded(
-                      child: Reveal(
-                        key: ValueKey(tab),
-                        child: ListView(
-                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
-                          children: [if (!tall) sample, ...content],
+                        if (busy) const LinearProgressIndicator(),
+                        Expanded(
+                          child: Reveal(
+                            key: ValueKey(tab),
+                            child: ListView(
+                              controller: _list,
+                              padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
+                              children: [if (!tall) sample, ...content],
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),

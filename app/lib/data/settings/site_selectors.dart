@@ -19,7 +19,8 @@ Future<List<ResolvedSelector>> resolveSelectors(
   Map<String, String> settings,
   ServerNode primary,
 ) async {
-  if (primary is XrayJsonNode && settings['vpn.useProfileRules'] != 'off') {
+  if (settings['vpn.customRouting'] == 'off' ||
+      primary is XrayJsonNode && settings['vpn.useProfileRules'] != 'off') {
     return const [];
   }
   final groups = SiteSelector.decode(settings[SiteSelector.key]);

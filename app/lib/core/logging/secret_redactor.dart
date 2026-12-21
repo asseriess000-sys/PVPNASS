@@ -24,7 +24,7 @@ abstract final class SecretRedactor {
 
   // Наши и чужие deep links (pvpnass://add?url=..., happ://add/...).
   static final _deepLink = RegExp(
-    r'\b(pvpnass|happ|v2rayn|v2raytun|v2rayng|clash|clashx|clash-meta|sing-box|hiddify|incy|streisand|shadowrocket)://[^\s"<>]+',
+    r'\b(pvpnass|pvpnass-pair|happ|v2rayn|v2raytun|v2rayng|clash|clashx|clash-meta|sing-box|hiddify|incy|streisand|shadowrocket)://[^\s"<>]+',
     caseSensitive: false,
   );
 
@@ -55,8 +55,8 @@ abstract final class SecretRedactor {
   static final _base64Blob = RegExp(r'[A-Za-z0-9+/_\-]{48,}={0,2}');
 
   // Путь профиля Windows раскрывает имя пользователя ПК.
-  static final _windowsUserDir = RegExp(
-    r'([A-Za-z]:\\Users\\)([^\\/"\r\n]+)',
+  static final _userDir = RegExp(
+    r'([A-Za-z]:[\\/]Users[\\/]|/(?:home|Users)/)([^\\/"\r\n]+)',
     caseSensitive: false,
   );
 
@@ -77,7 +77,7 @@ abstract final class SecretRedactor {
     s = s.replaceAllMapped(_header, (m) => '${m[1]}${m[2]}$mask');
     s = s.replaceAll(_uuid, '<uuid>');
     s = s.replaceAllMapped(_base64Blob, (m) => '<blob:${m[0]!.length}>');
-    s = s.replaceAllMapped(_windowsUserDir, (m) => '${m[1]}<user>');
+    s = s.replaceAllMapped(_userDir, (m) => '${m[1]}<user>');
     return s;
   }
 }

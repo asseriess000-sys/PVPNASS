@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:pvpnass/data/parsers/link_parser.dart';
 import 'package:pvpnass/data/parsers/link_uri.dart';
 import 'package:pvpnass/data/parsers/text_codecs.dart';
+import 'package:pvpnass/data/subscription/fallback_url.dart';
 import 'package:pvpnass/data/subscription/subscription_parser.dart';
 import 'package:pvpnass/domain/subscription/subscription_entry.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
@@ -47,6 +48,8 @@ enum ImportFailureCode {
 
   /// Не похоже ни на подписку, ни на ссылку сервера, ни на конфиг.
   unknownFormat,
+
+  wireguardConfig,
 }
 
 /// Результат разбора произвольного ввода (план 2.9).
@@ -154,8 +157,12 @@ abstract final class ImportService {
         );
       }
       return const ImportFailure(ImportFailureCode.unknownFormat);
-    } on SubscriptionFailure {
-      return const ImportFailure(ImportFailureCode.unknownFormat);
+    } on SubscriptionFailure catch (failure) {
+      return ImportFailure(
+        failure.code == SubscriptionFailureCode.wireguardConfig
+            ? ImportFailureCode.wireguardConfig
+            : ImportFailureCode.unknownFormat,
+      );
     }
   }
 
@@ -188,8 +195,12 @@ abstract final class ImportService {
     }
 
     final hash = rest.indexOf('#');
+    final rawFragment = hash >= 0 ? rest.substring(hash + 1) : '';
+    final withFallback = FallbackUrl.hasDirective(rawFragment);
     final fragment = hash >= 0
-        ? TextCodecs.percentDecode(rest.substring(hash + 1)).trim()
+        ? TextCodecs.percentDecode(
+            withFallback ? rawFragment.split('?').first : rawFragment,
+          ).trim()
         : null;
     final pathPart = hash >= 0 ? rest.substring(0, hash) : rest;
     final q = pathPart.indexOf('?');
@@ -223,7 +234,14 @@ abstract final class ImportService {
     payload = payload.trim();
 
     if (_isHttpUrl(payload)) {
-      return ImportSubscriptions([SubscriptionLink(payload, name: name)]);
+      // Вложенный URL получит свой фрагмент ровно один раз. В подпись
+      // на экране импорта не попадают параметры резервного адреса.
+      final url = withFallback && !payload.contains('#')
+          ? '$payload#$rawFragment'
+          : payload;
+      return ImportSubscriptions([
+        SubscriptionLink(url, name: FallbackUrl.label(name)),
+      ]);
     }
     // Внутри может быть ссылка сервера или base64 — разбираем как обычный ввод
     // (но не deep link повторно: защита от бесконечной вложенности).

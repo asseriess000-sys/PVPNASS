@@ -41,9 +41,11 @@ abstract final class XrayConfigBuilder {
     final LinkNode n => _assemble(
       outbound: OutboundBuilder.build(
         n,
-        resolveViaXrayDns: options.inbound is TunInbound,
+        resolveViaXrayDns: options.resolveServer,
+        ipOrder: options.ipOrder,
         fragment: options.fragment,
         mux: options.mux,
+        tuning: options.linkTuning,
       ),
       serverAddress: n.outbound.address,
       options: options,
@@ -175,7 +177,8 @@ abstract final class XrayConfigBuilder {
     final bypassRu = options.routing == RoutingPreset.bypassLanRu;
     final serverIsDomain = _isDomain(serverAddress);
     var primary = outbound;
-    if (tun && serverIsDomain) {
+    final resolve = options.resolveServer;
+    if (resolve && serverIsDomain) {
       final stream = Json.map(outbound['streamSettings']) ?? {};
       primary = {
         ...outbound,
@@ -183,7 +186,7 @@ abstract final class XrayConfigBuilder {
           ...stream,
           'sockopt': {
             ...?Json.map(stream['sockopt']),
-            'domainStrategy': 'UseIP',
+            'domainStrategy': options.ipOrder.strategy,
           },
         },
       };
@@ -204,8 +207,8 @@ abstract final class XrayConfigBuilder {
       SelectorAction.server => 'site-${group.target}',
     };
     final serverDomains = [
-      if (tun && serverIsDomain) 'full:$serverAddress',
-      if (tun)
+      if (resolve && serverIsDomain) 'full:$serverAddress',
+      if (resolve)
         for (final address
             in endpoints.values.map((n) => n.outbound.address).toSet())
           if (address != serverAddress && _isDomain(address)) 'full:$address',
@@ -231,6 +234,17 @@ abstract final class XrayConfigBuilder {
         },
     ];
 
+    // IPIfNonMatch повторяет проход с IP только при отсутствии совпадения.
+    // Безусловный network в конце прерывал этот проход ещё до запроса DNS.
+    final resolveAfterMiss =
+        options.resolveRoutes.xrayName(options.routing) == 'IPIfNonMatch';
+    final directFirst = resolveAfterMiss && options.defaultDirect;
+    final local = switch (options.lan) {
+      LanPolicy.direct => directTag,
+      LanPolicy.proxy => proxyTag,
+      LanPolicy.auto =>
+        options.routing == RoutingPreset.global ? null : directTag,
+    };
     final rules = <Object?>[
       // Любые DNS-запросы программ (UDP/53) — во встроенный DNS ядра:
       // там они уйдут через VPN или по правилам выше. Защита от утечек.
@@ -249,6 +263,7 @@ abstract final class XrayConfigBuilder {
           'inboundTag': [dnsDirectTag],
           'outboundTag': directTag,
         },
+      if (options.blockUdp) _denyUdp(_inboundTags(options.inbound), blockTag),
       if (options.blockAds)
         {
           'domain': ['geosite:category-ads-all'],
@@ -268,14 +283,14 @@ abstract final class XrayConfigBuilder {
         if (s.group.ips.isNotEmpty)
           {'ip': s.group.ips, 'outboundTag': destination(s.group)},
       ],
-      if (options.routing != RoutingPreset.global) ...[
+      if (local != null) ...[
         {
           'ip': ['geoip:private'],
-          'outboundTag': directTag,
+          'outboundTag': local,
         },
         {
           'domain': ['geosite:private'],
-          'outboundTag': directTag,
+          'outboundTag': local,
         },
       ],
       if (bypassRu) ...[
@@ -285,8 +300,11 @@ abstract final class XrayConfigBuilder {
           'outboundTag': directTag,
         },
       ],
-      // Всё остальное — через сервер (явно, хотя ядро и так берёт первый выход).
-      {'network': 'tcp,udp', 'outboundTag': proxyTag},
+      if (!resolveAfterMiss)
+        {
+          'network': 'tcp,udp',
+          'outboundTag': options.defaultDirect ? directTag : proxyTag,
+        },
     ];
 
     return {
@@ -298,16 +316,19 @@ abstract final class XrayConfigBuilder {
       'inbounds': _inbounds(
         options.inbound,
         detectDomains: options.detectDomains,
+        routeOnly: options.routeOnly,
       ),
       'outbounds': [
+        if (directFirst) {'tag': directTag, 'protocol': 'freedom'},
         primary,
         for (final e in endpoints.entries)
           OutboundBuilder.build(
             e.value,
             tag: 'site-${e.key}',
-            resolveViaXrayDns: tun,
+            resolveViaXrayDns: resolve,
+            ipOrder: options.ipOrder,
           ),
-        {'tag': directTag, 'protocol': 'freedom'},
+        if (!directFirst) {'tag': directTag, 'protocol': 'freedom'},
         {'tag': blockTag, 'protocol': 'blackhole'},
         {'tag': dnsOutTag, 'protocol': 'dns'},
       ],
@@ -363,6 +384,7 @@ abstract final class XrayConfigBuilder {
       aliases[tag] = {
         if (tun) 'tun-in',
         if (!tun &&
+            (options.inbound as LocalProxyInbound).socksPort != 0 &&
             (mixed || protocol == 'socks' || !theirTags.containsKey('socks')))
           theirTags['socks'] ?? 'socks-in',
         if (!tun &&
@@ -379,19 +401,65 @@ abstract final class XrayConfigBuilder {
         'rules': [for (final raw in rules) _adaptInboundTags(raw, aliases)],
       };
     }
-    if (options.inbound is TunInbound) {
+    if (!options.dns.useProfile) {
+      // Замена DNS не меняет порядок правил и выбор выходов провайдера.
+      config['dns'] = {
+        'queryStrategy': options.dns.queryStrategy.xrayName,
+        'servers': _remoteDns(options, tagged: false),
+        if (Json.map(config['dns'])?['tag'] case final String tag) 'tag': tag,
+      };
+    }
+    if (options.resolveServer) {
       _adaptProviderTun(config, theirTags, options);
+    }
+    final actualInputs = _inbounds(
+      options.inbound,
+      tagsByProtocol: tun ? const {} : theirTags,
+    );
+    if (options.blockUdp) {
+      final outs = Json.list(config['outbounds']) ?? const [];
+      final route = Json.map(config['routing']);
+      final used = {
+        for (final out in outs) Json.map(out)?['tag'],
+        for (final b in Json.list(route?['balancers']) ?? const [])
+          Json.map(b)?['tag'],
+        for (final rule in Json.list(route?['rules']) ?? const [])
+          Json.map(rule)?['outboundTag'],
+      };
+      var tag = 'pvpnass-deny-udp';
+      var suffix = 0;
+      while (used.contains(tag)) {
+        tag = 'pvpnass-deny-udp-${++suffix}';
+      }
+      final tags = [
+        for (final entry in actualInputs) Json.map(entry)!['tag']! as String,
+      ];
+      config['outbounds'] = [
+        ...outs,
+        {'protocol': 'blackhole', 'tag': tag},
+      ];
+      config['routing'] = {
+        ...?route,
+        'rules': [_denyUdp(tags, tag), ...?Json.list(route?['rules'])],
+      };
     }
     return {
       'log': _log(options),
       ...config,
-      'inbounds': _inbounds(
-        options.inbound,
-        tagsByProtocol: options.inbound is TunInbound ? const {} : theirTags,
-      ),
+      'inbounds': actualInputs,
       ..._stats(options),
     };
   }
+
+  // Блокируется пользовательский трафик на входах клиента. DNS на 53-м
+  // порту, балансировщики, служебные запросы и транспорт самого VPN
+  // продолжают идти по своим правилам даже в профиле с отдельными тегами.
+  static Map<String, Object?> _denyUdp(List<String> tags, String exit) => {
+    'inboundTag': tags,
+    'network': 'udp',
+    'port': '1-52,54-65535',
+    'outboundTag': exit,
+  };
 
   static Object? _adaptInboundTags(
     Object? raw,
@@ -466,7 +534,7 @@ abstract final class XrayConfigBuilder {
           ...stream,
           'sockopt': {
             ...?Json.map(stream['sockopt']),
-            'domainStrategy': 'UseIP',
+            'domainStrategy': options.ipOrder.strategy,
           },
         },
       };
@@ -481,18 +549,19 @@ abstract final class XrayConfigBuilder {
       'rules': [
         // Windows посылает запросы адаптера на этот виртуальный адрес.
         // Остальные DNS-назначения обрабатывает исходная политика панели.
-        {
-          'inboundTag': ['tun-in'],
-          'ip': ['172.19.0.2/32'],
-          'port': '53',
-          'outboundTag': addExit('dns'),
-        },
+        if (options.inbound is TunInbound)
+          {
+            'inboundTag': ['tun-in'],
+            'ip': ['172.19.0.2/32'],
+            'port': '53',
+            'outboundTag': addExit('dns'),
+          },
         if (endpoints.isNotEmpty)
           {
             'inboundTag': [bootstrapTag],
             'outboundTag': direct,
           },
-        if (options.directProcesses.isNotEmpty)
+        if (options.inbound is TunInbound && options.directProcesses.isNotEmpty)
           {
             'inboundTag': ['tun-in'],
             'process': options.directProcesses,
@@ -538,48 +607,66 @@ abstract final class XrayConfigBuilder {
         'services': ['StatsService'],
       },
       'policy': {
+        if (options.idleTimeout case final int seconds)
+          'levels': {
+            '0': {'connIdle': seconds},
+          },
         'system': {'statsOutboundUplink': true, 'statsOutboundDownlink': true},
       },
     };
   }
 
   static List<String> _inboundTags(InboundMode mode) => switch (mode) {
-    LocalProxyInbound(:final httpPort) => [
-      'socks-in',
+    LocalProxyInbound(:final socksPort, :final httpPort) => [
+      if (socksPort != 0) 'socks-in',
       if (httpPort != null) 'http-in',
     ],
     TunInbound() => ['tun-in'],
   };
 
-  static const Map<String, Object?> _sniffing = {
+  static Map<String, Object?> _sniffing(bool routeOnly) => {
     'enabled': true,
     'destOverride': ['http', 'tls', 'quic'],
     // Узнанный домен — только для правил маршрутизации; соединение идёт
     // на исходный IP (иначе ломаются некоторые сайты и игры).
-    'routeOnly': true,
+    'routeOnly': routeOnly,
   };
+
+  static List<Map<String, Object?>> loopbackInputs(
+    LocalProxyInbound mode, {
+    required bool detectDomains,
+    bool routeOnly = true,
+  }) => _inbounds(
+    mode,
+    detectDomains: detectDomains,
+    routeOnly: routeOnly,
+  ).cast<Map<String, Object?>>();
 
   static List<Object?> _inbounds(
     InboundMode mode, {
     bool detectDomains = true,
+    bool routeOnly = true,
     Map<String, String> tagsByProtocol = const {},
   }) => switch (mode) {
     final LocalProxyInbound m => [
-      {
-        'tag': tagsByProtocol['socks'] ?? 'socks-in',
-        'listen': m.listen,
-        'port': m.socksPort,
-        'protocol': 'socks',
-        'settings': {
-          'auth': m.auth == null ? 'noauth' : 'password',
-          if (m.auth != null)
-            'accounts': [
-              {'user': m.auth!.user, 'pass': m.auth!.password},
-            ],
-          'udp': true,
+      if (m.socksPort == 0 && m.httpPort == null)
+        throw const FormatException('empty inbounds'),
+      if (m.socksPort != 0)
+        {
+          'tag': tagsByProtocol['socks'] ?? 'socks-in',
+          'listen': m.listen,
+          'port': m.socksPort,
+          'protocol': 'socks',
+          'settings': {
+            'auth': m.auth == null ? 'noauth' : 'password',
+            if (m.auth != null)
+              'accounts': [
+                {'user': m.auth!.user, 'pass': m.auth!.password},
+              ],
+            'udp': true,
+          },
+          if (detectDomains) 'sniffing': _sniffing(routeOnly),
         },
-        if (detectDomains) 'sniffing': _sniffing,
-      },
       if (m.httpPort != null)
         {
           'tag': tagsByProtocol['http'] ?? 'http-in',
@@ -587,12 +674,12 @@ abstract final class XrayConfigBuilder {
           'port': m.httpPort,
           'protocol': 'http',
           'settings': {
-            if (m.auth != null)
+            if (m.httpAccount case final account?)
               'accounts': [
-                {'user': m.auth!.user, 'pass': m.auth!.password},
+                {'user': account.user, 'pass': account.password},
               ],
           },
-          if (detectDomains) 'sniffing': _sniffing,
+          if (detectDomains) 'sniffing': _sniffing(routeOnly),
         },
     ],
     final TunInbound t => [
@@ -612,7 +699,7 @@ abstract final class XrayConfigBuilder {
           // …и через WFP закрывает DNS мимо туннеля (Windows).
           'autoSystemWfpBlockLeak': ['dns', 'misconfigtun'],
         },
-        if (detectDomains) 'sniffing': _sniffing,
+        if (detectDomains) 'sniffing': _sniffing(routeOnly),
       },
     ],
   };

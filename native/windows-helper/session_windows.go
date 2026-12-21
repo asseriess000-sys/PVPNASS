@@ -284,7 +284,7 @@ func serve(parent context.Context, in io.Reader, out io.Writer, privileged bool)
 			} else {
 				switch r.Method {
 				case "version":
-					result = object{"protocol": protocolVersion, "core": exeHash}
+					result = object{"protocol": protocolVersion, "core": exeHash, "profileOptions": 1}
 				case "start":
 					err = s.start(ctx, r.Params.startParams)
 					result = s.phase

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,9 +7,11 @@ import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/hwid/device_identity.dart';
 import 'package:pvpnass/data/secure/secure_store.dart';
 import 'package:pvpnass/data/settings/settings_repository.dart';
+import 'package:pvpnass/data/subscription/ok_http_adapter.dart';
 import 'package:pvpnass/data/subscription/subscription_client.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/data/updates/releases.dart';
+import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
 
 // DI (внедрение зависимостей) через Riverpod.
@@ -65,10 +68,26 @@ final localProxyProvider = Provider<LocalHttpProxy? Function()>(
       () => null,
 );
 
+final initialOkHttpProvider = Provider<bool>((ref) => false);
+final _okHttpEnabled = StreamProvider<String?>(
+  (ref) => ref.watch(appDatabaseProvider).settingsDao.watch('subs.okHttp'),
+);
+
 final subscriptionClientProvider = Provider<SubscriptionClient>((ref) {
   final hwid = ref.watch(hwidServiceProvider);
   final localProxy = ref.watch(localProxyProvider);
+  var enabled = ref.read(initialOkHttpProvider);
+  // Смена HTTP-клиента не должна создавать второй планировщик или отменять
+  // уже начатую загрузку. Только следующий прямой запрос увидит новый выбор.
+  if (Platform.isAndroid) {
+    ref.listen(_okHttpEnabled, (_, value) {
+      if (value.hasValue) enabled = value.value == 'on';
+    }, fireImmediately: true);
+  }
   return SubscriptionClient(
+    directAdapter: Platform.isAndroid
+        ? (options) => enabled ? OkHttpAdapter(options) : null
+        : null,
     appVersion: ref.watch(appVersionProvider),
     osName: ref.watch(deviceInfoSourceProvider).osName,
     identity: hwid.identity,
@@ -76,11 +95,40 @@ final subscriptionClientProvider = Provider<SubscriptionClient>((ref) {
   );
 });
 
+/// Событие первого запуска может прийти до первого кадра со списком.
+/// Храним только набор локальных id. Значение 0 означает старт приложения.
+class SubscriptionEvents {
+  final changes = StreamController<void>.broadcast();
+  final pending = <int>{};
+  void add(int id) {
+    pending.add(id);
+    changes.add(null);
+  }
+
+  Set<int> take() {
+    final result = {...pending};
+    pending.clear();
+    return result;
+  }
+}
+
+final subscriptionEventsProvider = Provider<SubscriptionEvents>((ref) {
+  final events = SubscriptionEvents();
+  ref.onDispose(() => unawaited(events.changes.close()));
+  return events;
+});
+
 final subscriptionRepositoryProvider = Provider<SubscriptionRepository>(
   (ref) => SubscriptionRepository(
     db: ref.watch(appDatabaseProvider),
     secrets: ref.watch(secureStoreProvider),
     client: ref.watch(subscriptionClientProvider),
+    invalidateProfile: Platform.isAndroid
+        ? () => AndroidVpnEngine.channel.invokeMethod<void>('clearProfile')
+        : null,
+    onRefreshed: (id) {
+      if (ref.mounted) ref.read(subscriptionEventsProvider).add(id);
+    },
   ),
 );
 
@@ -104,6 +152,13 @@ final appPreferencesProvider =
 class AppPreferencesController extends Notifier<AppPreferences> {
   @override
   AppPreferences build() => ref.watch(initialPreferencesProvider);
+
+  /// Сброс и восстановление уже записаны одной транзакцией.
+  /// Для обновления интерфейса повторная запись не нужна.
+  Future<void> reloadFromStorage() async {
+    final preferences = await ref.read(settingsRepositoryProvider).load();
+    if (ref.mounted) state = preferences;
+  }
 
   Future<void> setLanguage(LanguagePreference value) async {
     if (state.language == value) return;

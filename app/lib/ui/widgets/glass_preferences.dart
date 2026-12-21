@@ -13,6 +13,13 @@ final glassQualityProvider = NotifierProvider<QualityController, GlassQuality>(
   QualityController.new,
 );
 
+/// Ждём локальную настройку, чтобы не запустить движение на первом кадре
+/// у пользователя, который отключил эффекты.
+final motionAllowedProvider = Provider<bool>((ref) {
+  final state = ref.watch(optionProvider('ui.motion'));
+  return state.hasValue && state.value != 'off';
+});
+
 class QualityController extends Notifier<GlassQuality> {
   @override
   GlassQuality build() {

@@ -2,7 +2,9 @@ import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
+import 'package:pvpnass/ui/widgets/private_display.dart';
 
 /// Dialog оставляет системные отступы и сдвиг над клавиатурой.
 /// Цвет, кромку и размытие рисуем один раз, тем же слоем, что и у меню.
@@ -98,6 +100,16 @@ class SurfaceAlert extends StatelessWidget {
             ],
             heading,
             const SizedBox(height: 16),
+            if (PrivateDisplay.unavailable(context))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  AppLocalizations.of(context).privateDisplayUnavailable,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
             if (scrollable)
               body
             else if (together)

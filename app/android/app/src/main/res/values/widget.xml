@@ -3,4 +3,5 @@
     <string name="widget_list">Servers</string>
     <string name="widget_home">Home</string>
     <string name="change_server">Switch server</string>
+    <string name="vpn_settings">VPN settings</string>
 </resources>

@@ -1,8 +1,13 @@
+import 'dart:convert';
+
 import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/parsers/link_uri.dart';
 import 'package:pvpnass/data/parsers/text_codecs.dart';
+import 'package:pvpnass/data/parsers/wireguard_config.dart';
 import 'package:pvpnass/domain/nodes/proxy_outbound.dart';
+import 'package:pvpnass/domain/nodes/server_description.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
+import 'package:pvpnass/domain/nodes/websocket_headers.dart';
 import 'package:pvpnass/domain/subscription/subscription_entry.dart';
 
 /// Результат разбора одной ссылки.
@@ -75,6 +80,8 @@ abstract final class LinkParser {
           : LinkParsed(node);
     } on _BadLink {
       return LinkRejected(EntryFailureReason.malformed, scheme);
+    } on FormatException {
+      return LinkRejected(EntryFailureReason.malformed, scheme);
     }
   }
 
@@ -130,7 +137,19 @@ abstract final class LinkParser {
 
     final decoded = TextCodecs.base64Text(payload);
     final json = decoded == null ? null : Json.map(Json.tryDecode(decoded));
-    if (json != null) return _vmessJson(link, json, fragmentName);
+    if (json != null) {
+      final ws = const {
+        'ws',
+        'websocket',
+      }.contains(Json.string(json['net'])?.toLowerCase());
+      final checkHeaders =
+          ws && json.keys.any((key) => key.toLowerCase() == 'headers');
+      return _vmessJson(
+        link,
+        checkHeaders ? _uniqueObject(decoded!) : json,
+        fragmentName,
+      );
+    }
     if (decoded != null && decoded.contains('@')) {
       return _vmessShadowrocket(link, decoded, main, fragmentName);
     }
@@ -151,6 +170,15 @@ abstract final class LinkParser {
     final network = _transport(Json.string(j['net']) ?? 'tcp', issues);
     final type = Json.string(j['type']);
     final host = Json.string(j['host']);
+    final wsKeys = [
+      if (network == TransportType.ws)
+        for (final key in j.keys)
+          if (key.toLowerCase() == 'headers') key,
+    ];
+    if (wsKeys.length > 1) throw const _BadLink();
+    final ws = wsKeys.isEmpty
+        ? (host: host, headers: null)
+        : _wsMap(j[wsKeys.single], host);
     final path = Json.string(j['path']);
     final security = _security(
       Json.string(j['tls']) ?? 'none',
@@ -201,7 +229,11 @@ abstract final class LinkParser {
       _ => StreamSettings(
         network: network,
         security: sec,
-        host: host,
+        host: ws.host,
+        wsHeaders: ws.headers,
+        heartbeatPeriod: network == TransportType.ws
+            ? Json.integer(j['heartbeatPeriod'])
+            : null,
         path: path,
         headerType: type,
       ),
@@ -217,7 +249,10 @@ abstract final class LinkParser {
     };
     final extra = <String, String>{
       for (final e in j.entries)
-        if (!known.contains(e.key) && Json.string(e.value) != null)
+        if (!known.contains(e.key) &&
+            !wsKeys.contains(e.key) &&
+            !(network == TransportType.ws && e.key == 'heartbeatPeriod') &&
+            Json.string(e.value) != null)
           e.key: Json.string(e.value)!,
     };
     final name = Json.string(j['ps']) ?? fragmentName;
@@ -283,9 +318,11 @@ abstract final class LinkParser {
     final host =
         Json.string(Json.map(Json.tryDecode(obfsParam ?? ''))?['Host']) ??
         obfsParam;
+    final ws = _wsQuery(network, q, host);
     final stream = StreamSettings(
       network: network,
-      host: host,
+      host: ws.host,
+      wsHeaders: ws.headers,
       path: q.get('path'),
       security: SecurityOptions(
         type: q.flag('tls') ? SecurityType.tls : SecurityType.none,
@@ -393,14 +430,16 @@ abstract final class LinkParser {
     final rawPort = u.rawPort ?? '443';
     final firstPort = RegExp(r'^\d+').firstMatch(rawPort)?.group(0);
     final port = _port(LinkUri.parsePort(firstPort));
+    if (!_ports(rawPort)) throw const _BadLink();
     final hop =
-        q.get('mport') ??
+        _once(q, 'mport') ??
         (rawPort.contains(',') || rawPort.contains('-') ? rawPort : null);
+    if (hop != null && !_ports(hop)) throw const _BadLink();
 
     final insecure = q.flag('insecure', ['allowInsecure']);
     final pin = q.get('pinSHA256', ['pcs']);
     if (insecure && pin == null) issues.add(NodeIssue.insecureIgnored);
-    final finalmask = Json.map(Json.tryDecode(q.get('fm') ?? ''));
+    final finalmask = _mask(q);
 
     return _node(
       u,
@@ -410,6 +449,9 @@ abstract final class LinkParser {
         obfs: q.get('obfs'),
         obfsPassword: q.get('obfs-password', ['obfsPassword']),
         hopPorts: hop,
+        hopInterval: _limit(q, 'mportHopInt', 5, 86400),
+        upMbps: _limit(q, 'up', 0, 100000),
+        downMbps: _limit(q, 'down', 0, 100000),
       ),
       StreamSettings(
         network: TransportType.hysteria,
@@ -428,11 +470,74 @@ abstract final class LinkParser {
     );
   }
 
+  static String? _once(QueryParams q, String name) {
+    final values = q.takeAll(name);
+    if (values.isEmpty) return null;
+    if (values.length > 1 || values.single.trim().isEmpty) {
+      throw const _BadLink();
+    }
+    return values.single.trim();
+  }
+
+  static int? _limit(QueryParams q, String key, int min, int max) {
+    final raw = _once(q, key);
+    if (raw == null) return null;
+    final n = int.tryParse(raw);
+    if (n == null || n < min || n > max || '$n' != raw) throw const _BadLink();
+    return n;
+  }
+
+  static bool _ports(String raw) {
+    if (raw.length > 2048) return false;
+    var count = 0;
+    for (final item in raw.split(',')) {
+      if (!RegExp(r'^[1-9][0-9]{0,4}(?:-[1-9][0-9]{0,4})?$').hasMatch(item)) {
+        return false;
+      }
+      final range = item.split('-');
+      final start = int.parse(range.first);
+      final end = int.parse(range.last);
+      count += end - start + 1;
+      if (end > 65535 || start > end || count > 65535) return false;
+    }
+    return true;
+  }
+
+  // Ошибка формы fm раньше обнаруживалась только при генерации конфига
+  // Hysteria2 / mKCP. У старых ссылок встречается и не-JSON маркер
+  // fm. Как прежде, он лишь запрещает подмешивать свой Fragment и Mux.
+  static Map<String, Object?>? _mask(QueryParams q) {
+    final raw = _once(q, 'fm');
+    if (raw == null) return null;
+    if (!raw.startsWith('{') && !raw.startsWith('[')) return null;
+    final map = Json.map(Json.tryDecode(raw));
+    if (map == null ||
+        map.containsKey('quicParams') && map['quicParams'] is! Map) {
+      throw const _BadLink();
+    }
+    for (final field in const ['udp', 'tcp']) {
+      if (!map.containsKey(field)) continue;
+      final masks = map[field];
+      if (masks is! List<Object?> || masks.length > 256) throw const _BadLink();
+      for (final mask in masks) {
+        if (mask is! Map<Object?, Object?> ||
+            mask['type'] is! String ||
+            (mask['type']! as String).trim().isEmpty ||
+            mask.containsKey('settings') && mask['settings'] is! Map) {
+          throw const _BadLink();
+        }
+      }
+    }
+    return map;
+  }
+
   // ------------------------------------------------------------ WireGuard
 
   static LinkNode _wireguard(String link) {
     final u = _uri(link);
     final q = u.query;
+    final allowed = _once(q, 'allowedIPs');
+    final dns = _once(q, 'dns');
     final reserved = <int>[];
     for (final s in q.list('reserved')) {
       final v = int.tryParse(s);
@@ -447,6 +552,10 @@ abstract final class LinkParser {
         publicKey: _required(q.get('publickey', ['publicKey', 'public_key'])),
         preSharedKey: q.get('presharedkey', ['preSharedKey', 'psk']),
         addresses: [...q.list('address'), ...q.list('ip')],
+        allowedIPs: allowed == null
+            ? const []
+            : WireguardConfig.allowedIPs(allowed),
+        dns: dns == null ? const [] : WireguardConfig.dns(dns),
         reserved: reserved,
         mtu: q.integer('mtu'),
         keepAlive: q.integer('keepalive') ?? q.integer('keepAlive'),
@@ -551,10 +660,12 @@ abstract final class LinkParser {
       serviceName = path;
       path = null;
     }
+    final ws = _wsQuery(network, q, q.get('host'));
     final stream = StreamSettings(
       network: network,
       security: security,
-      host: q.get('host'),
+      host: ws.host,
+      wsHeaders: ws.headers,
       path: path,
       serviceName: serviceName,
       authority: q.get('authority'),
@@ -563,10 +674,85 @@ abstract final class LinkParser {
       seed: q.get('seed'),
       heartbeatPeriod: q.integer('heartbeatPeriod'),
       xhttpExtra: Json.map(Json.tryDecode(q.get('extra') ?? '')),
-      finalmask: Json.map(Json.tryDecode(q.get('fm') ?? '')),
+      finalmask: _mask(q),
     );
     _checkStream(stream, issues);
     return stream;
+  }
+
+  // В URL значение headers уже декодировано ровно один раз в QueryParams.
+  // В остальных транспортах это неизвестный параметр. Никогда не превращаем
+  // его в заголовок запроса подписки или другого транспорта.
+  static ({String? host, WebSocketHeaders? headers}) _wsQuery(
+    TransportType network,
+    QueryParams q,
+    String? host,
+  ) {
+    if (network != TransportType.ws) return (host: host, headers: null);
+    final values = q.takeAll('headers');
+    if (values.isEmpty) return (host: host, headers: null);
+    if (values.length != 1 || q.takeAll('host').length > 1) {
+      throw const _BadLink();
+    }
+    return _wsMap(values.single, host);
+  }
+
+  static ({String? host, WebSocketHeaders? headers}) _wsMap(
+    Object? input,
+    String? explicitHost,
+  ) {
+    if (input is String && input.length > 2048) throw const _BadLink();
+    final source = input is String ? _uniqueObject(input) : input;
+    var host = explicitHost;
+    if (host != null && RegExp(r'[\x00-\x20\x7f]').hasMatch(host)) {
+      throw const _BadLink();
+    }
+    if (source is! Map<String, Object?> ||
+        source.isEmpty ||
+        source.length > 6) {
+      throw const _BadLink();
+    }
+    final fields = <String, Object?>{};
+    for (final entry in source.entries) {
+      if (entry.key.toLowerCase() == 'host') {
+        // Xray 26.11.9 принимает Host в старой форме, но рекомендует
+        // переносить его в wsSettings.host. Два источника дают неоднозначность.
+        final value = entry.value;
+        if (host != null ||
+            value is! String ||
+            !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$').hasMatch(value)) {
+          throw const _BadLink();
+        }
+        host = value;
+      } else {
+        fields[entry.key] = entry.value;
+      }
+    }
+    final headers = WebSocketHeaders.checked(fields);
+    if (headers == null && fields.isNotEmpty) throw const _BadLink();
+    return (host: host, headers: headers);
+  }
+
+  // Обычный jsonDecode оставляет последнее значение при совпадении ключей.
+  // Считаем прочитанные пары до и после сборки всех объектов, включая
+  // вложенный словарь headers внутри VMess. Сам текст ошибки не возвращаем.
+  static Map<String, Object?> _uniqueObject(String raw) {
+    var read = 0;
+    var kept = 0;
+    try {
+      final Object? result = jsonDecode(
+        raw,
+        reviver: (key, value) {
+          if (key is String) read++;
+          if (value is Map) kept += value.length;
+          return value;
+        },
+      );
+      if (result is Map<String, Object?> && read == kept) return result;
+    } on FormatException {
+      throw const _BadLink();
+    }
+    throw const _BadLink();
   }
 
   static void _checkStream(StreamSettings s, List<NodeIssue> issues) {
@@ -676,8 +862,8 @@ abstract final class LinkParser {
 
   /// Пустое имя → «адрес:порт», чтобы в списке было что показать.
   static String _nameOr(String? name, String host, int port) {
-    final n = name?.trim() ?? '';
-    if (n.isNotEmpty) return name!;
+    final title = name == null ? '' : ServerDescription.title(name);
+    if (title.trim().isNotEmpty) return title;
     return host.contains(':') ? '[$host]:$port' : '$host:$port';
   }
 }

@@ -41,7 +41,7 @@ class ServerName extends StatelessWidget {
     if (section) label = label.replaceAll(_arrows, '').trim();
     if (parsed.countryCodes.isEmpty) {
       return Text(
-        label.isEmpty ? name : label,
+        label.isEmpty ? parsed.display : label,
         maxLines: maxLines,
         overflow: maxLines == null ? null : TextOverflow.ellipsis,
       );
@@ -65,7 +65,7 @@ class ServerName extends StatelessWidget {
       ),
       maxLines: maxLines,
       overflow: maxLines == null ? null : TextOverflow.ellipsis,
-      semanticsLabel: name,
+      semanticsLabel: parsed.display,
     );
   }
 }
