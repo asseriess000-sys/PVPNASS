@@ -1,5 +1,7 @@
 package online.pvpnass.client
 
+import java.net.InetAddress
+
 // В прошивке может быть недоступна служба уведомлений. Не маскируем
 // фатальные ошибки VM и не перехватываем ошибку самого startForeground.
 internal inline fun refreshNotification(update: () -> Unit): Boolean = try {
@@ -17,10 +19,72 @@ internal const val PROFILE_REVISION = 1
 internal fun canRestoreProfile(node: Long, revision: Int) =
     node >= 0 && revision == PROFILE_REVISION
 
+// Восстановление всегда относится к сохранённому VPN. Для остановки
+// важен запущенный сеанс, даже если пользователь уже сменил настройку.
+internal fun targetProxy(action: String, pendingMode: String?, activeProxy: Boolean) = when (action) {
+    "connect" -> pendingMode == "proxy"
+    "stop" -> activeProxy
+    else -> false
+}
+
+internal fun isActivePhase(phase: Any?) = phase == "connecting" ||
+    phase == "connected" || phase == "disconnecting"
+
+// Короткий успешный start сам по себе ещё не доказывает восстановление.
+// Иначе «запуск → счётчики недоступны» повторяется без верхней границы.
+internal class RecoveryBudget {
+    private var failures = 0
+    private var retryAt = 0L
+    private var startedAt: Long? = null
+    val pending get() = startedAt == null && failures > 0
+
+    fun started(now: Long) {
+        startedAt = now
+        retryAt = 0
+    }
+
+    fun healthy(now: Long) {
+        if (now - (startedAt ?: return) >= 30_000L) failures = 0
+    }
+
+    fun failed(now: Long): Boolean {
+        startedAt = null
+        if (++failures > 4) return false
+        retryAt = now + (1000L shl (failures - 1))
+        return true
+    }
+
+    fun delay(now: Long) = (retryAt - now).coerceAtLeast(0L)
+}
+
+// Плитка и уведомление могут остановить VPN, когда Flutter уже получил
+// подтверждение остановки для смены сервера. Не исполняем старый запрос.
+internal class StopGeneration {
+    private val counter = java.util.concurrent.atomic.AtomicLong()
+    val current get() = counter.get()
+    fun stop(managed: Boolean) { if (!managed) counter.incrementAndGet() }
+    fun accepts(epoch: Long?) = epoch == null || epoch == current
+}
+
+internal fun validPolicy(mtu: Int, mode: String, apps: List<String>, own: String): Boolean {
+    if (mtu !in setOf(1280, 1380, 1400, 1420, 1500) || apps.any { it.isBlank() || it == own }) {
+        return false
+    }
+    return when (mode) {
+        "all" -> apps.isEmpty()
+        "allow" -> apps.isNotEmpty()
+        "deny" -> true
+        else -> false
+    }
+}
+
 // Во время короткого подбора мобильного выхода не ждём очередного
 // обновления уведомления. При погашенном экране экономим батарею.
 internal fun sampleInterval(visible: Boolean, interactive: Boolean, speed: Boolean,
     selecting: Boolean = false, watching: Boolean = false): Long = when {
+    // В мобильной группе мост ждёт 6 с и отбрасывает попытку старше
+    // 12 с. Обычный фоновый интервал 15 с пропускал это окно целиком.
+    !interactive && selecting -> 6L
     !interactive -> 15L
     visible -> 1L
     selecting -> 2L
@@ -57,21 +121,25 @@ internal class NetworkHandover<T : Any>(
     private val resume: () -> Unit,
     private val restart: () -> Unit,
 ) {
-    private data class Path<T>(val network: T, val cellular: Boolean)
+    private data class Path<T>(
+        val network: T,
+        val cellular: Boolean,
+        val addresses: Set<InetAddress> = emptySet(),
+    )
     private var current: Path<T>? = null
     private var settled: Path<T>? = null
     val cellular get() = settled?.cellular == true
     val network get() = settled?.network
     val currentNetwork get() = current?.network
-    val ready get() = current != null && current == settled
+    val ready get() = !cold && current != null && current == settled
     private var cold = false
     private var revision = 0L
 
     // Снимок перед первым запуском, включая восстановление из плитки.
-    fun start(network: T, cellular: Boolean) {
+    fun start(network: T, cellular: Boolean, addresses: Set<InetAddress> = emptySet()) {
         revision++
         cold = false
-        current = Path(network, cellular)
+        current = Path(network, cellular, addresses)
         settled = current
         bind(network)
     }
@@ -87,18 +155,34 @@ internal class NetworkHandover<T : Any>(
 
     fun available(network: T) {
         if (current?.network == network) return
-        update(Path(network, cellular))
+        update(settled?.takeIf { it.network == network } ?: Path(network, cellular))
     }
 
     fun capabilities(network: T, cellular: Boolean) {
-        if (current?.network == network) update(Path(network, cellular))
+        val path = current?.takeIf { it.network == network } ?: return
+        update(path.copy(cellular = cellular))
+    }
+
+    // DHCP может поменять адрес, сохранив тот же Network. Сравниваем
+    // множества: перестановка адресов и первое сообщение не повод для рестарта.
+    fun addresses(network: T, addresses: Set<InetAddress>) {
+        val path = current?.takeIf { it.network == network } ?: return
+        if (addresses.isEmpty() || path.addresses == addresses) return
+        val next = path.copy(addresses = addresses)
+        if (!cold && path.addresses.isEmpty() && path == settled) {
+            current = next
+            settled = next
+        } else {
+            update(next)
+        }
     }
 
     // Если Android не прислал смену сети, восполняем её снимком из
     // очереди службы. Не отменяем уже идущий переход старым снимком.
     fun reconcile(network: T, cellular: Boolean) {
         if (current != null && current != settled) return
-        update(Path(network, cellular))
+        val known = (current ?: settled)?.takeIf { it.network == network }
+        update(known?.copy(cellular = cellular) ?: Path(network, cellular))
     }
 
     private fun update(next: Path<T>) {
@@ -125,7 +209,14 @@ internal class NetworkHandover<T : Any>(
         val ticket = ++revision
         current = null
         bind(null)
-        later { if (ticket == revision) waiting() }
+        later {
+            if (ticket == revision) {
+                // После долгой потери связи даже тот же Network может
+                // уже не обслуживать старые TCP и DNS-соединения.
+                cold = true
+                waiting()
+            }
+        }
     }
 
     fun reset() {

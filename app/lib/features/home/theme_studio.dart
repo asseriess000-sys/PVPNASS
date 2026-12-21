@@ -12,6 +12,7 @@ import 'package:pvpnass/features/home/studio_catalog.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/app_theme.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
+import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
@@ -263,6 +264,9 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     final preview = !dayPreview ? AppTheme.dark(draft) : AppTheme.light(draft);
     final labels = _catalog.labels;
     final accent = accentOf(draft);
+    final auraLayout = draft['layout'] != 'panels';
+    final showTimer = !auraLayout || draft['timer'] != 'off';
+    final showStatus = !auraLayout || draft['status'] != 'off';
     final alphaLabel = "${draft['transparency'] ?? 78}%";
     Widget heading(String text) => Padding(
       padding: const EdgeInsets.only(top: 18, bottom: 9),
@@ -349,7 +353,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     final motion =
         ref.watch(optionProvider('ui.motion')).value != 'off' &&
         !MediaQuery.disableAnimationsOf(context) &&
-        ref.watch(optionProvider('ui.glass')).value != 'low';
+        ref.watch(glassQualityProvider) != GlassQuality.low;
     final tabs = [
       l.studioGallery,
       l.studioPalette,
@@ -739,14 +743,14 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           'aura': l.auraStyle,
           'panels': l.flatLayout,
         }),
-        if (draft['layout'] != 'panels')
+        if (auraLayout)
           for (final option in {
             'logo': l.displayLogo,
             'timer': l.displayTimer,
             'status': l.studioHidden,
             'hint': l.displayInfo,
             'subscription': l.displaySub,
-            'traffic': l.displayTraffic,
+            if (draft['subscription'] != 'off') 'traffic': l.displayTraffic,
           }.entries)
             SwitchListTile(
               title: Text(option.value),
@@ -769,12 +773,14 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
               ),
           ],
         ),
-        heading(l.studioTimer),
-        choices('clock', 'normal', {
-          'normal': l.listRegular,
-          'tech': l.studioDigital,
-          'thin': l.studioThin,
-        }),
+        if (showTimer) ...[
+          heading(l.studioTimer),
+          choices('clock', 'normal', {
+            'normal': l.listRegular,
+            'tech': l.studioDigital,
+            'thin': l.studioThin,
+          }),
+        ],
       ],
       if (tab == 1) ...[
         heading(l.themeAccent),
@@ -811,14 +817,15 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             ),
           ],
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(l.themeBlack),
-          value: draft['black'] == 'on',
-          onChanged: (v) => setState(() => draft['black'] = v ? 'on' : 'off'),
-        ),
+        if (!dayPreview)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.themeBlack),
+            value: draft['black'] == 'on',
+            onChanged: (v) => setState(() => draft['black'] = v ? 'on' : 'off'),
+          ),
         colorRow('onColor', l.studioSignal),
-        colorRow('statusColor', l.studioStatus),
+        if (auraLayout && showStatus) colorRow('statusColor', l.studioStatus),
       ],
       if (tab == 2) ...[
         heading(l.studioPanel),
@@ -829,23 +836,28 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           'minimal': l.studioMinimal,
         }),
         if ((draft['card'] ?? 'liquid') == 'liquid') ...[
-          heading(l.studioOpacity),
-          Slider(
-            min: 0,
-            max: 100,
-            divisions: 100,
-            value: double.tryParse(draft['transparency'] ?? '') ?? 78,
-            label: alphaLabel,
-            onChanged: (v) =>
-                setState(() => draft['transparency'] = v.round().toString()),
-          ),
+          // Прячем только неактивные настройки, сохраняя значения в черновике.
+          if (draft['blur'] != 'off' || draft['transparency'] == '0') ...[
+            heading(l.studioOpacity),
+            Slider(
+              min: 0,
+              max: 100,
+              divisions: 100,
+              value: double.tryParse(draft['transparency'] ?? '') ?? 78,
+              label: alphaLabel,
+              onChanged: (v) =>
+                  setState(() => draft['transparency'] = v.round().toString()),
+            ),
+          ],
+          if (draft['transparency'] != '0')
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l.studioBlur),
+              value: draft['blur'] == 'off',
+              onChanged: (v) =>
+                  setState(() => draft['blur'] = v ? 'off' : 'on'),
+            ),
         ],
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(l.studioBlur),
-          value: draft['blur'] == 'off',
-          onChanged: (v) => setState(() => draft['blur'] = v ? 'off' : 'on'),
-        ),
         heading(l.studioRounding),
         choices('radius', 'round', {
           'sharp': l.studioSquare,
@@ -1097,7 +1109,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (draft['timer'] != 'off')
+                        if (showTimer)
                           Text(
                             '00:00:00',
                             style: clockStyle(
@@ -1119,11 +1131,11 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        if (draft['status'] != 'off')
+                        if (showStatus)
                           Text(
                             previewLabel,
                             style: preview.textTheme.bodySmall?.copyWith(
-                              color: phase == 'on'
+                              color: auraLayout && phase == 'on'
                                   ? studioColor(
                                       draft,
                                       'statusColor',
@@ -1206,7 +1218,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                                       child: Column(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          if (draft['timer'] != 'off')
+                                          if (showTimer)
                                             Text(
                                               '00:00:00',
                                               style: clockStyle(

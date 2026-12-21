@@ -201,6 +201,25 @@ class _Lip extends CustomPainter {
       old.opaque != opaque;
 }
 
+/// При нулевой длительности AnimatedSize может запросить повторную
+/// разметку во время самой разметки. Показываем новый размер сразу.
+class MotionSize extends StatelessWidget {
+  const MotionSize({required this.duration, required this.child, super.key});
+
+  final Duration duration;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.disableAnimationsOf(context)
+      ? child
+      : AnimatedSize(
+          duration: duration,
+          alignment: Alignment.topCenter,
+          curve: Curves.easeOutCubic,
+          child: child,
+        );
+}
+
 /// Короткое появление содержимого поверх непрерывного движения фона.
 class Reveal extends ConsumerWidget {
   const Reveal({required this.child, this.back = false, super.key});

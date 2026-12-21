@@ -123,7 +123,7 @@ abstract final class ImportService {
     if (_isHttpUrl(text)) return ImportSubscriptions([SubscriptionLink(text)]);
     final scheme = LinkParser.schemeOf(text);
     final lines = text
-        .split(RegExp(r'\r?\n'))
+        .split(RegExp(r'\r\n?|\n'))
         .map((l) => l.trim())
         .where((l) => l.isNotEmpty)
         .toList();

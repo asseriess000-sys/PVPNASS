@@ -28,7 +28,8 @@ class PvpnVpnService : VpnService() {
     private var bindingFailed = false
     private var saved = false
     private var lastRouteStatus = ""
-    private var attempts = 0
+    private var recovery = RecoveryBudget()
+    private var sessionEpoch = 0L
     private var lastNotification: List<Any?>? = null
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val cm by lazy { getSystemService(ConnectivityManager::class.java) }
@@ -44,10 +45,10 @@ class PvpnVpnService : VpnService() {
             show()
         },
         resume = {
-            if (!coreRunning || attempts > 0) scheduleRestart(0)
+            if (!coreRunning || recovery.pending) scheduleRestart()
             else if (retry?.isDone != false) reportAfterReturn()
         },
-        restart = { scheduleRestart(0) },
+        restart = { scheduleRestart() },
     )
     private fun cellular(caps: NetworkCapabilities?) = isCellularPath(
         caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true,
@@ -61,6 +62,10 @@ class PvpnVpnService : VpnService() {
         }.getOrDefault(false)
     }
 
+    private fun LinkProperties.usableAddresses() = linkAddresses.map { it.address }
+        .filterNot { it.isLinkLocalAddress || it.isLoopbackAddress || it.isAnyLocalAddress }
+        .toSet()
+
     // На некоторых прошивках default callback остаётся на VPN, пока
     // меняется физическая сеть. Проверка не открывает сетевых соединений.
     // Обычно нужен один вызов activeNetwork раз в несколько секунд.
@@ -68,12 +73,20 @@ class PvpnVpnService : VpnService() {
     private fun checkPath() {
         val now = SystemClock.elapsedRealtime()
         if (now < nextPathCheck) return
+        val refreshAddresses = nextPathCheck == 0L
         nextPathCheck = now + 2500
         val current = networks.currentNetwork
         if (bindingFailed) bindPath(current)
         try {
             val active = cm.activeNetwork
-            if (current != null && active == current) return
+            if (current != null && active == current) {
+                // После сна прошивка может пропустить onLinkPropertiesChanged.
+                // Не опрашиваем список адресов на каждом отсчёте скорости.
+                if (refreshAddresses) cm.getLinkProperties(current)?.let {
+                    networks.addresses(current, it.usableAddresses())
+                }
+                return
+            }
             fun physical(n: Network): NetworkCapabilities? =
                 cm.getNetworkCapabilities(n)?.takeIf {
                     it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
@@ -121,6 +134,12 @@ class PvpnVpnService : VpnService() {
                 if (vpn) networks.lost(n) else networks.capabilities(n, mobile)
             }
         }
+        override fun onLinkPropertiesChanged(n: Network, properties: LinkProperties) {
+            val addresses = properties.usableAddresses()
+            worker.execute {
+                if (watcher === this && tun != null) networks.addresses(n, addresses)
+            }
+        }
         override fun onLost(n: Network) {
             worker.execute { if (watcher === this && tun != null) networks.lost(n) }
         }
@@ -137,6 +156,12 @@ class PvpnVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android может прислать запрос Always-on, когда пользователь уже
+        // запустил локальные порты. Не забираем их запрос и не гасим сеанс.
+        if (VpnState.proxyOnly) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         // START_STICKY может доставить пустой Intent после выгрузки
         // процесса. Не восстанавливаем явно выключенное подключение.
         if (intent == null && !LastSession.prefs(this).getBoolean("active", false)) {
@@ -144,6 +169,8 @@ class PvpnVpnService : VpnService() {
             return START_NOT_STICKY
         }
         if (intent?.action == "stop") {
+            VpnState.stops.stop(intent.getBooleanExtra("managed", false))
+            LastSession.prefs(this).edit().putBoolean("active", false).apply()
             worker.execute { finishSession(null, startId) }
             return START_NOT_STICKY
         }
@@ -154,6 +181,10 @@ class PvpnVpnService : VpnService() {
         val fresh = if (intent?.action == "connect") VpnState.pending.also {
             VpnState.pending = null
         } else null
+        val epoch = intent?.getLongExtra("stopEpoch", VpnState.stops.current) ?: VpnState.stops.current
+        // Резервируем сеанс на основном потоке и при запуске с плитки.
+        // Иначе Flutter может успеть запустить прокси до первого шага worker.
+        if (!VpnState.active) VpnState.emit("connecting", fresh)
         try {
             startForeground(1, notification(fresh))
         } catch (_: Exception) {
@@ -162,8 +193,17 @@ class PvpnVpnService : VpnService() {
             return START_NOT_STICKY
         }
         worker.execute {
-            if (request != null) return@execute
+            if (request != null) {
+                lastNotification = null
+                show()
+                return@execute
+            }
+            if (!VpnState.stops.accepts(epoch)) {
+                finishSession(null, startId)
+                return@execute
+            }
             try {
+                sessionEpoch = epoch
                 check(intent?.action != "connect" || fresh != null)
                 val r = fresh ?: LastSession.read(this)
                 request = r
@@ -171,26 +211,27 @@ class PvpnVpnService : VpnService() {
                 show()
                 check(prepare(this) == null)
                 VpnState.assets(this)
+                val policy = AndroidPolicy.from(r, packageName)
                 prepared = requireNotNull(Bridge.prepare(r.getString("config")))
-                val mtu = r.optInt("mtu", 1500)
-                require(mtu in setOf(1280, 1380, 1400, 1420, 1500))
+                val mtu = policy.mtu
                 val builder = Builder().setSession("PVPNASS").setMtu(mtu)
                     .addAddress("172.19.0.1", 30).addAddress("fdfe:dcba:9876::1", 126)
                     .addRoute("0.0.0.0", 0).addRoute("::", 0).addDnsServer("172.19.0.2")
                     .setConfigureIntent(openApp())
                 if (Build.VERSION.SDK_INT >= 29) builder.setMetered(r.optBoolean("metered", false))
-                val apps = r.getJSONArray("packages")
-                val only = r.getString("mode") == "allow"
-                // Нельзя смешивать два списка или оставлять пустой allow (это означает «все»).
-                require(!only || apps.length() > 0)
+                val only = policy.mode == "allow"
                 if (!only) builder.addDisallowedApplication(packageName)
-                for (i in 0 until apps.length()) {
-                    val id = apps.getString(i)
-                    require(id != packageName)
+                for (id in policy.apps) {
                     if (only) builder.addAllowedApplication(id)
                     else builder.addDisallowedApplication(id)
                 }
+                if (!VpnState.stops.accepts(epoch)) return@execute
                 tun = checkNotNull(builder.establish())
+                VpnState.protectionStatus = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        mapOf("alwaysOn" to isAlwaysOn, "lockdown" to isLockdownEnabled)
+                    } else null
+                }
                 startTime = SystemClock.elapsedRealtime()
                 // Сначала регистрируем наблюдение: потеря сети между снимком
                 // и стартом Xray иначе останется незамеченной. Собственное
@@ -204,7 +245,9 @@ class PvpnVpnService : VpnService() {
                     caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
                     networks.startOffline()
                 } else {
-                    networks.start(initial, cellular(caps))
+                    val addresses = runCatching { cm.getLinkProperties(initial)?.usableAddresses() }
+                        .getOrNull().orEmpty()
+                    networks.start(initial, cellular(caps), addresses)
                     runCore()
                 }
                 VpnState.refreshStats = { worker.execute {
@@ -247,17 +290,19 @@ class PvpnVpnService : VpnService() {
     }
 
     private fun runCore() {
+        if (!VpnState.stops.accepts(sessionEpoch)) return
         val mode = currentGroupMode()
         checkNotNull(prepared).start(tun!!.fd.toLong(),
             mode != GroupMode.PROVIDER, mode == GroupMode.WATCH_PROVIDER)
         coreRunning = true
+        if (!VpnState.stops.accepts(sessionEpoch)) return
         // Ожидание сети не должно затереть последнюю рабочую сессию.
         if (!saved) {
             LastSession.save(this, checkNotNull(request))
             saved = true
         }
-        attempts = 0
         lastTime = SystemClock.elapsedRealtime()
+        recovery.started(lastTime)
         lastRouteStatus = ""
         updateRouteStatus()
         lastUp = 0
@@ -268,12 +313,18 @@ class PvpnVpnService : VpnService() {
     }
 
     // Держим исходный TUN открытым при смене сети. Ядро работает с дубликатом.
-    private fun scheduleRestart(delay: Long) {
+    private fun retryFailure() {
+        if (recovery.failed(SystemClock.elapsedRealtime())) scheduleRestart()
+        else finishSession("connectionLost")
+    }
+
+    private fun scheduleRestart() {
         retry?.cancel(false)
+        if (!VpnState.stops.accepts(sessionEpoch)) return
         VpnState.emit("connecting", request, seconds = elapsed())
         show()
         retry = worker.schedule({
-            if (tun != null && networks.ready) {
+            if (tun != null && networks.ready && VpnState.stops.accepts(sessionEpoch)) {
                 try {
                     if (coreRunning) {
                         coreRunning = false
@@ -281,11 +332,10 @@ class PvpnVpnService : VpnService() {
                     }
                     runCore()
                 } catch (_: Exception) {
-                    if (++attempts >= 4) finishSession("connectionLost")
-                    else scheduleRestart(1000L shl attempts)
+                    retryFailure()
                 }
             }
-        }, delay, TimeUnit.MILLISECONDS)
+        }, recovery.delay(SystemClock.elapsedRealtime()), TimeUnit.MILLISECONDS)
     }
 
     // В фоне остаётся контроль ядра. Секунды и скорость считаем по
@@ -301,6 +351,7 @@ class PvpnVpnService : VpnService() {
                     return@schedule
                 }
                 report()
+                if (tun == null) return@schedule
                 val watching = lastRouteStatus != "provider"
                 if (watching) updateRouteStatus()
                 sampleIn(sampleInterval(VpnState.visible, power.isInteractive,
@@ -316,10 +367,10 @@ class PvpnVpnService : VpnService() {
         val up = Bridge.queryStats(true)
         val down = Bridge.queryStats(false)
         if (up < 0 || down < 0) {
-            attempts = 1
-            scheduleRestart(1000)
+            retryFailure()
             return
         }
+        recovery.healthy(now)
         fun rate(delta: Long) = delta.coerceAtLeast(0) * 1000 / (now - lastTime).coerceAtLeast(1) / 1024
         val u = rate(up - lastUp)
         val d = rate(down - lastDown)
@@ -333,6 +384,7 @@ class PvpnVpnService : VpnService() {
 
     private fun release() {
         VpnState.refreshStats = null
+        VpnState.protectionStatus = null
         lastNotification = null
         tick?.cancel(false)
         retry?.cancel(false)
@@ -340,7 +392,7 @@ class PvpnVpnService : VpnService() {
         watcher = null
         saved = false
         coreRunning = false
-        attempts = 0
+        recovery = RecoveryBudget()
         networks.reset()
         nextPathCheck = 0
         bindingFailed = false
@@ -354,6 +406,7 @@ class PvpnVpnService : VpnService() {
     }
 
     private fun finishSession(error: String?, id: Int? = null) {
+        if (request == null && VpnState.proxyOnly) return
         val old = request
         VpnState.emit("disconnecting", old)
         release()
@@ -364,7 +417,11 @@ class PvpnVpnService : VpnService() {
         else VpnState.emit("error", old, error)
     }
 
-    override fun onRevoke() { worker.execute { finishSession("permissionDenied") } }
+    override fun onRevoke() {
+        if (VpnState.proxyOnly) return
+        VpnState.stops.stop(managed = false)
+        worker.execute { finishSession("permissionDenied") }
+    }
     override fun onDestroy() {
         worker.execute {
             if (request != null) {
@@ -390,33 +447,5 @@ class PvpnVpnService : VpnService() {
         if (refreshNotification { notifications.notify(1, notification(request, up, down)) }) {
             lastNotification = next
         }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun notification(r: JSONObject?, up: Long? = null, down: Long? = null): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "vpn")
-            else Notification.Builder(this)
-        if (Build.VERSION.SDK_INT >= 31) {
-            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-        }
-        val stop = PendingIntent.getService(this, 1,
-            Intent(this, PvpnVpnService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
-        val status = if (VpnState.snapshot["phase"] == "connected") "on" else "busy"
-        val prefs = LastSession.prefs(this)
-        val server = if (prefs.getBoolean("android.showServer", true)) r?.optString("name") else null
-        val speed = if (up == null || !prefs.getBoolean("android.showSpeed", true)) r?.optString(status)
-            else r?.optString(status) + " · ↓ $down  ↑ $up " + r?.optString("unit")
-        val delay = if (prefs.getBoolean("android.showDelay", false))
-            r?.optString("delay")?.takeIf { it.isNotBlank() } else null
-        val text = listOfNotNull(speed, delay).joinToString(" · ")
-        builder.setSmallIcon(R.drawable.ic_vpn).setOnlyAlertOnce(true).setOngoing(true)
-            .setContentIntent(openApp()).setContentTitle(server ?: "PVPNASS")
-            .setContentText(text).setVisibility(Notification.VISIBILITY_SECRET)
-        if (r != null && status == "on" && prefs.getBoolean("android.showSwitch", true)) {
-            builder.addAction(R.drawable.ic_vpn, r.optString("change", getString(R.string.change_server)),
-                VpnWidget.shortcut(this, true))
-        }
-        if (r != null) builder.addAction(R.drawable.ic_vpn, r.getString("stop"), stop)
-        return builder.build()
     }
 }

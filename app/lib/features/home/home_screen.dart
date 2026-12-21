@@ -9,10 +9,12 @@ import 'package:pvpnass/data/settings/probe_settings.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/nodes/node_name.dart';
+import 'package:pvpnass/domain/settings/server_sort.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
+import 'package:pvpnass/features/home/automatic_choice.dart';
 import 'package:pvpnass/features/home/choose_server.dart';
 import 'package:pvpnass/features/home/connection_card.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
@@ -388,8 +390,10 @@ class _DashboardState extends ConsumerState<_Dashboard> {
 
   Future<void> _run(
     List<ServerNodeRow> targets,
-    Future<int?> Function(ServerNodeRow) measure,
-  ) async {
+    Future<int?> Function(ServerNodeRow) measure, {
+    Map<int, (int, DateTime)>? selection,
+    bool Function()? stillCurrent,
+  }) async {
     if (targets.isEmpty || _measuring) return;
     final l = AppLocalizations.of(context);
     final dao = ref.read(appDatabaseProvider).serverNodesDao;
@@ -407,6 +411,11 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     var answered = 0;
     Future<void> worker() async {
       while (mounted && batch == _batch && next < targets.length) {
+        if (stillCurrent?.call() == false) {
+          _cancel();
+          notice(context, l.pickOutdated);
+          return;
+        }
         final target = targets[next++];
         final current = _byId[target.id];
         final valid =
@@ -419,7 +428,10 @@ class _DashboardState extends ConsumerState<_Dashboard> {
           setState(() => _testing.add(target.id));
           final ms = await measure(target);
           if (!mounted || batch != _batch) return;
-          if (ms != null) answered++;
+          if (ms != null && ms > 0) {
+            answered++;
+            selection?[target.id] = (ms, DateTime.now());
+          }
         }
         setState(() {
           _testing.remove(target.id);
@@ -433,7 +445,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         List.generate(SessionEngine.probeLimit, (_) => worker()),
         eagerError: true,
       );
-      if (mounted && batch == _batch) {
+      if (mounted && batch == _batch && (selection == null || answered == 0)) {
         notice(
           context,
           answered == 0 ? l.pingNone : l.pingSummary(answered, _total),
@@ -578,11 +590,35 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         _tab >= customTabStart && selectedFolder == null) {
       _tab = 0;
     }
-    final sort = switch (ref.watch(optionProvider('ui.sort')).value) {
-      '1' => 1,
-      '2' => 2,
-      _ => 0,
-    };
+    final filteredSub = subs.where((s) => s.id == _group).firstOrNull;
+    // У единственной подписки нет кнопки фильтра. Её собственный порядок
+    // должен сохраняться и после удаления соседней подписки.
+    final sortSource = _group == -1 && sources.length == 1
+        ? subs.singleOrNull
+        : filteredSub;
+    final customSort = sortSource == null
+        ? null
+        : ServerSort.parse(
+            ref
+                .watch(
+                  optionProvider(ServerSort.forSubscription(sortSource.id)),
+                )
+                .value,
+          );
+    final sort =
+        customSort ??
+        ServerSort.parse(ref.watch(optionProvider(ServerSort.key)).value) ??
+        ServerSort.provider;
+    final preferJson =
+        ref.watch(optionProvider('vpn.useProfileRules')).value != 'off';
+    final automatic = AutomaticChoice(
+      current: current,
+      preferJson: preferJson,
+      runningProfile: active && engine is SessionEngine
+          ? engine.profileRules
+          : null,
+    );
+    final eligible = <ServerNodeRow>[];
     final options = <int, ServerGroup>{};
     final candidates = <ServerNodeRow>[];
     final targets = <ServerNodeRow>[];
@@ -590,7 +626,9 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       final first = group.first;
       if (_group != -1 && (first.subscriptionId ?? 0) != _group) continue;
       if (first.kind != NodeRows.kindServer) {
-        if (_tab == 0 && sort == 0 && _query.isEmpty) candidates.add(first);
+        if (_tab == 0 && sort == ServerSort.provider && _query.isEmpty) {
+          candidates.add(first);
+        }
         continue;
       }
       final variants = group.variants
@@ -614,6 +652,9 @@ class _DashboardState extends ConsumerState<_Dashboard> {
           )
           .toList();
       if (matches.isEmpty) continue;
+      if (automatic.candidate(group, matches) case final candidate?) {
+        eligible.add(candidate);
+      }
       if (_tab == 2) {
         matches.sort(
           (a, b) => (delay(a) ?? 0x7fffffff).compareTo(delay(b) ?? 0x7fffffff),
@@ -636,12 +677,12 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     final visible = candidates
         .where((r) => _tab != 2 || delay(r) != null)
         .toList();
-    if (sort != 0 || _tab == 2) {
+    if (sort != ServerSort.provider || _tab == 2) {
       final names = {
         for (final row in visible) row.id: _name(row.name).sortKey,
       };
       visible.sort((a, b) {
-        if (sort == 2 || _tab == 2) {
+        if (sort == ServerSort.latency || _tab == 2) {
           final d = (delay(a) ?? 0x7fffffff).compareTo(delay(b) ?? 0x7fffffff);
           if (d != 0) return d;
         }
@@ -649,38 +690,129 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       });
       if (_tab == 2 && visible.length > 5) visible.length = 5;
     }
-    ServerNodeRow? bestRow;
-    if (_tab >= 2) {
-      for (final item in targets) {
-        final ms = delay(item);
-        if (ms != null && ms < (delay(bestRow) ?? 0x7fffffff)) bestRow = item;
+    int? recent(ServerNodeRow row) =>
+        engine is! SessionEngine ||
+            AutomaticChoice.recent(row.lastDelayAt, DateTime.now())
+        ? delay(row)
+        : null;
+    final best = _tab >= 2 && !_measuring
+        ? automatic.best(eligible, recent)
+        : null;
+    final scope = (_group, _tab, _query, widget.listOpen);
+    Future<void> pick({ServerNodeRow? shortcut}) async {
+      if (!mounted || _measuring || _refreshing) return;
+      final db = ref.read(appDatabaseProvider);
+      final generations = {
+        for (final row in eligible)
+          row.subscriptionId: db.serverNodesDao.generation(row.subscriptionId),
+      };
+      bool valid() =>
+          mounted &&
+          scope == (_group, _tab, _query, widget.listOpen) &&
+          !_picking &&
+          TickerMode.valuesOf(context).enabled &&
+          engine.current.phase == phase &&
+          (active
+                  ? engine.current.nodeId
+                  : ref.read(selectedServerProvider).value) ==
+              selectedId &&
+          (ref.read(optionProvider('vpn.useProfileRules')).value != 'off') ==
+              preferJson &&
+          generations.entries.every(
+            (e) => db.serverNodesDao.generation(e.key) == e.value,
+          );
+      if (phase == VpnPhase.connecting || phase == VpnPhase.disconnecting) {
+        notice(context, l.swapBusy);
+        return;
+      }
+      if (!valid()) {
+        notice(context, l.pickOutdated);
+        return;
+      }
+      final compatible = eligible.where(automatic.supported).toList();
+      if (compatible.isEmpty) {
+        notice(context, l.pickNoCompatible);
+        return;
+      }
+      final fresh = <int, (int, DateTime)>{};
+      final remeasure = shortcut == null && !active;
+      if (remeasure) {
+        final batch = _batch + 1;
+        await _run(compatible, measure, selection: fresh, stillCurrent: valid);
+        if (!mounted || batch != _batch || fresh.isEmpty) return;
+      }
+      int? result(ServerNodeRow row) {
+        if (!remeasure) return recent(row);
+        final sample = fresh[row.id];
+        return sample != null &&
+                AutomaticChoice.recent(sample.$2, DateTime.now())
+            ? sample.$1
+            : null;
+      }
+
+      final winner = shortcut ?? automatic.best(compatible, result);
+      if (!context.mounted) return;
+      final ms = winner == null ? null : result(winner);
+      if (winner == null || ms == null) {
+        notice(context, active ? l.pickNoRecent : l.pickOutdated);
+        return;
+      }
+      Future<bool> stillCurrent() async {
+        final actual = await db.serverNodesDao.byId(winner.id);
+        return valid() &&
+            actual != null &&
+            actual.rawSource == winner.rawSource &&
+            actual.providerJson == winner.providerJson &&
+            inFolder(actual, _tab, ids) &&
+            (engine is! SessionEngine ||
+                AutomaticChoice.recent(actual.lastDelayAt, DateTime.now()) &&
+                    actual.lastDelayMs == ms);
+      }
+
+      try {
+        if (!await stillCurrent()) {
+          if (context.mounted) notice(context, l.pickOutdated);
+          return;
+        }
+        if (!context.mounted) return;
+        await chooseServer(context, ref, winner.id, () {
+          if (!mounted) return;
+          if (widget.listOpen) {
+            widget.closeServers();
+          } else {
+            notice(
+              context,
+              l.pickedServer(winner.name, ms),
+              kind: NoticeKind.success,
+            );
+          }
+        }, stillCurrent: stillCurrent);
+      } on Object {
+        if (context.mounted) {
+          notice(context, l.storageFailed, kind: NoticeKind.error);
+        }
       }
     }
-    final best = bestRow;
+
     final subscription = subs
         .where((s) => s.id == current?.subscriptionId)
         .firstOrNull;
-    final filteredSub = subs.where((s) => s.id == _group).firstOrNull;
     final shownSub = current == null
         ? (filteredSub ??
               (subs.length == 1 && _group != 0 ? subs.single : null))
         : subscription;
-    // Стрелка относится к показанной подписке. Когда карточки нет,
-    // сохраняем выбор источника и замер вручную добавленных серверов.
-    final refreshTargets = widget.listOpen
-        ? (filteredSub != null
-              ? [filteredSub]
-              : _group == 0
-              ? <SubscriptionRow>[]
-              : subs)
-        : shownSub != null
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final desktopListActions = wide && ref.watch(auraProvider);
+    // В заголовке списка фильтр важнее подписки на соседней карточке.
+    // Без фильтра на ПК сохраняем быстрое обновление выбранной подписки.
+    final useListSource = widget.listOpen || desktopListActions && _group != -1;
+    final refreshTargets = !useListSource && shownSub != null
         ? [shownSub]
         : _group == 0
         ? <SubscriptionRow>[]
         : filteredSub != null
         ? [filteredSub]
         : subs;
-    final wide = MediaQuery.sizeOf(context).width >= 900;
     final separate = widget.openServers != null;
     final homeOnly = separate && !widget.listOpen;
     final pingTargets = homeOnly
@@ -807,9 +939,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
           ? null
           : () => _run([current], measure),
       subscription: shownSub,
-      actions: wide && ref.watch(auraProvider)
-          ? const SizedBox.shrink()
-          : actions,
+      actions: desktopListActions ? const SizedBox.shrink() : actions,
       hasPendingAction: _measuring || _refreshing,
       delay: delay(current),
       balanced:
@@ -865,7 +995,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                   ),
                 ),
               ),
-              if (widget.listOpen || wide && ref.watch(auraProvider)) actions,
+              if (widget.listOpen || desktopListActions) actions,
               if (!wide && !widget.listOpen)
                 IconButton(
                   onPressed: () => setState(() => _filters = !_filters),
@@ -904,6 +1034,21 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                 onPressed: () => configureServerList(
                   context,
                   ref,
+                  subscription: sortSource,
+                  automatic:
+                      _picking ||
+                          _measuring ||
+                          _refreshing ||
+                          (best != null && recent(best) != null) ||
+                          targets.isEmpty
+                      ? null
+                      : (
+                          title: active ? l.bestMeasured : l.measureAndPick,
+                          hint: active
+                              ? l.pickRecentHint
+                              : l.measureAndPickHint,
+                          run: pick,
+                        ),
                   fast: _tab == 2,
                   available: available,
                   aura: ref.read(auraProvider),
@@ -1042,21 +1187,25 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     );
     final bestOption = SliverToBoxAdapter(
       child: Semantics(
-        hint: l.measuredHint,
+        hint: active ? null : l.measuredHint,
         child: ListTile(
           key: const Key('pick-best'),
           leading: Icon(Icons.bolt_rounded, color: theme.colorScheme.secondary),
           title: Text(l.bestMeasured),
-          subtitle: best == null ? null : ServerName(best.name, maxLines: 1),
+          subtitle: best == null
+              ? null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ServerName(best.name, maxLines: 1),
+                    if (active) Text(l.pickRecentHint),
+                  ],
+                ),
           trailing: best == null ? null : Text(l.delayValue(delay(best)!)),
           onTap: best == null || _measuring || _refreshing
               ? null
-              : () => chooseServer(
-                  context,
-                  ref,
-                  best.id,
-                  widget.listOpen ? widget.closeServers : null,
-                ),
+              : () => pick(shortcut: best),
         ),
       ),
     );

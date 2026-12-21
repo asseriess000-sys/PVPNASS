@@ -25,7 +25,7 @@ class MainActivity : FlutterActivity() {
     private var events: EventChannel.EventSink? = null
     private var navigation: MethodChannel? = null
     private var destination: String? = null
-    private val probeEpoch = java.util.concurrent.atomic.AtomicLong()
+    private var probeClient: ProbeClient? = null
     private var paths: ConnectivityManager.NetworkCallback? = null
 
     // Замеры работают и при выключенном VPN. Смена транспорта инвалидирует
@@ -39,8 +39,8 @@ class MainActivity : FlutterActivity() {
                     if (paths !== this || current == next ||
                         (lost != null && lost != current)) return@post
                     current = next
-                    cancelProbes()
                     events?.success(mapOf("pathChanged" to true))
+                    cancelProbes()
                 }
             }
             override fun onAvailable(n: Network) = changed(n)
@@ -51,8 +51,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun cancelProbes() {
-        probeEpoch.incrementAndGet()
-        Bridge.cancelProbes()
+        probeClient?.cancel()
     }
     override fun onStart() {
         super.onStart()
@@ -129,6 +128,16 @@ class MainActivity : FlutterActivity() {
                     Settings.Secure.ANDROID_ID), "model" to (Build.MANUFACTURER + " " + Build.MODEL),
                     "version" to Build.VERSION.RELEASE, "sdk" to Build.VERSION.SDK_INT.toString()))
                 "state" -> result.success(VpnState.snapshot)
+                // Эти данные нужны только открытому экрану доступа. Не шлём
+                // их каждую секунду в общий поток событий или в журнал.
+                "proxyAccess" -> result.success(
+                    if (VpnState.snapshot["phase"] == "connected") VpnState.proxyAccess else null)
+                "proxyShare", "proxyShareInfo" -> ProxyShare.handle(this, call, result)
+                "vpnProtection" -> VpnState.worker.execute {
+                    // При недоступной службе или отказе ОС статус неизвестен.
+                    val status = runCatching { VpnState.protectionStatus?.invoke() }.getOrNull()
+                    VpnState.main.post { result.success(status) }
+                }
                 "batterySettings" -> result.success(runCatching {
                     startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 }.isSuccess)
@@ -144,19 +153,32 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     } else result.notImplemented()
                 }
+                "validate" -> {
+                    val args = call.arguments as Map<*, *>
+                    val context = applicationContext
+                    VpnState.worker.execute {
+                        val error = AndroidPolicy.validate(context, JSONObject(args))
+                        VpnState.main.post { result.success(error) }
+                    }
+                }
                 "connect" -> {
-                    if (!VpnState.active && waiting == null) {
-                        waiting = JSONObject(call.arguments as Map<*, *>)
+                    val epoch = call.argument<Number>("stopEpoch")?.toLong()
+                    if (!VpnState.active && waiting == null && VpnState.stops.accepts(epoch)) {
+                        waiting = JSONObject(call.arguments as Map<*, *>).also {
+                            it.put("stopEpoch", VpnState.stops.current)
+                        }
                         VpnState.emit("connecting", waiting)
                         requestAccess()
-                    }
+                    } else events?.success(VpnState.snapshot + ("stopEpoch" to VpnState.stops.current))
                     result.success(null)
                 }
                 "stop" -> {
+                    val managed = call.argument<Boolean>("managed") == true
                     if (waiting != null || !VpnState.active) {
+                        VpnState.stops.stop(managed)
                         waiting = null
                         VpnState.emit("disconnected")
-                    } else VpnState.launch(this, "stop")
+                    } else VpnState.launch(this, "stop", managed)
                     result.success(null)
                 }
                 "clearProfile" -> {
@@ -187,19 +209,8 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "measure" -> {
-                    val ticket = probeEpoch.get()
-                    VpnState.probes.execute {
-                        val ms = runCatching {
-                            VpnState.assets(applicationContext)
-                            if (ticket != probeEpoch.get()) return@runCatching -1L
-                            Bridge.measureDelay(call.argument<String>("config")!!,
-                                call.argument<String>("tag")!!, call.argument<String>("method")!!,
-                                call.argument<String>("service")!!, call.argument<String>("mode")!!,
-                                call.argument<Boolean>("balanced")!!,
-                                call.argument<Int>("samples")!!.toLong(), call.argument<Int>("timeout")!!.toLong())
-                        }.getOrDefault(-1L)
-                        VpnState.main.post { result.success(if (ticket == probeEpoch.get()) ms else -1L) }
-                    }
+                    val client = probeClient ?: ProbeClient(applicationContext).also { probeClient = it }
+                    client.measure(call.arguments as Map<*, *>) { result.success(it) }
                 }
                 else -> result.notImplemented()
             }
@@ -218,7 +229,8 @@ class MainActivity : FlutterActivity() {
         ReleaseInstaller.detach(this)
         // Очередь пинга принадлежит окну. Не держим старые ядра замеров
         // после удаления задачи из недавних. Сам TUN принадлежит службе.
-        if (events != null && VpnState.sink === events) cancelProbes()
+        cancelProbes()
+        probeClient = null
         navigation?.setMethodCallHandler(null)
         navigation = null
         detach()
@@ -232,19 +244,26 @@ class MainActivity : FlutterActivity() {
     @Suppress("DEPRECATION")
     private fun requestAccess() {
         try {
-            val permission = VpnService.prepare(this)
+            val permission = if (waiting?.optString("mode") == "proxy") null else VpnService.prepare(this)
             if (permission != null) startActivityForResult(permission, 401)
             else if (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
                 !LastSession.prefs(this).getBoolean("asked", false)) {
                 LastSession.prefs(this).edit().putBoolean("asked", true).apply()
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 402)
-            } else startVpn()
+            } else startSession()
         } catch (_: Exception) { deny() }
     }
 
-    private fun startVpn() {
+    private fun startSession() {
         val r = waiting ?: return
+        val epoch = r.optLong("stopEpoch")
+        r.remove("stopEpoch")
+        if (!VpnState.stops.accepts(epoch)) {
+            waiting = null
+            events?.success(VpnState.snapshot + ("stopEpoch" to VpnState.stops.current))
+            return
+        }
         try {
             VpnState.pending = r
             VpnState.launch(this, "connect")
@@ -263,7 +282,7 @@ class MainActivity : FlutterActivity() {
         }
     }
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
-        if (code == 402) startVpn() else super.onRequestPermissionsResult(code, permissions, results)
+        if (code == 402) startSession() else super.onRequestPermissionsResult(code, permissions, results)
     }
 
     @Suppress("DEPRECATION")

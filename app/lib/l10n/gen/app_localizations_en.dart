@@ -10,6 +10,141 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get androidDnsAutomatic =>
+      'Automatic · Android resolves VPN server addresses';
+
+  @override
+  String get androidDnsResetHint =>
+      'Clear the direct DNS field and save to restore automatic selection.';
+
+  @override
+  String fillProfiles(int count) {
+    return 'Add missing JSON ($count)';
+  }
+
+  @override
+  String get fillExplanation =>
+      'Original links are kept. Automatic server groups appear as a separate option. Select a profile and reconnect to use it.';
+
+  @override
+  String get formatChange =>
+      'The provider changed the format and server list. Your saved links were kept.';
+
+  @override
+  String get reviewFormat => 'Check the response before refreshing manually.';
+
+  @override
+  String get inspectSubscription => 'Check without saving';
+
+  @override
+  String get inspectNote =>
+      'Uses your current settings to fetch the subscription. Saved servers and rules stay unchanged.';
+
+  @override
+  String inspectStored(Object profiles, Object rules, Object total) {
+    return 'On device • Servers $total · JSON $profiles · Rules $rules';
+  }
+
+  @override
+  String inspectResponse(Object profiles, Object rules, Object total) {
+    return 'Panel response • Servers $total · JSON $profiles · Rules $rules';
+  }
+
+  @override
+  String inspectSupplement(Object count) {
+    return 'Additional request • $count JSON';
+  }
+
+  @override
+  String get inspectNotFound =>
+      'No JSON profiles in the additional response. Ask your provider to check the subscription URL and format for PVPNASS.';
+
+  @override
+  String get inspectLinks =>
+      'Only links were received. Ask your provider for an Xray JSON subscription to get their routing rules.';
+
+  @override
+  String inspectMetadata(Object hwid, Object refill) {
+    return 'Active HWID in response — $hwid. Traffic reset date — $refill.';
+  }
+
+  @override
+  String get inspectYes => 'present';
+
+  @override
+  String get inspectNo => 'absent';
+
+  @override
+  String inspectFormat(Object format) {
+    return 'Primary response • $format';
+  }
+
+  @override
+  String get inspectPlain => 'Link list';
+
+  @override
+  String get inspectRulesDisabled =>
+      'JSON rules are disabled in routing settings.';
+
+  @override
+  String get inspectChange =>
+      'To apply the new profiles, tap Refresh and reconnect.';
+
+  @override
+  String get androidAppsNoMatches =>
+      'No apps found. Change your search or show system apps.';
+
+  @override
+  String get androidAppsUnavailable =>
+      'Could not load the app list. Try refreshing it or go back to keep your settings.';
+
+  @override
+  String get androidAppsMissing =>
+      'Android did not return some selected packages. Refresh the list or uncheck them to remove them from this rule.';
+
+  @override
+  String get swapQueued => 'Waiting to switch servers';
+
+  @override
+  String get swapInvalid =>
+      'Profile validation failed. The current connection is unchanged.';
+
+  @override
+  String get preparedJson => 'Configuration for Xray';
+
+  @override
+  String get generatedFromLink =>
+      'The provider sent a link. DNS and routes come from your app settings.';
+
+  @override
+  String get preparedJsonInfo =>
+      'Preview for the next connection. The app supplies inbounds and service settings.';
+
+  @override
+  String get previewPorts =>
+      'Example ports. The app picks available ports at connection time.';
+
+  @override
+  String get damagedRefresh =>
+      'Some entries are invalid. Your previous subscription was kept.';
+
+  @override
+  String invalidEntries(Object positions) {
+    return 'Check entries numbered $positions.';
+  }
+
+  @override
+  String get damagedAction =>
+      'Check the format with your provider, then refresh again.';
+
+  @override
+  String get partialProfile => 'Some entries were skipped.';
+
+  @override
+  String get previewFailed =>
+      'Could not prepare the profile. Check routing settings and JSON format.';
+
+  @override
   String scalePercent(int value) {
     return 'Text size · $value%';
   }
@@ -125,10 +260,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mobileMtu => 'Tunnel packet size (MTU)';
-
-  @override
-  String get localOptionsHint =>
-      'Local rules apply on the next connection. The subscription JSON takes priority.';
 
   @override
   String get systemInstaller => 'Android installer';
@@ -373,6 +504,87 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selTitle => 'Selectors';
 
   @override
+  String get selProfiles => 'Routing profiles';
+
+  @override
+  String get selSaveSet => 'Save current rules as a profile';
+
+  @override
+  String get selSavedSets => 'Saved on this device';
+
+  @override
+  String get selSetName => 'Profile name';
+
+  @override
+  String get selOverwrite => 'Overwrite the saved profile?';
+
+  @override
+  String get selSetSaved => 'Profile saved';
+
+  @override
+  String get selSetLimit =>
+      'Save up to 12 profiles, 4 MB in total. Replace an existing profile or delete one.';
+
+  @override
+  String get selFileScope =>
+      'The file includes site and IP lists, actions, order and enabled states. Profile names, group names and server details stay on this device. Choose separate servers again on import.';
+
+  @override
+  String get selFileInvalid =>
+      'Choose a PVPNASS routing file up to 1 MB with 1–24 valid groups.';
+
+  @override
+  String get selFileError => 'Could not read or save the routing file.';
+
+  @override
+  String get selFileReview => 'Review imported rules';
+
+  @override
+  String selGroupNumber(int number) {
+    return 'Group $number';
+  }
+
+  @override
+  String get selBind =>
+      'Choose a server for each separate route, including disabled groups.';
+
+  @override
+  String get selApply => 'Apply rules';
+
+  @override
+  String get selReplace => 'Replace the current rules?';
+
+  @override
+  String get selReplaceHint =>
+      'All current groups will be replaced, including disabled ones. Saved profiles stay intact. Direct routes bypass the VPN. The new rules apply on the next connection unless the server uses JSON rules.';
+
+  @override
+  String get selApplied => 'Rules saved for the next connection';
+
+  @override
+  String get selOutdated =>
+      'Rules or servers changed. Reopen routing profiles and check your selections.';
+
+  @override
+  String get selAction => 'Action for matching addresses';
+
+  @override
+  String get selPrimary => 'Use the main VPN server';
+
+  @override
+  String get selDirect => 'Connect directly';
+
+  @override
+  String get selBlock => 'Block';
+
+  @override
+  String get selServer => 'Use a separate server';
+
+  @override
+  String get selDirectHint =>
+      'Matching connections bypass the VPN. DNS settings stay the same.';
+
+  @override
   String get selNew => 'Create selector';
 
   @override
@@ -380,7 +592,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get selHint =>
-      'Choose a separate server for sites and IPs. Uses individual server links without balancing. JSON rules take priority. Changes take effect on the next connection.';
+      'Rules for sites and IPs apply on the next connection. JSON profile rules take priority. A separate server requires an individual link without balancing.';
 
   @override
   String get selDest => 'Group server';
@@ -398,7 +610,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selRuleTest => 'Check rules';
 
   @override
-  String get selRuleHint => 'Offline selector preview. Enter a domain or IP.';
+  String get selRuleHint =>
+      'Enter a domain or IP to check these groups offline. The preview skips DNS lookups, app exclusions and ad filters.';
 
   @override
   String get selCore => 'The core evaluates geographic rules';
@@ -1100,8 +1313,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routeDefault => 'Default route';
 
   @override
-  String get dnsHint =>
-      'One address per line. A profile with its own DNS takes priority when JSON rules are enabled.';
+  String get dnsHint => 'Enter one address per line.';
+
+  @override
+  String get detectDomains => 'Detect domains for routing';
+
+  @override
+  String get tunDetectDomains =>
+      'In TUN mode the Windows service always detects domains for routing.';
+
+  @override
+  String get detectDomainsHint =>
+      'Xray reads site names from HTTP, TLS and QUIC without replacing the destination IP. Turning this off may prevent domain rules from matching. Applies to app rules only.';
 
   @override
   String get resetValue => 'Use default';
@@ -1123,6 +1346,126 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get androidMode => 'Android VPN';
+
+  @override
+  String get proxyOnly => 'Proxy only';
+
+  @override
+  String get proxyPortBusy =>
+      'A port is busy. Choose different SOCKS5 and HTTP ports in Connection settings.';
+
+  @override
+  String get proxyFailed =>
+      'Could not start the proxy. Check the ports and selected server settings.';
+
+  @override
+  String get linkOptionsInactive =>
+      'Fragment and Mux are unavailable for this connection.';
+
+  @override
+  String get linkOptionsProfile =>
+      'The provider JSON controls Fragment and Mux. The app preserves these settings.';
+
+  @override
+  String get proxyDetails => 'Proxy access';
+
+  @override
+  String get proxyRunning => 'Proxy on · no VPN';
+
+  @override
+  String get proxyStopped => 'Proxy only · off';
+
+  @override
+  String get proxyHint =>
+      'Device traffic is not captured. Configure SOCKS5 or HTTP in the app you want to use. After starting, open Proxy access on the home screen. Each start creates a new password.';
+
+  @override
+  String get proxyPortsHint =>
+      'Use two different ports from 1024 through 65535. TCP connections are supported.';
+
+  @override
+  String proxySwitch(String mode) {
+    return '$mode · Stop the connection to change mode or ports.';
+  }
+
+  @override
+  String proxyEndpoint(String host, int socks, int http) {
+    return '$host\nSOCKS5 port · $socks\nHTTP port · $http';
+  }
+
+  @override
+  String proxyTrustedPeer(String ip) {
+    return 'Trusted device IPv4 · $ip';
+  }
+
+  @override
+  String get proxySocks => 'SOCKS5 port';
+
+  @override
+  String get proxyHttp => 'HTTP port';
+
+  @override
+  String get proxyLogin => 'Username';
+
+  @override
+  String get proxyPassword => 'Password';
+
+  @override
+  String get proxySecret => 'Show credentials';
+
+  @override
+  String get proxyMask => 'Hide credentials';
+
+  @override
+  String get proxyNotRunning =>
+      'Proxy stopped. Credentials will change on the next start.';
+
+  @override
+  String get proxyWifi => 'Wi-Fi access';
+
+  @override
+  String get proxyLocal => 'On this device';
+
+  @override
+  String get proxyPeer => 'Trusted device IPv4';
+
+  @override
+  String get proxyInvalidPeer =>
+      'Enter the address of another device on this private Wi-Fi network.';
+
+  @override
+  String get proxyLimit =>
+      'One IP address for 15 minutes. Use a trusted private network. SOCKS5 and HTTP do not encrypt the password. Changing the network or stopping the proxy closes access.';
+
+  @override
+  String get proxyDisable => 'Stop sharing';
+
+  @override
+  String get proxyEnable => 'Allow for 15 minutes';
+
+  @override
+  String get proxyWifiError =>
+      'Sharing is off. Check your private Wi-Fi connection and try again.';
+
+  @override
+  String get proxyInactiveVpn =>
+      'The quick tile, start on boot, per-app routing and system lockdown apply to VPN mode.';
+
+  @override
+  String get proxyNoReply => 'No response through proxy yet';
+
+  @override
+  String get proxyLoad => 'Could not read the status. Open this window again.';
+
+  @override
+  String get proxySwap =>
+      'Switching servers changes the proxy password and closes Wi-Fi sharing.';
+
+  @override
+  String get proxyStart => 'Start proxy';
+
+  @override
+  String get proxyStop => 'Stop proxy';
 
   @override
   String get androidDenied =>
@@ -1509,10 +1852,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get directProcesses => 'Bypass TUN · one process name per line';
 
   @override
-  String get advancedLater =>
-      'Mux and fragmentation profiles are planned for the advanced features stage.';
-
-  @override
   String get demoHint => 'Demo mode · Traffic stays on your current connection';
 
   @override
@@ -1648,6 +1987,42 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sortPing => 'By latency';
+
+  @override
+  String sortForSubscription(String name) {
+    return 'Server order for “$name”';
+  }
+
+  @override
+  String get sortInherit => 'Use the general order';
+
+  @override
+  String get measureAndPick => 'Measure and select';
+
+  @override
+  String get measureAndPickHint =>
+      'Test compatible servers in this list and select the lowest latency without connecting.';
+
+  @override
+  String get pickRecentHint =>
+      'Already connected. Use results from the last 5 minutes. Switching servers briefly interrupts the connection.';
+
+  @override
+  String get pickNoRecent =>
+      'No recent results. Stop the current connection and tap “Measure and select”.';
+
+  @override
+  String get pickNoCompatible =>
+      'No compatible servers with the same routing source. Reset the filter or select a profile manually.';
+
+  @override
+  String get pickOutdated =>
+      'The list, connection or test conditions changed. Try selecting again.';
+
+  @override
+  String pickedServer(String name, int ms) {
+    return 'Selected $name · $ms ms';
+  }
 
   @override
   String get demoPing => 'Test latency (demo)';
@@ -1840,7 +2215,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get routingHint =>
-      'Full profiles use their JSON routing and DNS by default. Turn this off to use only the primary server with the app rules below.';
+      'On the next connection, routing and DNS from the subscription JSON take priority. Without JSON or with this option off, the server settings and app rules apply.';
+
+  @override
+  String get connectionSummary => 'Startup and server switching';
+
+  @override
+  String get routingProvider =>
+      'The selected server has a JSON profile. Xray will use its routing and DNS on the next connection. Turn this option off to use app rules.';
+
+  @override
+  String get routingLink =>
+      'The selected server only has a link. Xray will use its parameters and app rules. If a JSON profile becomes available, it takes priority.';
+
+  @override
+  String get routingManual =>
+      'The next connection will use the primary server and app rules. Routing and DNS from JSON are disabled.';
 
   @override
   String get useProfileRules => 'Use rules from JSON';
@@ -1947,10 +2337,28 @@ class AppLocalizationsEn extends AppLocalizations {
       'Edit HWID and User-Agent in the subscription card.';
 
   @override
-  String get muxLabel => 'Multiplex streams (mux)';
+  String get muxLabel => 'Multiplex streams (Mux)';
 
   @override
-  String get fragmentLabel => 'Fragment outgoing packets';
+  String get muxHint =>
+      'On your next connection, several TCP streams can share one connection. Only for standard VMess and VLESS links over TCP without Vision, REALITY or custom masks. JSON profiles, UDP and latency tests are unchanged. Requires server support. If downloads slow down, turn Mux off and reconnect.';
+
+  @override
+  String get fragmentLabel => 'Split the TLS handshake (Fragment)';
+
+  @override
+  String get fragmentInactive => 'Fragment is unavailable for this server.';
+
+  @override
+  String get muxInactive => 'Mux is unavailable for this server.';
+
+  @override
+  String get linkOptionsSaved =>
+      'Enabled options apply to other compatible servers. You can turn them off here.';
+
+  @override
+  String get fragmentHint =>
+      'On the next connection, splits the first TLS message on the main server link. Limited to standard VLESS, VMess and Trojan over TCP with TLS. Skips JSON, masks, flow, ECH and REALITY. Turn it off if the connection fails.';
 
   @override
   String get portLabel => 'SOCKS port outside TUN (0 for automatic)';
@@ -2222,4 +2630,51 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get failImportUnknownFormatAction =>
       'Paste a subscription link (https://…), a server link (vless://…) or a configuration file.';
+
+  @override
+  String get androidProtectionUnknown =>
+      'Check always-on VPN and Block connections without VPN in Android settings.';
+
+  @override
+  String get androidProtectionOff =>
+      'Always-on VPN and Block connections without VPN are off.';
+
+  @override
+  String get androidProtectionAlways =>
+      'Always-on VPN is on. Traffic can bypass the VPN if it disconnects.';
+
+  @override
+  String get androidProtectionLocked =>
+      'Always-on VPN is on. Android blocks connections without VPN.';
+
+  @override
+  String get androidProtectionWarning =>
+      'Apps excluded from the VPN may lose internet access.';
+
+  @override
+  String get prefsTransfer => 'Transfer settings';
+
+  @override
+  String get prefsScope =>
+      'Text size, glass quality, animations, folder swipes, haptics, ping sample count and timeout. Excludes subscriptions and connection details.';
+
+  @override
+  String get prefsExport => 'Export to file';
+
+  @override
+  String get prefsImport => 'Import from file';
+
+  @override
+  String get prefsConfirm => 'Apply settings from file?';
+
+  @override
+  String get prefsChange =>
+      'Only settings in the file will be updated. Changing ping conditions clears previous measurements.';
+
+  @override
+  String get prefsInvalid =>
+      'This settings file is damaged, too large or incompatible with this version.';
+
+  @override
+  String get prefsRestored => 'Settings applied';
 }

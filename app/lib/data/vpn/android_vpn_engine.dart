@@ -10,6 +10,7 @@ import 'package:pvpnass/data/settings/probe_settings.dart';
 import 'package:pvpnass/data/settings/settings_repository.dart';
 import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
+import 'package:pvpnass/data/vpn/android_proxy.dart';
 import 'package:pvpnass/data/vpn/endpoint_probe.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/data/xray/xray_config_builder.dart';
@@ -32,19 +33,27 @@ abstract final class AndroidProfile {
     ServerNode node,
     Map<String, String> settings, {
     List<ResolvedSelector> selectors = const [],
+    LocalAuth? proxyAuth,
   }) {
+    final proxy = AndroidProxy.read(settings);
+    final inbound = proxy == null
+        ? const TunInbound()
+        : proxy.inbound(proxyAuth ?? LocalAuth.random());
     final config = XrayConfigBuilder.build(
       node,
       XrayConfigOptions(
-        inbound: const TunInbound(),
+        inbound: inbound,
+        fragment: settings['vpn.fragment'] == 'on',
         selectors: selectors,
         blockAds: settings['vpn.blockAds'] == 'on',
         resolveRoutes: RouteResolution.read(settings['vpn.resolveRoutes']),
+        detectDomains: settings['vpn.detectDomains'] != 'off',
         routing:
             RoutingPreset.values
                 .where((v) => v.name == settings['vpn.routing'])
                 .firstOrNull ??
             RoutingPreset.global,
+        mux: settings['vpn.mux'] == 'on',
         useSubscriptionRules: settings['vpn.useProfileRules'] != 'off',
         logLevel: XrayLogLevel.none,
         dns: DnsOptions(
@@ -61,17 +70,26 @@ abstract final class AndroidProfile {
         ),
       ),
     );
-    if (node is XrayJsonNode && settings['vpn.useProfileRules'] != 'off') {
+    if (proxy == null &&
+        node is XrayJsonNode &&
+        settings['vpn.useProfileRules'] != 'off') {
       _routeBalancedDns(config);
     }
-    // Маршруты и DNS Android задаёт через Builder. У ядра только fd и MTU.
-    final tun =
-        (config['inbounds']! as List<Object?>).single! as Map<String, Object?>;
-    // Без явного имени Xray вызывает net.Interfaces(), недоступный на части Android.
-    tun['settings'] = <String, Object?>{
-      'name': 'pvpnass-tun',
-      'mtu': mtu(settings),
-    };
+    final inputs = (config['inbounds']! as List<Object?>)
+        .cast<Map<String, Object?>>();
+    if (proxy != null) {
+      // Пароль проверяется при установке TCP-соединения. Не оставляем
+      // отдельный приём UDP-пакетов на том же порту.
+      final socks = inputs.singleWhere((i) => i['protocol'] == 'socks');
+      socks['settings'] = {...Json.map(socks['settings'])!, 'udp': false};
+    } else {
+      // Маршруты и DNS Android задаёт через Builder. Без явного имени
+      // Xray вызывает net.Interfaces(), недоступный на части Android.
+      inputs.single['settings'] = <String, Object?>{
+        'name': 'pvpnass-tun',
+        'mtu': mtu(settings),
+      };
+    }
     config['stats'] = <String, Object?>{};
     config['policy'] = {
       'system': {'statsInboundUplink': true, 'statsInboundDownlink': true},
@@ -181,7 +199,12 @@ class AndroidProfileWatch {
   }
 }
 
-class AndroidVpnEngine implements SessionEngine {
+class _ProfileFailure implements Exception {
+  const _ProfileFailure(this.error);
+  final VpnError error;
+}
+
+class AndroidVpnEngine implements SessionEngine, ManagedSwitchEngine {
   AndroidVpnEngine._(this.db, this.device, this.onTransition);
   final void Function(VpnSession)? onTransition;
   static const channel = MethodChannel('pvpnass/vpn');
@@ -192,6 +215,9 @@ class AndroidVpnEngine implements SessionEngine {
   late final StreamSubscription<dynamic> _eventsSub;
   late final StreamSubscription<List<ServerNodeRow>> _rows;
   int _serial = 0;
+  int _stopEpoch = 0;
+  @override
+  int get stopEpoch => _stopEpoch;
   int _probe = 0;
   final _paths = StreamController<int>.broadcast();
   Stream<int> get pathChanges => _paths.stream;
@@ -217,7 +243,8 @@ class AndroidVpnEngine implements SessionEngine {
   @override
   Stream<VpnSession> get changes => _stream.stream;
   @override
-  String get sessionMode => 'android';
+  String get sessionMode => _proxyOnly ? 'proxyOnly' : 'android';
+  bool _proxyOnly = false;
   @override
   bool? profileRules;
 
@@ -232,13 +259,25 @@ class AndroidVpnEngine implements SessionEngine {
       unawaited(db.serverNodesDao.clearDelays().catchError((Object _) {}));
       return;
     }
+    final epoch = event['stopEpoch'] as int?;
+    if (epoch != null && epoch < _stopEpoch) return;
+    if (epoch != null && epoch > _stopEpoch) {
+      _stopEpoch = epoch;
+      // Остановка из шторки отменяет и ещё не переданный сервису запуск.
+      ++_serial;
+    }
     final phase = VpnPhase.values.byName(event['phase']! as String);
+    _proxyOnly = event['proxyOnly'] == true;
     final nodeId = event['node'] as int?;
     final seconds = event['seconds'] as int? ?? 0;
     if (phase != VpnPhase.connected || nodeId != current.nodeId) {
       _firstReply.reset();
     }
-    profileRules = event['profile'] as bool?;
+    // При сбое события могут относиться к отвергнутой цели. Её метку JSON
+    // нельзя показывать возле выбранной ранее обычной ссылки.
+    profileRules = phase == VpnPhase.error || phase == VpnPhase.disconnected
+        ? null
+        : event['profile'] as bool?;
     _emit(
       VpnSession(
         phase,
@@ -267,77 +306,118 @@ class AndroidVpnEngine implements SessionEngine {
   }
 
   @override
-  void connect(int nodeId) {
+  void connect(int nodeId) => _connect(nodeId, null);
+
+  @override
+  void connectForSwitch(int nodeId, int stopEpoch) {
+    if (stopEpoch == _stopEpoch) _connect(nodeId, stopEpoch);
+  }
+
+  void _connect(int nodeId, int? epoch) {
     if (current.phase != VpnPhase.disconnected &&
         current.phase != VpnPhase.error) {
       return;
     }
+    profileRules = null;
     _emit(VpnSession(VpnPhase.connecting, nodeId: nodeId));
-    unawaited(_start(nodeId, ++_serial));
+    unawaited(_start(nodeId, ++_serial, epoch));
   }
 
-  Future<void> _start(int id, int serial) async {
+  // При запуске заново читаем профиль и ограничения. Пока владелец подтверждал
+  // смену, подписка или список приложений могли обновиться.
+  Future<Map<String, Object?>> _request(int id) async {
+    final (row, settings) = await (
+      db.serverNodesDao.byId(id),
+      db.settingsDao.all(),
+    ).wait;
+    if (row == null) throw const FormatException();
+    if (row.address == 'demo.invalid') {
+      throw const _ProfileFailure(VpnError.sampleNode);
+    }
+    final node = NodeRows.toNode(row);
+    if (node == null || !node.isSupported) throw const FormatException();
+    final language = LanguagePreference.values
+        .where((v) => v.name == settings[SettingsRepository.languageKey])
+        .firstOrNull
+        ?.languageCode;
+    final l = await AppLocalizations.delegate.load(
+      language == null
+          ? resolveLocale(
+              PlatformDispatcher.instance.locale,
+              AppLocalizations.supportedLocales,
+            )
+          : Locale(language),
+    );
+    final selectors = await resolveSelectors(db, settings, node);
+    final config = AndroidProfile.build(node, settings, selectors: selectors);
+    final proxyOnly = AndroidProxy.read(settings) != null;
+    final mode = proxyOnly ? 'proxy' : settings['android.mode'] ?? 'all';
+    if (!proxyOnly && !const {'all', 'allow', 'deny'}.contains(mode)) {
+      throw const FormatException();
+    }
+    final packages = proxyOnly || mode == 'all'
+        ? <String>[]
+        : (settings['android.apps'] ?? '')
+              .split('\n')
+              .where((p) => p.isNotEmpty)
+              .toList();
+    if (mode == 'allow' && packages.isEmpty) {
+      throw const _ProfileFailure(VpnError.appMissing);
+    }
+    return {
+      'node': id,
+      'selectorIds': selectors
+          .map((s) => s.group.target)
+          .whereType<int>()
+          .toSet()
+          .toList(),
+      'config': jsonEncode(config),
+      'name': row.name,
+      'mode': mode,
+      'mtu': AndroidProfile.mtu(settings),
+      'metered': settings['android.metered'] == 'on',
+      'packages': packages,
+      'unit': l.speedUnit,
+      'change': l.swapNow,
+      if (row.lastDelayMs case final ms?) 'delay': l.delayValue(ms),
+      'stop': proxyOnly ? l.proxyStop : l.disconnectAction,
+      'busy': l.statusBusy,
+      'on': proxyOnly ? l.proxyRunning : l.statusOn,
+      'profile':
+          node is XrayJsonNode && settings['vpn.useProfileRules'] != 'off',
+    };
+  }
+
+  @override
+  Future<VpnError?> validateSwitch(int nodeId) async {
+    try {
+      final request = await _request(nodeId);
+      final error = await channel.invokeMethod<String>('validate', {
+        for (final key in const ['config', 'packages', 'mode', 'mtu'])
+          key: request[key],
+      });
+      if (error == null) return null;
+      return VpnError.values.where((e) => e.name == error).firstOrNull ??
+          VpnError.unsupportedProfile;
+    } on _ProfileFailure catch (failure) {
+      return failure.error;
+    } on PlatformException {
+      return VpnError.connectionFailed;
+    } on Object {
+      return VpnError.unsupportedProfile;
+    }
+  }
+
+  Future<void> _start(int id, int serial, int? epoch) async {
     var failure = VpnError.unsupportedProfile;
     try {
-      final (row, settings) = await (
-        db.serverNodesDao.byId(id),
-        db.settingsDao.all(),
-      ).wait;
-      if (serial != _serial) return;
-      if (row == null) throw const FormatException();
-      if (row.address == 'demo.invalid') {
-        failure = VpnError.sampleNode;
-        throw const FormatException();
-      }
-      final node = NodeRows.toNode(row);
-      if (node == null || !node.isSupported) throw const FormatException();
-      final language = LanguagePreference.values
-          .where((v) => v.name == settings[SettingsRepository.languageKey])
-          .firstOrNull
-          ?.languageCode;
-      final l = await AppLocalizations.delegate.load(
-        language == null
-            ? resolveLocale(
-                PlatformDispatcher.instance.locale,
-                AppLocalizations.supportedLocales,
-              )
-            : Locale(language),
-      );
-      final selectors = await resolveSelectors(db, settings, node);
-      if (serial != _serial) return;
-      final config = AndroidProfile.build(node, settings, selectors: selectors);
-      final mode = settings['android.mode'] ?? 'all';
-      final packages = mode == 'all'
-          ? <String>[]
-          : (settings['android.apps'] ?? '')
-                .split('\n')
-                .where((p) => p.isNotEmpty)
-                .toList();
-      if (mode == 'allow' && packages.isEmpty) {
-        failure = VpnError.appMissing;
-        throw const FormatException();
-      }
-      if (serial != _serial) return;
+      final request = await _request(id);
+      if (serial != _serial || _stream.isClosed) return;
+      if (epoch != null) request['stopEpoch'] = epoch;
       failure = VpnError.connectionFailed;
-      await channel.invokeMethod<void>('connect', {
-        'node': id,
-        'selectorIds': selectors.map((s) => s.group.target).toSet().toList(),
-        'config': jsonEncode(config),
-        'name': row.name,
-        'mode': mode,
-        'mtu': AndroidProfile.mtu(settings),
-        'metered': settings['android.metered'] == 'on',
-        'packages': packages,
-        'unit': l.speedUnit,
-        'change': l.swapNow,
-        if (row.lastDelayMs case final ms?) 'delay': l.delayValue(ms),
-        'stop': l.disconnectAction,
-        'busy': l.statusBusy,
-        'on': l.statusOn,
-        'profile':
-            node is XrayJsonNode && settings['vpn.useProfileRules'] != 'off',
-      });
-    } on Object {
+      await channel.invokeMethod<void>('connect', request);
+    } on Object catch (e) {
+      if (e is _ProfileFailure) failure = e.error;
       if (serial == _serial) {
         _emit(VpnSession(VpnPhase.error, nodeId: id, error: failure));
       }
@@ -345,13 +425,23 @@ class AndroidVpnEngine implements SessionEngine {
   }
 
   @override
-  void disconnect() {
-    ++_serial;
+  void disconnect() => _disconnect(managed: false);
+
+  @override
+  void disconnectForSwitch() => _disconnect(managed: true);
+
+  void _disconnect({required bool managed}) {
+    final serial = ++_serial;
     _emit(VpnSession(VpnPhase.disconnecting, nodeId: current.nodeId));
     unawaited(
-      channel.invokeMethod<void>('stop').catchError((Object _) {
-        _emit(const VpnSession(VpnPhase.error, error: VpnError.connectionLost));
-      }),
+      channel
+          .invokeMethod<void>('stop', {if (managed) 'managed': true})
+          .catchError((Object _) {
+            if (serial != _serial) return;
+            _emit(
+              const VpnSession(VpnPhase.error, error: VpnError.connectionLost),
+            );
+          }),
     );
   }
 
@@ -442,6 +532,7 @@ class AndroidVpnEngine implements SessionEngine {
   }
 
   Future<void> dispose() async {
+    ++_serial;
     cancelMeasurements();
     await _eventsSub.cancel();
     await _paths.close();

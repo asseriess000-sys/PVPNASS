@@ -1,8 +1,8 @@
 import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/parsers/link_parser.dart';
 import 'package:pvpnass/data/parsers/text_codecs.dart';
+import 'package:pvpnass/data/subscription/profile_document.dart';
 import 'package:pvpnass/data/subscription/stable_key.dart';
-import 'package:pvpnass/data/subscription/xray_json_node.dart';
 import 'package:pvpnass/domain/nodes/proxy_outbound.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/subscription/subscription_entry.dart';
@@ -97,20 +97,16 @@ abstract final class SubscriptionParser {
     EntryRules rules,
   ) {
     final builder = _Builder(rules);
-    final lines = text.split(RegExp(r'\r?\n'));
+    final lines = text.split(RegExp(r'\r\n?|\n'));
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i].trim();
       if (line.isEmpty || line.startsWith('#') || line.startsWith('//')) {
         continue;
       }
-      switch (LinkParser.parse(line)) {
-        case LinkParsed(:final node):
-          builder.addLink(node);
-        case LinkRejected(:final reason, :final scheme):
-          builder.failures.add(
-            EntryFailure(position: i + 1, reason: reason, scheme: scheme),
-          );
-      }
+      builder.addRecord(
+        line.startsWith('{') ? Json.tryDecode(line) : line,
+        i + 1,
+      );
     }
     return builder.build(format);
   }
@@ -118,32 +114,33 @@ abstract final class SubscriptionParser {
   static ParsedSubscription? _jsonFormat(String text, EntryRules rules) {
     if (!text.startsWith('[') && !text.startsWith('{')) return null;
     final decoded = Json.tryDecode(text);
-    if (decoded == null) return null;
+    if (decoded == null) {
+      // Не принимаем оборванный документ с адресами DoH за список ссылок.
+      final lines = text.split(RegExp(r'\r\n?|\n'));
+      if (lines.length > 1 &&
+          lines.any(
+            (line) =>
+                LinkParser.isNodeLink(line) ||
+                Json.map(Json.tryDecode(line))?['outbounds'] is List,
+          )) {
+        return _links(text, SubscriptionFormat.plainLinks, rules);
+      }
+      throw const SubscriptionFailure(SubscriptionFailureCode.unknownFormat);
+    }
     final builder = _Builder(rules);
-    if (Json.map(decoded) case final config?) {
-      final node = XrayJsonNodes.fromConfig(config, text);
+    if (decoded is Map && decoded.containsKey('outbounds')) {
+      final node = ProfileDocument.profile(Json.map(decoded)!, raw: text);
       if (node == null) {
         throw const SubscriptionFailure(SubscriptionFailureCode.unknownFormat);
       }
       builder.addNode(node);
       return builder.build(SubscriptionFormat.xrayJsonObject);
     }
-    final items = Json.list(decoded) ?? const [];
-    for (var i = 0; i < items.length; i++) {
-      final config = Json.map(items[i]);
-      final node = config == null
-          ? null
-          : XrayJsonNodes.fromConfig(config, Json.compact(config));
-      if (node == null) {
-        builder.failures.add(
-          EntryFailure(
-            position: i + 1,
-            reason: EntryFailureReason.invalidJsonConfig,
-          ),
-        );
-      } else {
-        builder.addNode(node);
-      }
+    for (final (index, record) in ProfileDocument.records(decoded).indexed) {
+      builder.addRecord(record, index + 1);
+    }
+    if (decoded is Map && builder._items.isEmpty) {
+      throw const SubscriptionFailure(SubscriptionFailureCode.unknownFormat);
     }
     return builder.build(SubscriptionFormat.xrayJsonArray);
   }
@@ -159,6 +156,32 @@ class _Builder {
   /// определяется в [build] (нужно знать, есть ли у узла «тёзки»).
   final _items = <Object>[];
   var _separatorIndex = 0;
+
+  void addRecord(Object? value, int position) {
+    if (value is String) {
+      switch (LinkParser.parse(value)) {
+        case LinkParsed(:final node):
+          addLink(node);
+        case LinkRejected(:final reason, :final scheme):
+          failures.add(
+            EntryFailure(position: position, reason: reason, scheme: scheme),
+          );
+      }
+      return;
+    }
+    final config = Json.map(value);
+    final node = config == null ? null : ProfileDocument.profile(config);
+    if (node == null) {
+      failures.add(
+        EntryFailure(
+          position: position,
+          reason: EntryFailureReason.invalidJsonConfig,
+        ),
+      );
+    } else {
+      addNode(node);
+    }
+  }
 
   void addLink(LinkNode node) {
     if (rules.isSeparator(node.name)) {
@@ -201,6 +224,7 @@ class _Builder {
     }
     final entries = <SubscriptionEntry>[];
     final keys = <String>{};
+    final profiles = <String, XrayJsonNode>{};
     var duplicates = 0;
     for (final item in _items) {
       switch (item) {
@@ -208,9 +232,18 @@ class _Builder {
           entries.add(s);
         case (final ServerNode node, final String base):
           // Одно подключение под разными именами — разные записи (не дубли).
-          final key = names[base]!.length > 1
+          var key = names[base]!.length > 1
               ? StableKey.withName(base, node.name)
               : base;
+          // При общем выходе правила и резервные серверы могут различаться.
+          // Для совместимости с 1.0.6 старый ключ сохраняет первая группа.
+          if (node is XrayJsonNode) {
+            final first = profiles.putIfAbsent(key, () => node);
+            if (!identical(first, node)) {
+              final other = StableKey.profileVariant(node);
+              if (StableKey.profileVariant(first) != other) key = other;
+            }
+          }
           // Полный повтор (то же подключение и то же имя) — отбрасываем.
           if (!keys.add(key)) {
             duplicates++;

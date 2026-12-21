@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
+import 'package:pvpnass/domain/settings/server_sort.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/node_details.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
@@ -231,11 +232,13 @@ Future<ServerFolders?> editServerFolder(
 }
 
 typedef ListOptions = ({
-  int sort,
+  ServerSort? sort,
   String size,
   List<int> order,
   Set<int> hidden,
 });
+
+typedef ServerChoiceAction = ({String title, String hint, VoidCallback run});
 
 List<String> folderLabels(AppLocalizations l, bool aura) => [
   l.allGroups,
@@ -261,6 +264,8 @@ Future<void> configureServerList(
   WidgetRef ref, {
   required Set<int> available,
   required bool aura,
+  SubscriptionRow? subscription,
+  ServerChoiceAction? automatic,
   bool fast = false,
 }) async {
   final l = AppLocalizations.of(context);
@@ -276,14 +281,21 @@ Future<void> configureServerList(
   }
   if (!context.mounted) return;
   String? option(String key) => prefs[key];
+  final general =
+      ServerSort.parse(option(ServerSort.key)) ?? ServerSort.provider;
+  final sortKey = subscription == null
+      ? ServerSort.key
+      : ServerSort.forSubscription(subscription.id);
+  final original = subscription == null
+      ? general
+      : ServerSort.parse(option(sortKey));
   final result = await listOptions(
     context,
-    switch (option('ui.sort')) {
-      '1' => 1,
-      '2' => 2,
-      _ => 0,
-    },
+    original,
     option('ui.listDensity') ?? 'regular',
+    general: general,
+    subscriptionName: subscription?.name,
+    automatic: automatic,
     fast: fast,
     available: available,
     aura: aura,
@@ -293,7 +305,17 @@ Future<void> configureServerList(
   if (result == null || !context.mounted) return;
   try {
     await db.transaction(() async {
-      await db.settingsDao.put('ui.sort', result.sort.toString());
+      if (result.sort != original) {
+        if (result.sort case final sort?) {
+          // Подписку могли удалить, пока было открыто окно настройки.
+          if (subscription == null ||
+              await db.subscriptionsDao.byId(subscription.id) != null) {
+            await db.settingsDao.put(sortKey, sort.value);
+          }
+        } else {
+          await db.settingsDao.remove(sortKey);
+        }
+      }
       await db.settingsDao.put('ui.listDensity', result.size);
       await db.settingsDao.put('ui.tabOrder', result.order.join(','));
       await db.settingsDao.put('ui.hiddenTabs', result.hidden.join(','));
@@ -307,8 +329,11 @@ Future<void> configureServerList(
 
 Future<ListOptions?> listOptions(
   BuildContext context,
-  int currentSort,
+  ServerSort? currentSort,
   String currentSize, {
+  required ServerSort general,
+  required String? subscriptionName,
+  required ServerChoiceAction? automatic,
   required bool fast,
   required bool aura,
   required Set<int> available,
@@ -317,6 +342,15 @@ Future<ListOptions?> listOptions(
 }) {
   final l = AppLocalizations.of(context);
   final labels = folderLabels(l, aura);
+  final sorts = {
+    ServerSort.latency: l.sortPing,
+    ServerSort.alphabet: l.sortName,
+    ServerSort.provider: l.sortOrder,
+  };
+  final choices = <ServerSort?>[
+    if (subscriptionName != null && !fast) null,
+    ...sorts.keys,
+  ];
   // Сохраняем позиции и скрытые флаги остальных источников при фильтре.
   final order = orderedTabs(orderValue, labels.length);
   final hidden = hiddenTabs(hiddenValue);
@@ -329,6 +363,7 @@ Future<ListOptions?> listOptions(
       final theme = Theme.of(ctx);
       final colors = theme.colorScheme;
       final rows = order.where(available.contains).toList();
+      final selectedSort = fast ? ServerSort.latency : sort;
       final sizes = {
         'compact': l.listCompact,
         'medium': l.listMedium,
@@ -382,6 +417,21 @@ Future<ListOptions?> listOptions(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (automatic != null)
+                      ListTile(
+                        key: const Key('auto-pick-server'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.speed_rounded,
+                          color: colors.secondary,
+                        ),
+                        title: Text(automatic.title),
+                        subtitle: Text(automatic.hint),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          automatic.run();
+                        },
+                      ),
                     caption(l.listDensity),
                     LayoutBuilder(
                       builder: (ctx, box) {
@@ -553,19 +603,29 @@ Future<ListOptions?> listOptions(
                             ),
                           ],
                         ),
-                    caption(l.sortTooltip),
-                    for (final i in [2, 1, 0]) ...[
-                      if (i != 2) const Divider(height: 1),
+                    caption(
+                      subscriptionName == null
+                          ? l.sortTooltip
+                          : l.sortForSubscription(subscriptionName),
+                    ),
+                    for (final (index, choice) in choices.indexed) ...[
+                      if (index > 0) const Divider(height: 1),
                       ListTile(
+                        key: ValueKey(
+                          'server-sort-${choice?.value ?? 'inherit'}',
+                        ),
                         contentPadding: EdgeInsets.zero,
-                        title: Text([l.sortOrder, l.sortName, l.sortPing][i]),
+                        title: Text(
+                          choice == null ? l.sortInherit : sorts[choice]!,
+                        ),
+                        subtitle: choice == null ? Text(sorts[general]!) : null,
                         enabled: !fast,
-                        selected: (fast ? 2 : sort) == i,
+                        selected: selectedSort == choice,
                         selectedColor: colors.secondary,
-                        trailing: (fast ? 2 : sort) == i
+                        trailing: selectedSort == choice
                             ? Icon(Icons.check_rounded, color: colors.secondary)
                             : null,
-                        onTap: fast ? null : () => update(() => sort = i),
+                        onTap: fast ? null : () => update(() => sort = choice),
                       ),
                     ],
                     const SizedBox(height: 8),

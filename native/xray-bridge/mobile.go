@@ -170,7 +170,7 @@ func preparePool(c *core.Config, providerFirst bool) *mobilePool {
 	c.App[policyIndex] = serial.ToTypedMessage(counters)
 	c.App[routeIndex] = serial.ToTypedMessage(config)
 	c.App = append(c.App[:observerIndex], c.App[observerIndex+1:]...)
-	p := &mobilePool{tag: b.Tag, targets: order, fast: true}
+	p := &mobilePool{tag: b.Tag, targets: order}
 	p.current.Store(&deliveryWindow{tag: order[0]})
 	return p
 }
@@ -229,10 +229,12 @@ func (p *mobilePool) sample(now time.Time, up, down, fromTarget int64) bool {
 		p.pending = now
 	}
 	p.uploaded, p.downloaded, p.lastReply = up, down, fromTarget
-	if now.Before(p.nextChange) {
+	// Ускоряем очередной отсчёт только пока ждём ответ. Иначе телефон
+	// после простоя опрашивал бы ядро чаще даже без единого запроса.
+	if now.Before(p.nextChange) || p.pending.IsZero() {
 		return false
 	}
-	if p.pending.IsZero() || now.Sub(p.pending) < mobileWait {
+	if now.Sub(p.pending) < mobileWait {
 		return true
 	}
 	return p.advance(now)

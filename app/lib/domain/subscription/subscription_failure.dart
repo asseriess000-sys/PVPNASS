@@ -53,6 +53,9 @@ enum SubscriptionFailureCode {
   /// Обновление заменило бы ранее полученный JSON простой ссылкой.
   missingProfile,
 
+  damagedRefresh,
+  formatChange,
+
   /// Срок подписки истёк, серверов нет.
   expired,
 
@@ -72,12 +75,14 @@ class SubscriptionFailure implements Exception {
     this.code, {
     this.httpStatus,
     this.notices = const [],
+    this.positions = const [],
   });
 
   final SubscriptionFailureCode code;
 
   /// HTTP-код ответа, если он был.
   final int? httpStatus;
+  final List<int> positions;
 
   /// Информационные строки панели (заглушки `0.0.0.0` с текстом) — часто
   /// в них сама панель объясняет причину: «Подписка истекла» и т.п.

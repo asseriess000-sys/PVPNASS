@@ -152,11 +152,14 @@ class XrayConfigOptions {
     this.routing = RoutingPreset.bypassLan,
     this.blockAds = false,
     this.resolveRoutes = RouteResolution.auto,
+    this.detectDomains = true,
     this.dns = const DnsOptions(),
     this.statsApiPort,
     this.logLevel = XrayLogLevel.warning,
+    this.mux = false,
     this.useSubscriptionRules = true,
     this.directProcesses = const [],
+    this.fragment = false,
     this.selectors = const [],
   });
 
@@ -166,15 +169,24 @@ class XrayConfigOptions {
   /// Блокировать рекламу по списку `geosite:category-ads-all`.
   final bool blockAds;
   final RouteResolution resolveRoutes;
+
+  /// Чтение имени для локальных правил. Полный профиль сохраняет свой режим.
+  final bool detectDomains;
   final DnsOptions dns;
 
   /// Порт API статистики (скорость ↓↑ в UI); null — статистика выключена.
   final int? statsApiPort;
   final XrayLogLevel logLevel;
 
+  /// Объединять TCP-потоки только у совместимой основной ссылки.
+  final bool mux;
+
   /// Для узлов-полных-конфигов (XRAY_JSON): брать их правила маршрутизации
   /// и DNS (по умолчанию да, §6.5). Иначе — только сервер + наши пресеты.
   final bool useSubscriptionRules;
   final List<String> directProcesses;
+
+  /// Разделить первое приветствие TLS только у совместимой основной ссылки.
+  final bool fragment;
   final List<ResolvedSelector> selectors;
 }

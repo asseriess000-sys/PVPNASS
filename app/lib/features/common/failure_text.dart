@@ -82,6 +82,16 @@ FailureText subscriptionFailureText(
     l.failSubProfileTitle,
     l.failSubProfileAction,
   ),
+  SubscriptionFailureCode.formatChange => FailureText(
+    l.formatChange,
+    l.reviewFormat,
+  ),
+  SubscriptionFailureCode.damagedRefresh => FailureText(
+    l.damagedRefresh,
+    failure.positions.isEmpty
+        ? l.damagedAction
+        : l.invalidEntries(failure.positions.take(10).join(', ')),
+  ),
   SubscriptionFailureCode.expired => FailureText(
     l.failSubExpiredTitle,
     l.failSubExpiredAction,

@@ -25,7 +25,12 @@ Future<List<ResolvedSelector>> resolveSelectors(
   final groups = SiteSelector.decode(settings[SiteSelector.key]);
   final resolved = <ResolvedSelector>[];
   for (final g in groups.where((g) => g.enabled)) {
-    final row = await db.serverNodesDao.byId(g.target);
+    final target = g.target;
+    if (target == null) {
+      resolved.add((group: g, node: null));
+      continue;
+    }
+    final row = await db.serverNodesDao.byId(target);
     final node = row == null ? null : selectorEndpoint(row);
     if (node == null) throw const FormatException();
     resolved.add((group: g, node: node));

@@ -43,3 +43,12 @@ abstract interface class VpnEngine {
   void connect(int nodeId);
   void disconnect();
 }
+
+/// У Android есть кнопки остановки вне Flutter. Запуск после смены допустим
+/// только до следующей ручной остановки, включая остановку из шторки.
+abstract interface class ManagedSwitchEngine implements VpnEngine {
+  int get stopEpoch;
+  Future<VpnError?> validateSwitch(int nodeId);
+  void disconnectForSwitch();
+  void connectForSwitch(int nodeId, int stopEpoch);
+}

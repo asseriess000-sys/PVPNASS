@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/settings/site_selector_profiles.dart';
 import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/domain/config/site_selector.dart';
@@ -15,6 +16,16 @@ import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
+
+part 'site_selector_profiles.dart';
+
+String _actionLabel(AppLocalizations l, SelectorAction action) =>
+    switch (action) {
+      SelectorAction.primary => l.selPrimary,
+      SelectorAction.direct => l.selDirect,
+      SelectorAction.block => l.selBlock,
+      SelectorAction.server => l.selServer,
+    };
 
 void openSelectors(BuildContext context) =>
     Navigator.of(context)
@@ -77,6 +88,10 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
       for (final row in rows)
         if (selectorEndpoint(row) != null) row.id: row,
     };
+    String destination(SiteSelector group) =>
+        group.action == SelectorAction.server
+        ? servers[group.target]?.name ?? l.selMissing
+        : _actionLabel(l, group.action);
     List<SiteSelector> groups;
     try {
       groups = SiteSelector.decode(raw.value);
@@ -121,7 +136,7 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
             break;
           }
           if (match) {
-            text = '${g.name} → ${servers[g.target]?.name ?? l.selMissing}';
+            text = '${g.name} → ${destination(g)}';
             break;
           }
         }
@@ -132,7 +147,34 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: Text(l.selTitle)),
+      appBar: AppBar(
+        title: Text(l.selTitle),
+        actions: [
+          IconButton(
+            key: const Key('selector-profiles'),
+            icon: const Icon(Icons.folder_copy_outlined),
+            tooltip: l.selProfiles,
+            onPressed: saving || !raw.hasValue
+                ? null
+                : () async {
+                    final applied = await Navigator.push<bool>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SelectorProfilesPage(
+                          current: raw.value,
+                          servers: servers,
+                          providerRules: provider,
+                        ),
+                      ),
+                    );
+                    if (applied == true && context.mounted) {
+                      setState(() => result = null);
+                      notice(context, l.selApplied, kind: NoticeKind.success);
+                    }
+                  },
+          ),
+        ],
+      ),
       body: GlowBackground(
         child: SafeArea(
           child: Center(
@@ -142,7 +184,7 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
                 padding: const EdgeInsets.fromLTRB(18, 16, 18, 40),
                 children: [
                   Text(l.selHint),
-                  if (provider)
+                  if (provider && result == null)
                     Card(
                       child: ListTile(
                         leading: const Icon(Icons.info_outline),
@@ -150,20 +192,17 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
                       ),
                     ),
                   const SizedBox(height: 16),
-                  if (servers.isEmpty)
-                    Text(l.selUnavailable)
-                  else
-                    FilledButton.icon(
-                      key: const Key('new-selector'),
-                      icon: const Icon(Icons.add),
-                      label: Text(l.selNew),
-                      onPressed:
-                          saving ||
-                              !raw.hasValue ||
-                              groups.length >= SiteSelector.maxGroups
-                          ? null
-                          : edit,
-                    ),
+                  FilledButton.icon(
+                    key: const Key('new-selector'),
+                    icon: const Icon(Icons.add),
+                    label: Text(l.selNew),
+                    onPressed:
+                        saving ||
+                            !raw.hasValue ||
+                            groups.length >= SiteSelector.maxGroups
+                        ? null
+                        : edit,
+                  ),
                   if (saving) const LinearProgressIndicator(),
                   if (groups.isNotEmpty) ...[
                     const SizedBox(height: 16),
@@ -174,13 +213,12 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
                           children: [
                             SwitchListTile(
                               title: Text(g.name),
-                              subtitle: Text(
-                                servers[g.target]?.name ?? l.selMissing,
-                              ),
+                              subtitle: Text(destination(g)),
                               value: g.enabled,
                               onChanged:
                                   saving ||
                                       (!g.enabled &&
+                                          g.action == SelectorAction.server &&
                                           !servers.containsKey(g.target))
                                   ? null
                                   : (_) async {
@@ -256,11 +294,16 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
                     const SizedBox(height: 10),
                     TextField(
                       controller: address,
+                      onChanged: (_) {
+                        // Предыдущая проверка относится только к старому адресу.
+                        if (result != null) setState(() => result = null);
+                      },
                       onSubmitted: (_) => check(),
                       decoration: InputDecoration(labelText: l.selSites),
                     ),
                     OutlinedButton(onPressed: check, child: Text(l.selCheck)),
-                    if (result != null) Text(result!),
+                    if (result != null)
+                      Text([result!, if (provider) l.selDormant].join('\n')),
                   ],
                 ],
               ),
@@ -283,6 +326,9 @@ class _Editor extends StatefulWidget {
 class _EditorState extends State<_Editor> {
   late final name = TextEditingController(text: widget.group?.name);
   late final entries = TextEditingController(text: widget.group?.entries);
+  late SelectorAction action =
+      widget.group?.action ??
+      (widget.servers.isEmpty ? SelectorAction.primary : SelectorAction.server);
   late int? id = widget.servers.containsKey(widget.group?.target)
       ? widget.group!.target
       : null;
@@ -336,15 +382,34 @@ class _EditorState extends State<_Editor> {
                     maxLength: 64,
                     decoration: InputDecoration(labelText: l.selName),
                   ),
-                  SurfaceDropdown<int>(
-                    value: id,
-                    label: l.selDest,
+                  SurfaceDropdown<SelectorAction>(
+                    value: action,
+                    label: l.selAction,
                     items: {
-                      for (final e in widget.servers.entries)
-                        e.key: ServerName(e.value.name, maxLines: 1),
+                      for (final option in SelectorAction.values)
+                        if (option != SelectorAction.server ||
+                            widget.servers.isNotEmpty ||
+                            action == SelectorAction.server)
+                          option: Text(_actionLabel(l, option)),
                     },
-                    onChanged: (v) => setState(() => id = v),
+                    onChanged: (v) => setState(() => action = v),
                   ),
+                  if (action == SelectorAction.server &&
+                      widget.servers.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: SurfaceDropdown<int>(
+                        value: id,
+                        label: l.selDest,
+                        items: {
+                          for (final e in widget.servers.entries)
+                            e.key: ServerName(e.value.name, maxLines: 1),
+                        },
+                        onChanged: (v) => setState(() => id = v),
+                      ),
+                    ),
+                  if (action == SelectorAction.direct) Text(l.selDirectHint),
+                  if (widget.servers.isEmpty) Text(l.selUnavailable),
                   const SizedBox(height: 22),
                   TextField(
                     controller: entries,
@@ -379,7 +444,7 @@ class _EditorState extends State<_Editor> {
                     ),
                   ),
                   FilledButton(
-                    onPressed: id == null
+                    onPressed: action == SelectorAction.server && id == null
                         ? null
                         : () {
                             try {
@@ -387,8 +452,9 @@ class _EditorState extends State<_Editor> {
                                 context,
                                 SiteSelector.parse(
                                   name.text,
-                                  id!,
+                                  action == SelectorAction.server ? id : null,
                                   entries.text,
+                                  action: action,
                                   enabled: widget.group?.enabled ?? true,
                                 ),
                               );

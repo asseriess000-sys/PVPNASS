@@ -14,7 +14,6 @@ import 'package:pvpnass/features/home/floating_navigation.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/import/import_dialog.dart';
 import 'package:pvpnass/features/settings/about_panel.dart';
-import 'package:pvpnass/features/settings/selectors.dart';
 import 'package:pvpnass/features/settings/settings_view.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/features/subscriptions/subscriptions_view.dart';
@@ -377,14 +376,6 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
         action();
       },
     );
-    final selectable =
-        rows?.any(
-          (row) =>
-              row.kind == 'server' &&
-              !row.rawSource.trimLeft().startsWith('{') &&
-              row.address != 'demo.invalid',
-        ) ??
-        false;
     final account = providerLink(provider?.webPageUrl);
     final support = providerLink(provider?.supportUrl);
     // Смена вкладки не сбрасывает поиск и не обрывает очередь замеров.
@@ -529,27 +520,23 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
                                             () =>
                                                 _subscription(removing: false),
                                           ),
-                                        shortcut(
-                                          Icons.route_outlined,
-                                          l.routingSettings,
-                                          () => _navigate(1, 'routing'),
-                                        ),
-                                        if (selectable)
+                                        if (compact) ...[
                                           shortcut(
-                                            Icons.alt_route_rounded,
-                                            l.selTitle,
-                                            () => openSelectors(context),
+                                            Icons.route_outlined,
+                                            l.routingSettings,
+                                            () => _navigate(1, 'routing'),
                                           ),
-                                        shortcut(
-                                          Icons.dns_outlined,
-                                          l.dnsSettings,
-                                          () => _navigate(1, 'dns'),
-                                        ),
-                                        shortcut(
-                                          Icons.speed_outlined,
-                                          l.pingSettings,
-                                          () => _navigate(1, 'ping'),
-                                        ),
+                                          shortcut(
+                                            Icons.dns_outlined,
+                                            l.dnsSettings,
+                                            () => _navigate(1, 'dns'),
+                                          ),
+                                          shortcut(
+                                            Icons.speed_outlined,
+                                            l.pingSettings,
+                                            () => _navigate(1, 'ping'),
+                                          ),
+                                        ],
                                         if (support != null &&
                                             support != account)
                                           shortcut(

@@ -1,6 +1,7 @@
 import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/subscription/xray_json_node.dart';
 import 'package:pvpnass/data/xray/outbound_builder.dart';
+import 'package:pvpnass/domain/config/site_selector.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 
@@ -41,6 +42,8 @@ abstract final class XrayConfigBuilder {
       outbound: OutboundBuilder.build(
         n,
         resolveViaXrayDns: options.inbound is TunInbound,
+        fragment: options.fragment,
+        mux: options.mux,
       ),
       serverAddress: n.outbound.address,
       options: options,
@@ -190,7 +193,15 @@ abstract final class XrayConfigBuilder {
     // (пресет «обход РФ») и — в режиме TUN — адрес самого сервера (иначе
     // петля: чтобы попасть в VPN, нужно узнать адрес сервера через VPN).
     final endpoints = {
-      for (final s in options.selectors) s.group.target: s.node,
+      for (final s in options.selectors)
+        if (s.group.action == SelectorAction.server)
+          s.group.target!: s.node ?? (throw const FormatException()),
+    };
+    String destination(SiteSelector group) => switch (group.action) {
+      SelectorAction.primary => proxyTag,
+      SelectorAction.direct => directTag,
+      SelectorAction.block => blockTag,
+      SelectorAction.server => 'site-${group.target}',
     };
     final serverDomains = [
       if (tun && serverIsDomain) 'full:$serverAddress',
@@ -253,9 +264,9 @@ abstract final class XrayConfigBuilder {
       // объединяет разные поля условием «и».
       for (final s in options.selectors) ...[
         if (s.group.domains.isNotEmpty)
-          {'domain': s.group.domains, 'outboundTag': 'site-${s.group.target}'},
+          {'domain': s.group.domains, 'outboundTag': destination(s.group)},
         if (s.group.ips.isNotEmpty)
-          {'ip': s.group.ips, 'outboundTag': 'site-${s.group.target}'},
+          {'ip': s.group.ips, 'outboundTag': destination(s.group)},
       ],
       if (options.routing != RoutingPreset.global) ...[
         {
@@ -284,7 +295,10 @@ abstract final class XrayConfigBuilder {
         'servers': dnsServers,
         'queryStrategy': options.dns.queryStrategy.xrayName,
       },
-      'inbounds': _inbounds(options.inbound),
+      'inbounds': _inbounds(
+        options.inbound,
+        detectDomains: options.detectDomains,
+      ),
       'outbounds': [
         primary,
         for (final e in endpoints.entries)
@@ -325,11 +339,15 @@ abstract final class XrayConfigBuilder {
     // Правила провайдера ссылаются на ЕГО теги входов (`socks`, `http`):
     // дадим нашим входам те же теги, чтобы правила продолжали работать.
     final theirTags = <String, String>{};
+    final inputs = <(String, String)>[];
     for (final inbound in Json.list(node.config['inbounds']) ?? const []) {
       final m = Json.map(inbound);
       final protocol = Json.string(m?['protocol']);
       final tag = Json.string(m?['tag']);
-      if (protocol != null && tag != null) theirTags[protocol] ??= tag;
+      if (protocol != null && tag != null) {
+        theirTags[protocol] ??= tag;
+        inputs.add((protocol, tag));
+      }
     }
     // Если в шаблоне есть только SOCKS, браузер Windows всё равно приходит
     // на наш HTTP-вход. На него распространяются правила того же профиля.
@@ -337,38 +355,28 @@ abstract final class XrayConfigBuilder {
     final aliases = <String, Set<String>>{};
     final tun = options.inbound is TunInbound;
     final httpTag = tun ? 'http-in' : theirTags['http'] ?? 'http-in';
-    for (final entry in theirTags.entries) {
-      final protocol = entry.key;
+    // В шаблоне допустимы несколько входов одного протокола. Правила,
+    // ссылающиеся на второй SOCKS, тоже должны достигать нового входа.
+    for (final (protocol, tag) in inputs) {
       if (!sockets.contains(protocol) && protocol != 'tun') continue;
       final mixed = protocol == 'mixed' || protocol == 'tun';
-      aliases[entry.value] = {
+      aliases[tag] = {
         if (tun) 'tun-in',
         if (!tun &&
             (mixed || protocol == 'socks' || !theirTags.containsKey('socks')))
           theirTags['socks'] ?? 'socks-in',
-        if ((tun || (options.inbound as LocalProxyInbound).httpPort != null) &&
+        if (!tun &&
+            (options.inbound as LocalProxyInbound).httpPort != null &&
             (mixed || protocol == 'http' || !theirTags.containsKey('http')))
           httpTag,
       };
     }
     final routing = Json.map(config['routing']);
     if (Json.list(routing?['rules']) case final rules?
-        when aliases.isNotEmpty) {
+        when tun || aliases.isNotEmpty) {
       config['routing'] = {
         ...?routing,
-        'rules': [
-          for (final raw in rules)
-            if (Json.map(raw) case final rule? when rule['inboundTag'] is List)
-              {
-                ...rule,
-                'inboundTag': <Object?>{
-                  for (final t in Json.list(rule['inboundTag'])!)
-                    ...aliases[t] ?? {t},
-                }.toList(),
-              }
-            else
-              raw,
-        ],
+        'rules': [for (final raw in rules) _adaptInboundTags(raw, aliases)],
       };
     }
     if (options.inbound is TunInbound) {
@@ -383,6 +391,31 @@ abstract final class XrayConfigBuilder {
       ),
       ..._stats(options),
     };
+  }
+
+  static Object? _adaptInboundTags(
+    Object? raw,
+    Map<String, Set<String>> aliases,
+  ) {
+    final rule = Json.map(raw);
+    if (rule == null) return raw;
+    final value = rule['inboundTag'];
+    // Как в Xray StringList, запятая разделяет только строку целиком.
+    // Пробелы и запятые внутри элементов массива остаются частью тега.
+    // Один формат нужен и при проверке маршрута встроенного DNS на Android.
+    final tags = value is String ? value.split(',') : Json.list(value);
+    if (tags == null) return raw;
+    final mapped = <Object?>{};
+    for (final tag in tags) {
+      final replacements = aliases[tag];
+      // Пустой список снял бы ограничение на вход для всего правила.
+      if (replacements == null || replacements.isEmpty) {
+        mapped.add(tag);
+      } else {
+        mapped.addAll(replacements);
+      }
+    }
+    return {...rule, 'inboundTag': mapped.toList()};
   }
 
   static void _adaptProviderTun(
@@ -424,8 +457,7 @@ abstract final class XrayConfigBuilder {
       if (address == null || !_isDomain(address)) continue;
       endpoints.add('full:$address');
       final stream = Json.map(out['streamSettings']) ?? {};
-      if (options.dns.systemForEndpoints &&
-          Json.map(stream['sockopt'])?['domainStrategy'] != null) {
+      if (Json.map(stream['sockopt'])?['domainStrategy'] != null) {
         continue;
       }
       outs[i] = {
@@ -529,6 +561,7 @@ abstract final class XrayConfigBuilder {
 
   static List<Object?> _inbounds(
     InboundMode mode, {
+    bool detectDomains = true,
     Map<String, String> tagsByProtocol = const {},
   }) => switch (mode) {
     final LocalProxyInbound m => [
@@ -545,7 +578,7 @@ abstract final class XrayConfigBuilder {
             ],
           'udp': true,
         },
-        'sniffing': _sniffing,
+        if (detectDomains) 'sniffing': _sniffing,
       },
       if (m.httpPort != null)
         {
@@ -559,7 +592,7 @@ abstract final class XrayConfigBuilder {
                 {'user': m.auth!.user, 'pass': m.auth!.password},
               ],
           },
-          'sniffing': _sniffing,
+          if (detectDomains) 'sniffing': _sniffing,
         },
     ],
     final TunInbound t => [
@@ -579,7 +612,7 @@ abstract final class XrayConfigBuilder {
           // …и через WFP закрывает DNS мимо туннеля (Windows).
           'autoSystemWfpBlockLeak': ['dns', 'misconfigtun'],
         },
-        'sniffing': _sniffing,
+        if (detectDomains) 'sniffing': _sniffing,
       },
     ],
   };

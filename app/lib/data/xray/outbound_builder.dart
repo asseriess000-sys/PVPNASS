@@ -24,6 +24,8 @@ abstract final class OutboundBuilder {
     LinkNode node, {
     String tag = 'proxy',
     bool resolveViaXrayDns = false,
+    bool fragment = false,
+    bool mux = false,
   }) {
     final blocking = node.issues.where((i) => i.blocking).firstOrNull;
     if (blocking != null) throw UnsupportedNodeException(blocking);
@@ -37,6 +39,22 @@ abstract final class OutboundBuilder {
       Hysteria2Settings() => _hysteriaStream(o),
       _ => _stream(o.stream),
     };
+    if (fragment && canFragment(node)) {
+      // Xray 26.11.9 и служба Windows принимают length и delay. При нулевой
+      // задержке ядро делит ClientHello на записи TLS без таймеров между ними.
+      stream['finalmask'] = const {
+        'tcp': [
+          {
+            'type': 'fragment',
+            'settings': {
+              'packets': 'tlshello',
+              'length': '100-200',
+              'delay': 0,
+            },
+          },
+        ],
+      };
+    }
     if (resolveViaXrayDns && _isDomain(o.address)) {
       // Режим TUN: адрес сервера резолвим встроенным DNS ядра (у него есть
       // правило «домен сервера → прямой DNS»), а не системным — системный
@@ -48,6 +66,59 @@ abstract final class OutboundBuilder {
       'protocol': o.protocol.xrayName,
       'settings': _settings(o),
       if (stream.isNotEmpty) 'streamSettings': stream,
+      if (mux && canMux(node))
+        // В Xray 26.11.9 отрицательное значение оставляет UDP вне Mux.
+        // Для UDP/443 нужна отдельная настройка, иначе ядро отклонит QUIC.
+        'mux': const {
+          'enabled': true,
+          'concurrency': 128,
+          'xudpConcurrency': -1,
+          'xudpProxyUDP443': 'skip',
+        },
+    };
+  }
+
+  static bool _plainTcp(LinkNode node) {
+    final stream = node.outbound.stream;
+    return stream.network == TransportType.raw &&
+        stream.security.echConfigList == null &&
+        (stream.headerType == null || stream.headerType == 'none') &&
+        stream.finalmask == null &&
+        !RegExp(
+          '[?&](?:fm|finalmask|fragment)=',
+          caseSensitive: false,
+        ).hasMatch(node.rawSource.split('#').first);
+  }
+
+  static bool canMux(LinkNode node) {
+    final outbound = node.outbound;
+    if (!_plainTcp(node) ||
+        outbound.stream.security.type == SecurityType.reality ||
+        RegExp(
+          '[?&](?:mux|xudp|packetEncoding)=',
+          caseSensitive: false,
+        ).hasMatch(node.rawSource.split('#').first)) {
+      return false;
+    }
+    // У Vision свой режим обработки потоков. Попытка передать через него
+    // обычный TCP внутри Mux может привести к отказу на стороне сервера.
+    return switch (outbound.settings) {
+      VlessSettings(flow: null, encryption: 'none') ||
+      VmessSettings(alterId: 0) => true,
+      _ => false,
+    };
+  }
+
+  static bool canFragment(LinkNode node) {
+    if (node.outbound.stream.security.type != SecurityType.tls ||
+        !_plainTcp(node)) {
+      return false;
+    }
+    return switch (node.outbound.settings) {
+      VlessSettings(flow: null, encryption: 'none') ||
+      VmessSettings(alterId: 0) ||
+      TrojanSettings() => true,
+      _ => false,
     };
   }
 

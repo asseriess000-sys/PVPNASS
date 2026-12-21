@@ -12,6 +12,7 @@ import 'package:pvpnass/domain/settings/app_preferences.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/app_theme.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
+import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 
 // Только в режиме расписания. Повторно читаем часы и после сна
@@ -74,6 +75,11 @@ class _PvpnassAppState extends ConsumerState<PvpnassApp>
     final size =
         int.tryParse(ref.watch(optionProvider('ui.font')).value ?? '') ?? 100;
     final code = prefs.language.languageCode;
+    // Учитываем обе настройки даже в диалогах и второстепенных экранах,
+    // которые получают информацию о движении только из MediaQuery.
+    final reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        ref.watch(optionProvider('ui.motion')).value == 'off';
 
     return MaterialApp.router(
       routerConfig: _router,
@@ -90,6 +96,7 @@ class _PvpnassAppState extends ConsumerState<PvpnassApp>
                 ),
         child: MediaQuery(
           data: MediaQuery.of(context).copyWith(
+            disableAnimations: reduceMotion,
             textScaler: size == 100
                 ? MediaQuery.textScalerOf(context)
                 : TextScaler.linear(
@@ -106,6 +113,8 @@ class _PvpnassAppState extends ConsumerState<PvpnassApp>
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       theme: AppTheme.light(style),
       darkTheme: AppTheme.dark(style),
+      themeAnimationDuration: reduceMotion ? Duration.zero : PvDurations.fast,
+      themeAnimationCurve: Curves.easeOutCubic,
       themeMode: switch (prefs.theme) {
         ThemePreference.dark => ThemeMode.dark,
         ThemePreference.light => ThemeMode.light,

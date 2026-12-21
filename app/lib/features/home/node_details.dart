@@ -6,8 +6,12 @@ import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/import/import_service.dart';
 import 'package:pvpnass/data/parsers/json_utils.dart';
+import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
-import 'package:pvpnass/data/xray/outbound_builder.dart';
+import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
+import 'package:pvpnass/data/vpn/windows/windows_vpn_engine.dart';
+import 'package:pvpnass/data/vpn/windows/windows_xray_sidecar.dart';
+import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
@@ -269,51 +273,108 @@ Future<void> runNodeAction(
       case NodeAction.link:
         final profile = NodeRows.toNode(row);
         final json = action == NodeAction.json;
-        final text = json
-            ? switch (profile) {
-                XrayJsonNode() => Json.pretty(profile.config),
-                LinkNode() when profile.isSupported => Json.pretty({
-                  'outbounds': [OutboundBuilder.build(profile)],
-                }),
-                _ => null,
-              }
-            : row.rawSource;
-        if (text == null) {
-          notice(context, l.unsupportedServer, kind: NoticeKind.error);
+        final android = defaultTargetPlatform == TargetPlatform.android;
+        final source = json && profile is XrayJsonNode
+            ? Json.pretty(profile.config)
+            : null;
+        String? prepared;
+        if (json && profile != null && profile.isSupported) {
+          try {
+            prepared = Json.pretty(
+              await previewConfig(
+                ref.read(appDatabaseProvider),
+                profile,
+                android: android,
+              ),
+            );
+          } on Object {
+            // Даже при ошибке локальных настроек исходный JSON остаётся доступен.
+          }
+        }
+        if (!context.mounted) return;
+        if (json && source == null && prepared == null) {
+          notice(
+            context,
+            profile?.isSupported == true
+                ? l.previewFailed
+                : l.unsupportedServer,
+            kind: NoticeKind.error,
+          );
           return;
         }
+        var original = source != null;
         await showDialog<void>(
           context: context,
-          builder: (ctx) => SurfaceAlert(
-            title: Text(json ? l.viewJson : l.profileLink),
-
-            content: SizedBox(
-              width: 550,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(l.linkPrivate, style: Theme.of(ctx).textTheme.bodySmall),
-                  const SizedBox(height: 10),
-                  SelectableText(
-                    text,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 13,
-                    ),
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, update) {
+              final text = json
+                  ? (original ? source! : prepared!)
+                  : row.rawSource;
+              return SurfaceAlert(
+                title: Text(json ? l.viewJson : l.profileLink),
+                content: SizedBox(
+                  width: 550,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (json && source != null && prepared != null)
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            for (final showSource in [true, false])
+                              ChoiceChip(
+                                label: Text(
+                                  showSource ? l.profileJson : l.preparedJson,
+                                  softWrap: true,
+                                ),
+                                selected: original == showSource,
+                                onSelected: (_) =>
+                                    update(() => original = showSource),
+                              ),
+                          ],
+                        ),
+                      if (json && (!original || prepared == null))
+                        Text(
+                          prepared == null
+                              ? l.previewFailed
+                              : source == null
+                              ? l.generatedFromLink
+                              : l.preparedJsonInfo,
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                      if (json && !android && !original)
+                        Text(
+                          l.previewPorts,
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                      Text(
+                        l.linkPrivate,
+                        style: Theme.of(ctx).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 10),
+                      SelectableText(
+                        text,
+                        key: ValueKey(original),
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => copy(text),
+                    child: Text(json ? l.copyJson : l.copyAction),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: Text(MaterialLocalizations.of(ctx).closeButtonLabel),
                   ),
                 ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => copy(text),
-                child: Text(json ? l.copyJson : l.copyAction),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(MaterialLocalizations.of(ctx).closeButtonLabel),
-              ),
-            ],
+              );
+            },
           ),
         );
       case NodeAction.qr:
@@ -329,4 +390,38 @@ Future<void> runNodeAction(
       notice(context, l.storageFailed, kind: NoticeKind.error);
     }
   }
+}
+
+// Предпросмотр не резервирует порт, не создаёт адаптер и не обращается к сети.
+Future<Map<String, Object?>> previewConfig(
+  AppDatabase db,
+  ServerNode node, {
+  required bool android,
+}) async {
+  final settings = await db.settingsDao.all();
+  if (android) {
+    return AndroidProfile.build(
+      node,
+      settings,
+      proxyAuth: const LocalAuth('preview', 'preview'),
+      selectors: await resolveSelectors(db, settings, node),
+    );
+  }
+  final port = int.tryParse(settings['vpn.port'] ?? '') ?? 0;
+  final socks = port > 0 ? port : 10808;
+  return await buildWindowsProfile(
+    db,
+    node,
+    settings,
+    SidecarPorts(
+      LocalProxyInbound(
+        socksPort: socks,
+        httpPort: socks == 10809 ? 10810 : 10809,
+        auth: settings['vpn.mode'] == 'ports'
+            ? const LocalAuth('preview', 'preview')
+            : null,
+      ),
+      socks == 10811 ? 10812 : 10811,
+    ),
+  );
 }

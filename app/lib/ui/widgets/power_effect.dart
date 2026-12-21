@@ -89,7 +89,7 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
     }
     final motion =
         !widget.thumbnail &&
-        ref.watch(optionProvider('ui.glass')).value != 'low' &&
+        quality != GlassQuality.low &&
         !MediaQuery.disableAnimationsOf(context) &&
         ref.watch(optionProvider('ui.motion')).value != 'off';
     _pulse.update(

@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
+import 'package:pvpnass/data/vpn/android_proxy.dart';
+import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
@@ -12,6 +14,8 @@ import 'package:pvpnass/features/common/failure_text.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/node_details.dart';
 import 'package:pvpnass/features/home/server_name.dart';
+import 'package:pvpnass/features/home/vpn_error_text.dart';
+import 'package:pvpnass/features/settings/proxy_access.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
@@ -47,24 +51,20 @@ class ConnectionCard extends ConsumerWidget {
   final VoidCallback? tryBalanced;
   final ServerNodeRow? node;
 
-  Widget recoveryAction(BuildContext context, {Widget? fallback}) =>
-      AnimatedSize(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 170),
-        curve: Curves.easeOutCubic,
-        child: tryBalanced == null
-            ? fallback ?? const SizedBox.shrink()
-            : TextButton.icon(
-                key: const Key('try-balanced-profile'),
-                onPressed: tryBalanced,
-                icon: const Icon(Icons.swap_horiz_rounded, size: 20),
-                label: Text(
-                  AppLocalizations.of(context).tryBalanced,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-      );
+  Widget recoveryAction(BuildContext context, {Widget? fallback}) => MotionSize(
+    duration: const Duration(milliseconds: 170),
+    child: tryBalanced == null
+        ? fallback ?? const SizedBox.shrink()
+        : TextButton.icon(
+            key: const Key('try-balanced-profile'),
+            onPressed: tryBalanced,
+            icon: const Icon(Icons.swap_horiz_rounded, size: 20),
+            label: Text(
+              AppLocalizations.of(context).tryBalanced,
+              textAlign: TextAlign.center,
+            ),
+          ),
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -75,11 +75,19 @@ class ConnectionCard extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final phase = session.phase;
-    final mode = engine is SessionEngine
+    final proxyOnly =
+        engine is AndroidVpnEngine &&
+        (phase == VpnPhase.connected || phase == VpnPhase.disconnecting
+            ? engine.sessionMode == 'proxyOnly'
+            : ref.watch(optionProvider(AndroidProxy.modeKey)).value == 'proxy');
+    final mode = proxyOnly
+        ? 'proxyOnly'
+        : engine is SessionEngine
         ? engine.sessionMode ?? ref.watch(optionProvider('vpn.mode')).value
         : null;
     final modeLabel = switch (mode) {
       'android' => l.androidMode,
+      'proxyOnly' => l.proxyOnly,
       'tun' => l.tunMode,
       'ports' => l.portsMode,
       _ => l.systemProxyMode,
@@ -93,24 +101,14 @@ class ConnectionCard extends ConsumerWidget {
         : null;
     final running = phase == VpnPhase.connected || phase == VpnPhase.connecting;
     final label = switch (phase) {
+      VpnPhase.disconnected when proxyOnly => l.proxyStopped,
+      VpnPhase.connected when proxyOnly =>
+        waitingForReply ? l.proxyNoReply : l.proxyRunning,
       VpnPhase.disconnected => l.statusOff,
       VpnPhase.connecting => l.statusBusy,
       VpnPhase.connected => waitingForReply ? l.statusNoReply : l.statusOn,
       VpnPhase.disconnecting => l.statusStopping,
-      VpnPhase.error => switch (session.error) {
-        VpnError.connectionFailed when mode == 'android' => l.androidFailure,
-        VpnError.permissionDenied => l.androidDenied,
-        VpnError.appMissing => l.androidMissing,
-        VpnError.helperUnavailable => l.helperUnavailable,
-        VpnError.helperOutdated => l.helperOutdated,
-        VpnError.coreUnavailable => l.coreUnavailable,
-        VpnError.portUnavailable => l.portUnavailable,
-        VpnError.cleanupFailed => l.cleanupFailed,
-        VpnError.unsupportedProfile => l.tunProfileUnsupported,
-        VpnError.sampleNode => l.sampleOffline,
-        VpnError.connectionLost => l.statusLost,
-        _ => l.statusFailed,
-      },
+      VpnPhase.error => vpnErrorText(l, session.error, mode),
     };
     void toggle() {
       if (running) {
@@ -142,6 +140,7 @@ class ConnectionCard extends ConsumerWidget {
     if (ref.watch(auraProvider) && (!compact || openServers != null)) {
       return _AuraConnection(
         card: this,
+        proxyOnly: proxyOnly,
         phase: phase,
         label: label,
         mode: engine is! SessionEngine
@@ -223,7 +222,11 @@ class ConnectionCard extends ConsumerWidget {
               ),
               child: PowerEffect(
                 phase: phase,
-                label: running ? l.disconnectAction : l.connectAction,
+                label: proxyOnly
+                    ? (running ? l.proxyStop : l.proxyStart)
+                    : running
+                    ? l.disconnectAction
+                    : l.connectAction,
                 onPressed:
                     phase == VpnPhase.disconnecting ||
                         (!running && node == null)
@@ -266,7 +269,10 @@ class ConnectionCard extends ConsumerWidget {
         ),
         SizedBox(height: compact ? 4 : 10),
         if (connected) _LiveRates(compact: compact),
-        recoveryAction(context),
+        if (proxyOnly && connected)
+          const ProxyAccessButton()
+        else
+          recoveryAction(context),
         if (sub == null) actions,
       ],
     );

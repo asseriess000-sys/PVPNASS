@@ -168,13 +168,13 @@ func TestMobileActualRouterFallback(t *testing.T) {
 			t.Fatalf("at %d target %s", s, target)
 		}
 	}
-	check(0, 0, 0, 0, "exit-3", true)
-	check(45, 0, 0, 0, "exit-3", true)
-	check(48, 100, 60, 0, "exit-3", true) // ответ другого маршрута
+	check(0, 0, 0, 0, "exit-3", false)
+	check(45, 0, 0, 0, "exit-3", false)
+	check(48, 100, 60, 0, "exit-3", false) // ответ другого маршрута
 	check(50, 150, 60, 0, "exit-3", true)
 	check(55, 200, 60, 0, "exit-3", true)
 	check(56, 220, 60, 0, "exit-1", true)
-	check(100, 220, 60, 0, "exit-1", true) // без запросов не листаем
+	check(100, 220, 60, 0, "exit-1", false) // без запросов не листаем
 	check(104, 310, 60, 0, "exit-1", true)
 	check(113, 320, 60, 0, "exit-2", true)
 	check(116, 340, 60, 0, "exit-2", true)
@@ -197,6 +197,40 @@ func TestMobileStopsOnActualReply(t *testing.T) {
 	}
 	if p.index != 0 {
 		t.Fatal("target changed")
+	}
+}
+
+func TestScreenOffSelectionAndIdle(t *testing.T) {
+	// Интервалы службы при погашенном экране. Не ждём реальные секунды
+	// и не посылаем сетевых запросов.
+	const idle, selecting = 15 * time.Second, 6 * time.Second
+	if selecting < mobileWait || selecting >= freshAttempt {
+		t.Fatal("sampling misses mobile recovery window")
+	}
+	p, _ := recoveryPool(t)
+	now := time.Unix(100, 0)
+	if p.fast || p.sample(now, 0, 0, 0) {
+		t.Fatal("idle connection should not require fast polling")
+	}
+	now = now.Add(idle)
+	if !p.sample(now, 100, 0, 0) {
+		t.Fatal("no early sample scheduled for unanswered traffic")
+	}
+	now = now.Add(selecting)
+	if !p.sample(now, 100, 0, 0) || p.switches != 1 {
+		t.Fatal("screen-off selection missed the stalled exit")
+	}
+	now = now.Add(selecting)
+	if p.sample(now, 100, 0, 0) || p.switches != 1 {
+		t.Fatal("unused exit should return to idle polling")
+	}
+	now = now.Add(idle)
+	if !p.sample(now, 200, 0, 0) || p.sample(now.Add(idle), 200, 0, 0) || p.switches != 1 {
+		t.Fatal("late callback after sleep must not act on an expired attempt")
+	}
+	now = now.Add(2 * idle)
+	if !p.sample(now, 300, 0, 0) || p.sample(now.Add(selecting), 300, 100, 150) || p.switches != 1 {
+		t.Fatal("actual delivery should end fast polling without a switch")
 	}
 }
 

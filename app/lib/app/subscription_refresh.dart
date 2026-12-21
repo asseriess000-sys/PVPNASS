@@ -30,6 +30,7 @@ final Provider<void> subscriptionRefreshProvider = Provider.autoDispose<void>((
       await repo.refreshDue(
         userInterval: hours == null ? null : Duration(hours: hours),
         canRefresh: idle,
+        recoverProfiles: true,
       );
     } on Object {
       logger.warning('Не удалось обновить подписки', tag: 'subscriptions');

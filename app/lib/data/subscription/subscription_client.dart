@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -8,6 +7,8 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:pvpnass/data/hwid/device_identity.dart';
 import 'package:pvpnass/data/parsers/json_utils.dart';
+import 'package:pvpnass/data/parsers/subscription_text.dart';
+import 'package:pvpnass/data/subscription/panel_profiles.dart';
 import 'package:pvpnass/data/subscription/subscription_headers.dart';
 import 'package:pvpnass/data/subscription/subscription_parser.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
@@ -63,9 +64,22 @@ class SubscriptionResponse {
     required this.parsed,
     required this.viaLocalProxy,
     this.providerProfiles = const {},
+    this.additionalFormat,
+    this.additionalFailure,
+    this.contentType,
+    this.extraCount = 0,
+    this.primaryCount,
+    this.redirected = false,
   });
 
   final SubscriptionMetadata metadata;
+  final SubscriptionFormat? additionalFormat;
+  final SubscriptionFailureCode? additionalFailure;
+  final int extraCount;
+  final int? primaryCount;
+  final bool redirected;
+  final String? contentType;
+
   final ParsedSubscription parsed;
   final Map<String, String> providerProfiles;
 
@@ -125,6 +139,7 @@ class SubscriptionClient {
     if (uri == null ||
         !(uri.scheme == 'http' || uri.scheme == 'https') ||
         uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
         uri.port < 1 ||
         uri.port > 65535) {
       throw const SubscriptionFailure(SubscriptionFailureCode.invalidUrl);
@@ -180,33 +195,62 @@ class SubscriptionClient {
   ) async {
     final base = await _withRetries(dio, uri, headers, proxy, cancelToken);
     final links = base.parsed.nodes;
-    if (links.first.node is! LinkNode ||
-        !(base.metadata.hwid.active || base.metadata.refillAt != null) ||
-        uri.pathSegments.where((p) => p.isNotEmpty).lastOrNull == 'json') {
-      return base;
-    }
-    final segments = [...uri.pathSegments];
-    while (segments.isNotEmpty && segments.last.isEmpty) {
-      segments.removeLast();
-    }
-    final jsonUri = uri.replace(pathSegments: [...segments, 'json']);
-    final SubscriptionResponse extra;
-    try {
-      extra = await _once(dio, jsonUri, headers, proxy, cancelToken);
-    } on SubscriptionFailure catch (e) {
-      // Панели без /json по-прежнему могут выдавать обычные ссылки.
-      if (e.code == SubscriptionFailureCode.notFound ||
-          e.code == SubscriptionFailureCode.forbidden ||
-          e.code == SubscriptionFailureCode.emptyResponse ||
-          e.code == SubscriptionFailureCode.noServers ||
-          e.code == SubscriptionFailureCode.unknownFormat ||
-          e.code == SubscriptionFailureCode.htmlPage) {
-        return base;
+    if (links.any((e) => e.node is XrayJsonNode)) return base;
+    // У сокращённой ссылки адрес обработчика неизвестен. Не достраиваем
+    // новый путь на промежуточном сайте по заголовкам конечной панели.
+    if (base.redirected) return base;
+    SubscriptionFailureCode? failure;
+    for (final candidate in PanelProfiles.candidates(uri, base.metadata)) {
+      try {
+        final extra = await _once(
+          dio,
+          candidate,
+          headers,
+          proxy,
+          cancelToken,
+          supplement: true,
+        );
+        if (extra.parsed.nodes.any((e) => e.node is! XrayJsonNode)) {
+          failure = SubscriptionFailureCode.unknownFormat;
+          continue;
+        }
+        return _merge(base, extra, links);
+      } on SubscriptionFailure catch (e) {
+        if (e.code == SubscriptionFailureCode.cancelled ||
+            e.code == SubscriptionFailureCode.hwidLimitReached ||
+            e.code == SubscriptionFailureCode.hwidNotSupported) {
+          rethrow;
+        }
+        failure = e.code;
+        if (!const {
+          SubscriptionFailureCode.notFound,
+          SubscriptionFailureCode.unknownFormat,
+          SubscriptionFailureCode.noServers,
+          SubscriptionFailureCode.emptyResponse,
+          SubscriptionFailureCode.htmlPage,
+          SubscriptionFailureCode.httpError,
+        }.contains(e.code)) {
+          break;
+        }
       }
-      rethrow;
     }
-    if (extra.parsed.nodes.first.node is! XrayJsonNode) return base;
+    if (failure == null) return base;
+    // Отказ дополнительного формата не ломает первичный импорт ссылок.
+    // При обновлении репозиторий не даст ему заменить сохранённый JSON.
+    return SubscriptionResponse(
+      metadata: base.metadata,
+      parsed: base.parsed,
+      viaLocalProxy: base.viaLocalProxy,
+      contentType: base.contentType,
+      additionalFailure: failure,
+    );
+  }
 
+  static SubscriptionResponse _merge(
+    SubscriptionResponse base,
+    SubscriptionResponse extra,
+    List<NodeEntry> links,
+  ) {
     // Имя различает профили на одном сервере. Не угадываем соответствие
     // по позиции: шаблоны панели могут менять порядок и набор узлов.
     (String, String, String, int, String, String, String?) identityOf(
@@ -246,7 +290,14 @@ class SubscriptionClient {
     }
     return SubscriptionResponse(
       metadata: base.metadata,
-      parsed: base.parsed.copyWith(entries: entries),
+      parsed: base.parsed.copyWith(
+        entries: entries,
+        failures: [...base.parsed.failures, ...extra.parsed.failures],
+      ),
+      primaryCount: links.length,
+      contentType: base.contentType,
+      extraCount: extra.parsed.nodes.length,
+      additionalFormat: extra.parsed.format,
       providerProfiles: profiles,
       viaLocalProxy: base.viaLocalProxy,
     );
@@ -319,8 +370,9 @@ class SubscriptionClient {
     Uri uri,
     Map<String, String> headers,
     LocalHttpProxy? proxy,
-    CancelToken? cancelToken,
-  ) async {
+    CancelToken? cancelToken, {
+    bool supplement = false,
+  }) async {
     if (cancelToken?.isCancelled ?? false) {
       throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
     }
@@ -353,6 +405,7 @@ class SubscriptionClient {
         final resolved = target.resolveUri(next);
         if (!{'https', 'http'}.contains(resolved.scheme) ||
             resolved.host.isEmpty ||
+            (supplement && resolved.origin != uri.origin) ||
             resolved.userInfo.isNotEmpty ||
             (target.scheme == 'https' && resolved.scheme != 'https')) {
           throw const SubscriptionFailure(SubscriptionFailureCode.invalidUrl);
@@ -370,12 +423,27 @@ class SubscriptionClient {
         await response.data?.stream.listen(null).cancel();
         throw _statusFailure(status, metadata);
       }
-      final body = await _readLimited(response.data!);
+      final type = responseHeaders['content-type']?.split(';');
+      final charset = type
+          ?.skip(1)
+          .map((s) => s.trim().toLowerCase())
+          .where((s) => s.startsWith('charset='))
+          .firstOrNull
+          ?.substring(8)
+          .replaceAll('"', '');
+      final bytes = await _readLimited(response.data!);
+      final parsed = bytes.length < 65536
+          ? _decode(bytes, charset, metadata, rules)
+          : await _parseLarge(bytes, charset, metadata, rules);
       return SubscriptionResponse(
         metadata: metadata,
-        parsed: body.length < 65536
-            ? _interpret(body, metadata, rules)
-            : await _parseLarge(body, metadata, rules),
+        redirected: target != uri,
+        contentType: switch (type?.first.toLowerCase()) {
+          'application/json' => 'application/json',
+          'text/plain' => 'text/plain',
+          _ => null,
+        },
+        parsed: parsed,
         viaLocalProxy: proxy != null,
       );
     } on DioException catch (e) {
@@ -418,7 +486,7 @@ class SubscriptionClient {
       );
   }
 
-  Future<String> _readLimited(ResponseBody body) async {
+  Future<Uint8List> _readLimited(ResponseBody body) async {
     if ((body.contentLength) > options.maxBytes) {
       throw const SubscriptionFailure(SubscriptionFailureCode.tooLarge);
     }
@@ -430,17 +498,35 @@ class SubscriptionClient {
         throw const SubscriptionFailure(SubscriptionFailureCode.tooLarge);
       }
     }
-    return utf8.decode(bytes.takeBytes(), allowMalformed: true);
+    return bytes.takeBytes();
   }
 
   /// Успешный HTTP-ответ → серверы, с распознаванием заглушек HWID.
   // В изолят передаём только текст и правила. Не захватываем HTTP-клиент,
   // открытые сокеты или объект базы данных вместе с замыканием.
   static Future<ParsedSubscription> _parseLarge(
-    String body,
+    Uint8List bytes,
+    String? charset,
     SubscriptionMetadata metadata,
     EntryRules rules,
-  ) => Isolate.run(() => _interpret(body, metadata, rules));
+  ) => Isolate.run(() => _decode(bytes, charset, metadata, rules));
+
+  static ParsedSubscription _decode(
+    Uint8List bytes,
+    String? charset,
+    SubscriptionMetadata metadata,
+    EntryRules rules,
+  ) {
+    try {
+      return _interpret(
+        SubscriptionText.decode(bytes, charset: charset),
+        metadata,
+        rules,
+      );
+    } on FormatException {
+      throw const SubscriptionFailure(SubscriptionFailureCode.unknownFormat);
+    }
+  }
 
   static ParsedSubscription _interpret(
     String body,

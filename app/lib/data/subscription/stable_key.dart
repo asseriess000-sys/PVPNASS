@@ -46,6 +46,9 @@ abstract final class StableKey {
   static String withName(String baseKey, String name) =>
       _hash('n1d', [baseKey, name.trim()]);
 
+  static String profileVariant(XrayJsonNode node) =>
+      _hash('j1d', [Json.compact(_canonical(node.config))]);
+
   static String separator(int index, String title) =>
       _hash('s1', ['$index', title.trim()]);
 

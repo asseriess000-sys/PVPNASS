@@ -3,12 +3,14 @@ part of 'connection_card.dart';
 class _AuraConnection extends ConsumerWidget {
   const _AuraConnection({
     required this.card,
+    required this.proxyOnly,
     required this.phase,
     required this.label,
     required this.mode,
     required this.toggle,
   });
   final ConnectionCard card;
+  final bool proxyOnly;
   final VpnPhase phase;
   final String label;
   final String mode;
@@ -46,7 +48,9 @@ class _AuraConnection extends ConsumerWidget {
     final radius = BorderRadius.circular(studioRadius(style, 26));
     final power = PowerEffect(
       phase: phase,
-      label: running
+      label: proxyOnly && current != null
+          ? (running ? l.proxyStop : l.proxyStart)
+          : running
           ? l.disconnectAction
           : current == null && phone
           ? l.chooseServer
@@ -123,7 +127,8 @@ class _AuraConnection extends ConsumerWidget {
               if (style['timer'] != 'off')
                 const FittedBox(fit: BoxFit.scaleDown, child: _SessionClock()),
               SizedBox(height: lowWindow ? 8 : 16),
-              if (style['status'] != 'off' ||
+              if (proxyOnly ||
+                  style['status'] != 'off' ||
                   phase == VpnPhase.error ||
                   card.waitingForReply)
                 Semantics(
@@ -178,15 +183,18 @@ class _AuraConnection extends ConsumerWidget {
                   style: normal?.copyWith(color: c.onSurface),
                 ),
               const SizedBox(height: 8),
-              card.recoveryAction(
-                context,
-                fallback:
-                    !phone ||
-                        connected ||
-                        ref.read(vpnEngineProvider) is! SessionEngine
-                    ? Text(mode, textAlign: TextAlign.center, style: normal)
-                    : null,
-              ),
+              if (proxyOnly && connected)
+                const ProxyAccessButton()
+              else
+                card.recoveryAction(
+                  context,
+                  fallback:
+                      !phone ||
+                          connected ||
+                          ref.read(vpnEngineProvider) is! SessionEngine
+                      ? Text(mode, textAlign: TextAlign.center, style: normal)
+                      : null,
+                ),
             ],
           ),
           Column(
@@ -228,6 +236,7 @@ class _AuraConnection extends ConsumerWidget {
                 ],
               ),
               if (sub != null && style['subscription'] != 'off') ...[
+                if (!phone) const SizedBox(height: 10),
                 _AuraSummary(
                   key: ValueKey(sub.id),
                   sub: sub,
@@ -347,12 +356,8 @@ class _AuraSummaryState extends State<_AuraSummary> {
     return Frost(
       radius: 27,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-      child: AnimatedSize(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 290),
-        curve: Curves.easeOutCubic,
-        alignment: Alignment.topCenter,
+      child: MotionSize(
+        duration: const Duration(milliseconds: 290),
         child: DefaultTextStyle(
           style: small!.copyWith(color: c.onSurface),
           child: Column(

@@ -1,5 +1,47 @@
 # История выпусков PVPNASS
 
+## [1.0.7](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.7) · 21 декабря 2026
+
+### Новое
+
+- **Просмотр конфигурации Xray** — удерживайте строку сервера и выберите «Посмотреть JSON». Для обычной ссылки можно увидеть полную конфигурацию с вашими настройками. Исходный JSON от панели доступен отдельно, если она его прислала.
+- **Подписки в UTF-16** — приложение читает ответы с меткой порядка байтов (BOM).
+- **Проверка подписки** — в параметрах подписки нажмите «Проверить без сохранения». Сравните число серверов и правил. Если приложение нашло недостающие JSON, их можно добавить к совпавшим ссылкам.
+- **Выбор сервера** — нажмите «Измерить и выбрать», чтобы найти подходящий сервер с наименьшей задержкой в текущем списке. Во время сеанса приложение использует недавние замеры.
+- **Правила сайтов** — в разделе «Маршрутизация → Селекторы» можно сохранять наборы правил. При переносе на другое устройство выберите серверы заново. По умолчанию правила из JSON провайдера имеют приоритет.
+- **Режим «Только прокси» на Android** — для отдельных приложений доступны SOCKS5 и HTTP по паролю. Этот режим не создаёт VPN для всего телефона. В доверенной сети Wi-Fi можно открыть доступ одному адресу на 15 минут.
+
+### Улучшения
+
+- **Смена сервера** — нажмите на другой профиль при включённом VPN. Если нажать несколько раз подряд, приложение учтёт последний выбор. На Android оно проверит профиль до остановки VPN. Во время переключения трафик может ненадолго пойти напрямую.
+- **Смена сети на Android** — приложение замечает смену IP-адреса даже в одной сети Wi-Fi. После длительной потери сети оно повторно запускает ядро при возвращении связи.
+- **Выбор приложений на Android** — ищите по названию или имени пакета. Если Android не показывает ранее выбранное приложение, можно обновить список или вручную снять отметку.
+
+### Исправления
+
+- **Профили подписки** — улучшен поиск JSON с правилами провайдера для обычных ссылок. Если при обновлении панель не вернула прежние профили для этих ссылок, приложение сохраняет предыдущую версию подписки.
+- **Пинг на Android** — замеры через Xray выполняются в отдельном процессе. Настройки DNS и выходов тестового подключения отделены от действующего сеанса VPN.
+
+### New
+
+- **Xray configuration preview** — press and hold a server and choose “View JSON” to see the full configuration built from a link and your settings. If the panel supplied a JSON profile, you can view the original separately.
+- **UTF-16 subscriptions** — the app reads responses with a byte order mark (BOM).
+- **Subscription check** — choose “Check without saving” in subscription settings to compare server and rule counts. You can add missing JSON profiles to matching links.
+- **Server selection** — use “Measure and select” to choose a compatible server with the lowest latency in the current list. During a session the app uses recent measurements.
+- **Site rules** — save sets of rules under Routing → Selectors. Select the servers again after importing a set on another device. Provider JSON rules take priority by default.
+- **Proxy only on Android** — individual apps can use password-protected SOCKS5 and HTTP. This mode does not start a device-wide VPN. On trusted Wi-Fi you can allow one address to connect for 15 minutes.
+
+### Improvements
+
+- **Server switching** — tap another profile while the VPN is on. If you tap several profiles in quick succession, the app uses your last choice. Android checks the new profile before stopping the VPN. Traffic may briefly go directly to the internet during the switch.
+- **Network changes on Android** — the app detects IP address changes even on the same Wi-Fi network. After a prolonged network outage, it restarts the core when the network returns.
+- **App selection on Android** — search by app name or package name. If Android no longer lists a selected app, you can refresh the list or deselect it manually.
+
+### Fixes
+
+- **Subscription profiles** — improved matching of provider JSON rules to server links. If a refresh omits the JSON profiles previously supplied for those links, the app keeps the previous subscription.
+- **Latency tests on Android** — Xray tests run in a separate process to keep their DNS settings and outbound connections separate from the active VPN session.
+
 ## [1.0.6](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.6) · 20 декабря 2026
 
 ### Новое

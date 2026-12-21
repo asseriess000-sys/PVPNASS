@@ -10,6 +10,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/import/import_service.dart';
+import 'package:pvpnass/data/parsers/subscription_text.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
@@ -137,7 +138,9 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
           throw const FormatException();
         }
         final bytes = await file.readAsBytes();
-        text = qr ? await compute(readQrImage, bytes) : utf8.decode(bytes);
+        text = qr
+            ? await compute(readQrImage, bytes)
+            : SubscriptionText.decode(bytes);
       }
       if (mounted && text != null) _accept(text);
     } on Object {
@@ -198,6 +201,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
     if (_saving) return;
     final result = _preview;
     var saved = 0;
+    final skipped = <int>[];
     final repository = ref.read(subscriptionRepositoryProvider);
     final db = ref.read(appDatabaseProvider);
     setState(() {
@@ -207,6 +211,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
     try {
       switch (result) {
         case ImportNodes(:final parsed):
+          skipped.addAll(parsed.failures.map((f) => f.position));
           final added = await repository.addManualNodes([
             for (final entry in parsed.nodes) entry.node,
           ]);
@@ -222,6 +227,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
         case ImportSubscriptions(:final links):
           for (final link in links) {
             final imported = await repository.add(link.url, name: link.name);
+            skipped.addAll(imported.skipped);
             saved++;
             if (widget.subscriptionOnly) {
               await db.transaction(() async {
@@ -240,6 +246,22 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
           }
         default:
           return;
+      }
+      if (mounted && skipped.isNotEmpty) {
+        final l = AppLocalizations.of(context);
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => SurfaceAlert(
+            title: Text(l.partialProfile),
+            content: Text(l.invalidEntries(skipped.take(10).join(', '))),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(MaterialLocalizations.of(ctx).okButtonLabel),
+              ),
+            ],
+          ),
+        );
       }
       if (mounted) Navigator.of(context).pop();
     } on SubscriptionFailure catch (error) {

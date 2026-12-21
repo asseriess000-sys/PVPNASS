@@ -99,49 +99,7 @@ class WindowsVpnEngine implements SessionEngine {
       failure = VpnError.unsupportedProfile;
       final useProfile =
           node is XrayJsonNode && settings['vpn.useProfileRules'] != 'off';
-      final config = XrayConfigBuilder.build(
-        node,
-        XrayConfigOptions(
-          inbound: tun ? const TunInbound() : ports.inbound,
-          statsApiPort: ports.stats,
-          useSubscriptionRules: useProfile,
-          blockAds: settings['vpn.blockAds'] == 'on',
-          resolveRoutes: RouteResolution.read(settings['vpn.resolveRoutes']),
-          selectors: await resolveSelectors(db, settings, node),
-          routing:
-              RoutingPreset.values
-                  .where((p) => p.name == settings['vpn.routing'])
-                  .firstOrNull ??
-              RoutingPreset.global,
-          logLevel:
-              XrayLogLevel.values
-                  .where((p) => p.name == settings['vpn.logLevel'])
-                  .firstOrNull ??
-              XrayLogLevel.warning,
-          dns: DnsOptions(
-            queryStrategy: DnsQueryStrategy.fromSetting(settings['dns.query']),
-            direct: settings['dns.direct'] ?? const DnsOptions().direct,
-            remote:
-                settings['dns.remote']
-                    ?.split('\n')
-                    .map((s) => s.trim())
-                    .where((s) => s.isNotEmpty)
-                    .toList() ??
-                const DnsOptions().remote,
-          ),
-          directProcesses: (settings['vpn.directProcesses'] ?? '')
-              .split('\n')
-              .map(
-                (s) => s.trim().replaceFirst(
-                  RegExp(r'\.exe$', caseSensitive: false),
-                  '',
-                ),
-              )
-              .where((s) => s.isNotEmpty)
-              .toSet()
-              .toList(),
-        ),
-      );
+      final config = await buildWindowsProfile(db, node, settings, ports);
       if (generation != _generation) return;
       failure = tun ? VpnError.helperUnavailable : VpnError.coreUnavailable;
       final broker = _broker = await open(tun);
@@ -478,4 +436,64 @@ class _ProbeSession {
   bool cancelled = false;
   Future<void>? _closing;
   Future<void> close() => _closing ??= broker?.close() ?? Future<void>.value();
+}
+
+// Предпросмотр передаёт условные номера портов, запуск — выделенные ОС.
+// Правила маршрутизации, DNS и выбор источника у обоих путей общие.
+Future<Map<String, Object?>> buildWindowsProfile(
+  AppDatabase db,
+  ServerNode node,
+  Map<String, String> settings,
+  SidecarPorts ports,
+) async {
+  final tun = settings['vpn.mode'] == 'tun';
+  final useProfile =
+      node is XrayJsonNode && settings['vpn.useProfileRules'] != 'off';
+  return XrayConfigBuilder.build(
+    node,
+    XrayConfigOptions(
+      inbound: tun ? const TunInbound() : ports.inbound,
+      statsApiPort: ports.stats,
+      mux: settings['vpn.mux'] == 'on',
+      useSubscriptionRules: useProfile,
+      blockAds: settings['vpn.blockAds'] == 'on',
+      resolveRoutes: RouteResolution.read(settings['vpn.resolveRoutes']),
+      // Служба TUN сама создаёт вход с распознаванием имён.
+      detectDomains: tun || settings['vpn.detectDomains'] != 'off',
+      fragment: settings['vpn.fragment'] == 'on',
+      selectors: await resolveSelectors(db, settings, node),
+      routing:
+          RoutingPreset.values
+              .where((p) => p.name == settings['vpn.routing'])
+              .firstOrNull ??
+          RoutingPreset.global,
+      logLevel:
+          XrayLogLevel.values
+              .where((p) => p.name == settings['vpn.logLevel'])
+              .firstOrNull ??
+          XrayLogLevel.warning,
+      dns: DnsOptions(
+        queryStrategy: DnsQueryStrategy.fromSetting(settings['dns.query']),
+        direct: settings['dns.direct'] ?? const DnsOptions().direct,
+        remote:
+            settings['dns.remote']
+                ?.split('\n')
+                .map((s) => s.trim())
+                .where((s) => s.isNotEmpty)
+                .toList() ??
+            const DnsOptions().remote,
+      ),
+      directProcesses: (settings['vpn.directProcesses'] ?? '')
+          .split('\n')
+          .map(
+            (s) => s.trim().replaceFirst(
+              RegExp(r'\.exe$', caseSensitive: false),
+              '',
+            ),
+          )
+          .where((s) => s.isNotEmpty)
+          .toSet()
+          .toList(),
+    ),
+  );
 }

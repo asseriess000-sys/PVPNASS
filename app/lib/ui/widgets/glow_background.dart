@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
+import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/ambient_clock.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/landscape.dart';
@@ -37,7 +38,7 @@ class _GlowBackgroundState extends ConsumerState<GlowBackground> {
     final style = ref.watch(studioProvider);
     final motion = ref.watch(optionProvider('ui.motion'));
     final animated =
-        ref.watch(optionProvider('ui.glass')).value != 'low' &&
+        ref.watch(glassQualityProvider) != GlassQuality.low &&
         motion.hasValue &&
         motion.value != 'off' &&
         !MediaQuery.disableAnimationsOf(context);

@@ -25,7 +25,10 @@ abstract final class TextCodecs {
         }
       }
       // Обычный символ (в том числе кириллица/эмодзи без кодирования).
-      bytes.addAll(utf8.encode(input[i]));
+      final end = input.indexOf('%', i + 1);
+      bytes.addAll(utf8.encode(input.substring(i, end < 0 ? null : end)));
+      if (end < 0) break;
+      i = end - 1;
     }
     return utf8.decode(bytes, allowMalformed: true);
   }

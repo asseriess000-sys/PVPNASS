@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Установка только собственного обновления по кнопке в приложении. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -57,6 +58,16 @@
             android:foregroundServiceType="systemExempted">
             <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
         </service>
+        <!-- Этот режим не создаёт системный VPN и не пользуется его исключением. -->
+        <service android:name=".ProxyService" android:exported="false"
+            android:stopWithTask="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started authenticated HTTP and SOCKS proxy for explicitly configured clients. Maintains connections while the UI is closed, with a persistent stop action."/>
+        </service>
+        <!-- core.New перезаписывает DNS и менеджер выходов всего процесса.
+             Служба доступна только этому приложению и только по bindService. -->
+        <service android:name=".ProbeService" android:exported="false"
+            android:process=":probe"/>
         <service android:name=".ReleaseJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service android:name=".VpnTile" android:exported="true"

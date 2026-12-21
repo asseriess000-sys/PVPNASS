@@ -89,35 +89,42 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
     final seen = <String>{};
     var added = 0;
     var updated = 0;
-    for (var i = 0; i < nodes.length; i++) {
-      final key = nodes[i].stableKey.value;
-      if (!seen.add(key)) continue; // дубликат ключа — берём первый
-      final entry = nodes[i].copyWith(
-        subscriptionId: Value(subscriptionId),
-        sortOrder: Value(i),
-      );
-      final old = existing[key];
-      if (old == null) {
-        await into(serverNodes).insert(entry);
-        added++;
-      } else {
-        await (update(serverNodes)..where((n) => n.id.equals(old.id))).write(
-          entry.copyWith(
-            id: const Value.absent(),
-            isFavorite: const Value.absent(),
-            lastDelayMs: const Value(null),
-            lastDelayAt: const Value(null),
-          ),
+    // В Drift отдельный await на строку означает тысячи обменов с БД.
+    // Разные профили остаются отдельными записями в одной транзакции.
+    await batch((changes) {
+      for (var i = 0; i < nodes.length; i++) {
+        final key = nodes[i].stableKey.value;
+        if (!seen.add(key)) continue; // дубликат ключа — берём первый
+        final entry = nodes[i].copyWith(
+          subscriptionId: Value(subscriptionId),
+          sortOrder: Value(i),
         );
-        updated++;
+        final old = existing[key];
+        if (old == null) {
+          changes.insert(serverNodes, entry);
+          added++;
+        } else {
+          changes.update(
+            serverNodes,
+            entry.copyWith(
+              id: const Value.absent(),
+              isFavorite: const Value.absent(),
+              lastDelayMs: const Value(null),
+              lastDelayAt: const Value(null),
+            ),
+            where: (n) => n.id.equals(old.id),
+          );
+          updated++;
+        }
       }
-    }
+    });
     final removedIds = [
       for (final row in existing.values)
         if (!seen.contains(row.stableKey)) row.id,
     ];
-    if (removedIds.isNotEmpty) {
-      await (delete(serverNodes)..where((n) => n.id.isIn(removedIds))).go();
+    for (var offset = 0; offset < removedIds.length; offset += 500) {
+      final chunk = removedIds.skip(offset).take(500);
+      await (delete(serverNodes)..where((n) => n.id.isIn(chunk))).go();
     }
     _generations[subscriptionId] = generation(subscriptionId) + 1;
     return NodeSyncResult(
@@ -138,6 +145,34 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
       (update(serverNodes)..where((n) => n.id.equals(id))).write(
         ServerNodesCompanion(isFavorite: Value(favorite)),
       );
+
+  /// Заполняем только пустое поле у неизменённой ссылки. Вся группа
+  /// откатывается, если во время предпросмотра произошла синхронизация.
+  Future<void> attachProfiles(
+    int subscriptionId,
+    Map<ServerNodeRow, String> profiles,
+  ) => transaction(() async {
+    for (final entry in profiles.entries) {
+      final row = entry.key;
+      final count =
+          await (update(serverNodes)..where(
+                (n) =>
+                    n.subscriptionId.equals(subscriptionId) &
+                    n.id.equals(row.id) &
+                    n.rawSource.equals(row.rawSource) &
+                    n.providerJson.isNull(),
+              ))
+              .write(
+                ServerNodesCompanion(
+                  providerJson: Value(entry.value),
+                  lastDelayMs: const Value(null),
+                  lastDelayAt: const Value(null),
+                ),
+              );
+      if (count != 1) throw StateError('Stale profile');
+    }
+    _generations[subscriptionId] = generation(subscriptionId) + 1;
+  });
 
   Future<void> clearDelays() => update(serverNodes).write(
     const ServerNodesCompanion(

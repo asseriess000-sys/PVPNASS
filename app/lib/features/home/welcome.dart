@@ -435,12 +435,8 @@ class _WelcomeFormState extends State<_WelcomeForm> {
               child: Text(message, style: TextStyle(color: c.error)),
             ),
           ),
-        AnimatedSize(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 170),
-          alignment: Alignment.topCenter,
-          curve: Curves.easeOutCubic,
+        MotionSize(
+          duration: const Duration(milliseconds: 170),
           child: _ready
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -3,10 +3,13 @@ import 'dart:io';
 
 import 'package:pvpnass/domain/nodes/server_node.dart';
 
-/// Только явные назначения на уже имеющиеся серверы. Ссылок и ключей здесь нет.
+enum SelectorAction { primary, direct, block, server }
+
+/// Правило хранит действие или ID отдельного сервера, без ссылок и ключей.
 class SiteSelector {
   const SiteSelector._(
     this.name,
+    this.action,
     this.target,
     this.domains,
     this.ips,
@@ -14,18 +17,27 @@ class SiteSelector {
   );
   factory SiteSelector.parse(
     String title,
-    int target,
+    int? target,
     String input, {
+    SelectorAction action = SelectorAction.server,
     bool enabled = true,
   }) {
     final name = title.trim();
     if (name.isEmpty ||
         name.length > 64 ||
         name.contains(RegExp(r'[\x00-\x1f]')) ||
-        target <= 0 ||
-        input.length > 32768) {
+        (action == SelectorAction.server
+            ? target == null || target <= 0
+            : target != null)) {
       throw const FormatException();
     }
+    final (domains, ips) = parseEntries(input);
+    return SiteSelector._(name, action, target, domains, ips, enabled);
+  }
+
+  /// Проверяем адреса из файла до выбора сервера, без фиктивной привязки.
+  static (List<String>, List<String>) parseEntries(String input) {
+    if (input.length > 32768) throw const FormatException();
     final domains = <String>{};
     final ips = <String>{};
     for (final item in input.toLowerCase().split(RegExp(r'[\s,;]+'))) {
@@ -56,17 +68,12 @@ class SiteSelector {
     if (domains.length + ips.length > 256 || (domains.isEmpty && ips.isEmpty)) {
       throw const FormatException();
     }
-    return SiteSelector._(
-      name,
-      target,
-      domains.toList(),
-      ips.toList(),
-      enabled,
-    );
+    return (domains.toList(), ips.toList());
   }
 
   final String name;
-  final int target;
+  final SelectorAction action;
+  final int? target;
   final List<String> domains;
   final List<String> ips;
   final bool enabled;
@@ -86,13 +93,15 @@ class SiteSelector {
     ...ips,
   ].join('\n');
 
-  SiteSelector toggle() => SiteSelector._(name, target, domains, ips, !enabled);
+  SiteSelector toggle() =>
+      SiteSelector._(name, action, target, domains, ips, !enabled);
 
   static String encode(List<SiteSelector> groups) => jsonEncode([
     for (final g in groups)
       {
         'name': g.name,
-        'target': g.target,
+        // У старых правил оставляем числовой ID в прежнем формате.
+        'target': g.target ?? g.action.name,
         'entries': g.entries,
         'enabled': g.enabled,
       },
@@ -107,11 +116,24 @@ class SiteSelector {
     return data.map((e) {
       if (e case {
         'name': final String name,
-        'target': final int id,
+        'target': final target,
         'entries': final String input,
         'enabled': final bool enabled,
       }) {
-        return SiteSelector.parse(name, id, input, enabled: enabled);
+        if (target is int) {
+          return SiteSelector.parse(name, target, input, enabled: enabled);
+        }
+        final action = SelectorAction.values
+            .where((a) => a != SelectorAction.server && a.name == target)
+            .firstOrNull;
+        if (action == null) throw const FormatException();
+        return SiteSelector.parse(
+          name,
+          null,
+          input,
+          action: action,
+          enabled: enabled,
+        );
       }
       throw const FormatException();
     }).toList();
@@ -154,4 +176,4 @@ class SiteSelector {
   }
 }
 
-typedef ResolvedSelector = ({SiteSelector group, LinkNode node});
+typedef ResolvedSelector = ({SiteSelector group, LinkNode? node});

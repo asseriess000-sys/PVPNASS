@@ -10,6 +10,141 @@ class AppLocalizationsRu extends AppLocalizations {
   AppLocalizationsRu([String locale = 'ru']) : super(locale);
 
   @override
+  String get androidDnsAutomatic =>
+      'Автоматически · системный DNS для адресов VPN-серверов';
+
+  @override
+  String get androidDnsResetHint =>
+      'Чтобы вернуть автоматический выбор, очистите поле прямого DNS и сохраните изменения.';
+
+  @override
+  String fillProfiles(int count) {
+    return 'Добавить недостающие JSON ($count)';
+  }
+
+  @override
+  String get fillExplanation =>
+      'Исходные ссылки сохранятся. Профили с автовыбором появятся отдельным вариантом. Выберите нужный вариант и подключитесь заново.';
+
+  @override
+  String get formatChange =>
+      'Провайдер изменил формат и список серверов. Ссылки на устройстве сохранены.';
+
+  @override
+  String get reviewFormat => 'Проверьте ответ перед ручным обновлением.';
+
+  @override
+  String get inspectSubscription => 'Проверить без сохранения';
+
+  @override
+  String get inspectNote =>
+      'Проверка запрашивает подписку с текущими настройками. Серверы и правила на устройстве остаются прежними.';
+
+  @override
+  String inspectStored(Object profiles, Object rules, Object total) {
+    return 'На устройстве • Серверы $total · JSON $profiles · Правила $rules';
+  }
+
+  @override
+  String inspectResponse(Object profiles, Object rules, Object total) {
+    return 'Ответ панели • Серверы $total · JSON $profiles · Правила $rules';
+  }
+
+  @override
+  String inspectSupplement(Object count) {
+    return 'Дополнительный запрос • $count JSON';
+  }
+
+  @override
+  String get inspectNotFound =>
+      'Дополнительный запрос не вернул профилей JSON. Проверьте у провайдера адрес подписки и формат для PVPNASS.';
+
+  @override
+  String get inspectLinks =>
+      'Пришли только ссылки. Чтобы получить правила, запросите у провайдера подписку в формате Xray JSON.';
+
+  @override
+  String inspectMetadata(Object hwid, Object refill) {
+    return 'Активный HWID в ответе — $hwid. Дата сброса трафика — $refill.';
+  }
+
+  @override
+  String get inspectYes => 'есть';
+
+  @override
+  String get inspectNo => 'нет';
+
+  @override
+  String inspectFormat(Object format) {
+    return 'Основной ответ • $format';
+  }
+
+  @override
+  String get inspectPlain => 'Список ссылок';
+
+  @override
+  String get inspectRulesDisabled =>
+      'Правила из JSON выключены в настройках маршрутизации.';
+
+  @override
+  String get inspectChange =>
+      'Чтобы применить новые профили, нажмите «Обновить» и подключитесь заново.';
+
+  @override
+  String get androidAppsNoMatches =>
+      'Приложения не найдены. Измените запрос или включите показ системных приложений.';
+
+  @override
+  String get androidAppsUnavailable =>
+      'Не удалось загрузить список приложений. Обновите список или вернитесь к предыдущим настройкам.';
+
+  @override
+  String get androidAppsMissing =>
+      'Android не вернул отмеченные пакеты. Обновите список или снимите отметки, чтобы убрать их из правила.';
+
+  @override
+  String get swapQueued => 'Смена сервера ожидает завершения текущего действия';
+
+  @override
+  String get swapInvalid =>
+      'Профиль не прошёл проверку. Текущее подключение сохранено.';
+
+  @override
+  String get preparedJson => 'Конфигурация для Xray';
+
+  @override
+  String get generatedFromLink =>
+      'Провайдер прислал ссылку. DNS и маршруты добавлены из настроек приложения.';
+
+  @override
+  String get preparedJsonInfo =>
+      'Предпросмотр для следующего подключения. Входы и служебные параметры задаёт приложение.';
+
+  @override
+  String get previewPorts =>
+      'Порты для примера. При запуске приложение выберет свободные порты.';
+
+  @override
+  String get damagedRefresh =>
+      'В ответе есть повреждённые записи. Сохранена предыдущая версия подписки.';
+
+  @override
+  String invalidEntries(Object positions) {
+    return 'Проверьте записи с номерами $positions.';
+  }
+
+  @override
+  String get damagedAction =>
+      'Проверьте формат у провайдера и повторите обновление.';
+
+  @override
+  String get partialProfile => 'Часть записей пропущена.';
+
+  @override
+  String get previewFailed =>
+      'Не удалось подготовить профиль. Проверьте настройки маршрутов и формат JSON.';
+
+  @override
   String scalePercent(int value) {
     return 'Размер текста · $value%';
   }
@@ -126,10 +261,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mobileMtu => 'Размер пакета туннеля (MTU)';
-
-  @override
-  String get localOptionsHint =>
-      'Правила приложения применяются при следующем запуске. У маршрутизации из JSON подписки приоритет.';
 
   @override
   String get systemInstaller => 'Установщик Android';
@@ -370,6 +501,88 @@ class AppLocalizationsRu extends AppLocalizations {
   String get selTitle => 'Селекторы';
 
   @override
+  String get selProfiles => 'Профили маршрутизации';
+
+  @override
+  String get selSaveSet => 'Сохранить текущие правила в профиль';
+
+  @override
+  String get selSavedSets => 'Сохранено на устройстве';
+
+  @override
+  String get selSetName => 'Название профиля';
+
+  @override
+  String get selOverwrite => 'Заменить сохранённый профиль?';
+
+  @override
+  String get selSetSaved => 'Профиль сохранён';
+
+  @override
+  String get selSetLimit =>
+      'Можно сохранить до 12 профилей общим размером до 4 МБ. Замените существующий профиль или удалите один из них.';
+
+  @override
+  String get selFileScope =>
+      'Файл содержит списки сайтов и IP, действия, порядок и состояние групп. Названия профилей и групп, а также данные серверов остаются на устройстве. При импорте отдельные серверы нужно выбрать заново.';
+
+  @override
+  String get selFileInvalid =>
+      'Выберите файл маршрутизации PVPNASS размером до 1 МБ с 1–24 корректными группами.';
+
+  @override
+  String get selFileError =>
+      'Не удалось прочитать или сохранить файл маршрутизации.';
+
+  @override
+  String get selFileReview => 'Правила из файла';
+
+  @override
+  String selGroupNumber(int number) {
+    return 'Группа $number';
+  }
+
+  @override
+  String get selBind =>
+      'Выберите сервер для каждой группы с отдельным выходом, включая выключенные группы.';
+
+  @override
+  String get selApply => 'Применить правила';
+
+  @override
+  String get selReplace => 'Заменить текущие правила?';
+
+  @override
+  String get selReplaceHint =>
+      'Все текущие группы будут заменены, включая выключенные. Сохранённые профили останутся. Прямые маршруты идут в обход VPN. Новые правила действуют со следующего подключения, если сервер не использует правила JSON.';
+
+  @override
+  String get selApplied => 'Правила сохранены для следующего подключения';
+
+  @override
+  String get selOutdated =>
+      'Правила или серверы изменились. Откройте профили маршрутизации заново и проверьте выбор.';
+
+  @override
+  String get selAction => 'Действие для группы';
+
+  @override
+  String get selPrimary => 'Через основной сервер VPN';
+
+  @override
+  String get selDirect => 'Напрямую';
+
+  @override
+  String get selBlock => 'Блокировать';
+
+  @override
+  String get selServer => 'Через отдельный сервер';
+
+  @override
+  String get selDirectHint =>
+      'Соединения с этими адресами пойдут в обход VPN. Настройки DNS сохранятся.';
+
+  @override
   String get selNew => 'Создать селектор';
 
   @override
@@ -377,7 +590,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get selHint =>
-      'Для указанных сайтов и IP можно выбрать отдельный сервер. Используются обычные ссылки без балансировки. Правила из JSON имеют приоритет. Изменения действуют после подключения.';
+      'Правила для сайтов и IP действуют со следующего подключения. Правила из JSON имеют приоритет. Для отдельного сервера нужна обычная ссылка без балансировки.';
 
   @override
   String get selDest => 'Сервер для группы';
@@ -390,14 +603,14 @@ class AppLocalizationsRu extends AppLocalizations {
       'Сервер удалён. Выберите другой или отключите группу.';
 
   @override
-  String get selOrder => 'Первое совпадение определяет сервер.';
+  String get selOrder => 'Действует первая подходящая группа.';
 
   @override
   String get selRuleTest => 'Проверка правил';
 
   @override
   String get selRuleHint =>
-      'Проверка по списку селекторов без подключения. Введите домен или IP.';
+      'Введите домен или IP для проверки по этим группам без подключения. Проверка не запрашивает DNS и не учитывает исключения приложений и фильтр рекламы.';
 
   @override
   String get selCore => 'Проверку по геобазе выполняет ядро';
@@ -1098,8 +1311,18 @@ class AppLocalizationsRu extends AppLocalizations {
   String get routeDefault => 'Правила приложения';
 
   @override
-  String get dnsHint =>
-      'Вводите по одному адресу в строке. Если включены правила JSON, приоритет у DNS из профиля.';
+  String get dnsHint => 'Вводите по одному адресу в строке.';
+
+  @override
+  String get detectDomains => 'Распознавать домены для правил';
+
+  @override
+  String get tunDetectDomains =>
+      'В режиме TUN служба Windows всегда распознаёт домены для маршрутизации.';
+
+  @override
+  String get detectDomainsHint =>
+      'Xray читает имя сайта из HTTP, TLS и QUIC, сохраняя исходный IP. Без распознавания часть правил по доменам может не сработать. Только для правил приложения.';
 
   @override
   String get resetValue => 'По умолчанию';
@@ -1121,6 +1344,127 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get androidMode => 'VPN на Android';
+
+  @override
+  String get proxyOnly => 'Только прокси';
+
+  @override
+  String get proxyPortBusy =>
+      'Один из портов занят. Выберите другие порты SOCKS5 и HTTP в разделе «Подключение».';
+
+  @override
+  String get proxyFailed =>
+      'Не удалось запустить прокси. Проверьте порты и настройки выбранного сервера.';
+
+  @override
+  String get linkOptionsInactive =>
+      'Параметры Fragment и Mux недоступны для этого подключения.';
+
+  @override
+  String get linkOptionsProfile =>
+      'Fragment и Mux задаются в JSON провайдера. Приложение не изменяет их.';
+
+  @override
+  String get proxyDetails => 'Доступ к прокси';
+
+  @override
+  String get proxyRunning => 'Прокси включён · без VPN';
+
+  @override
+  String get proxyStopped => 'Только прокси · выключен';
+
+  @override
+  String get proxyHint =>
+      'Трафик телефона не перехватывается. Настройте SOCKS5 или HTTP в нужном приложении. После запуска откройте «Доступ к прокси» на главной. При каждом запуске создаётся новый пароль.';
+
+  @override
+  String get proxyPortsHint =>
+      'Выберите разные порты от 1024 до 65535. Поддерживаются TCP-соединения.';
+
+  @override
+  String proxySwitch(String mode) {
+    return '$mode · Остановите подключение, чтобы сменить режим или порты.';
+  }
+
+  @override
+  String proxyEndpoint(String host, int socks, int http) {
+    return '$host\nПорт SOCKS5 · $socks\nПорт HTTP · $http';
+  }
+
+  @override
+  String proxyTrustedPeer(String ip) {
+    return 'IPv4 доверенного устройства · $ip';
+  }
+
+  @override
+  String get proxySocks => 'Порт SOCKS5';
+
+  @override
+  String get proxyHttp => 'Порт HTTP';
+
+  @override
+  String get proxyLogin => 'Логин';
+
+  @override
+  String get proxyPassword => 'Пароль';
+
+  @override
+  String get proxySecret => 'Показать данные';
+
+  @override
+  String get proxyMask => 'Скрыть данные';
+
+  @override
+  String get proxyNotRunning =>
+      'Прокси остановлен. При следующем запуске данные изменятся.';
+
+  @override
+  String get proxyWifi => 'Доступ по Wi-Fi';
+
+  @override
+  String get proxyLocal => 'На этом устройстве';
+
+  @override
+  String get proxyPeer => 'IPv4 доверенного устройства';
+
+  @override
+  String get proxyInvalidPeer =>
+      'Укажите адрес другого устройства в этой же частной сети Wi-Fi.';
+
+  @override
+  String get proxyLimit =>
+      'Только для одного адреса на 15 минут. Используйте доверенную частную сеть. SOCKS5 и HTTP не шифруют пароль. При смене сети или остановке прокси доступ закроется.';
+
+  @override
+  String get proxyDisable => 'Закрыть доступ';
+
+  @override
+  String get proxyEnable => 'Разрешить на 15 минут';
+
+  @override
+  String get proxyWifiError =>
+      'Доступ не открыт. Проверьте подключение к частной сети Wi-Fi и повторите попытку.';
+
+  @override
+  String get proxyInactiveVpn =>
+      'Плитка, запуск при загрузке, выбор приложений и системная блокировка относятся к режиму VPN.';
+
+  @override
+  String get proxyNoReply => 'Прокси пока не получил ответ';
+
+  @override
+  String get proxyLoad =>
+      'Не удалось получить состояние. Откройте окно ещё раз.';
+
+  @override
+  String get proxySwap =>
+      'При смене сервера изменится пароль прокси и закроется доступ по Wi-Fi.';
+
+  @override
+  String get proxyStart => 'Запустить прокси';
+
+  @override
+  String get proxyStop => 'Остановить прокси';
 
   @override
   String get androidDenied =>
@@ -1509,10 +1853,6 @@ class AppLocalizationsRu extends AppLocalizations {
       'В обход TUN · имена программ по одному в строке';
 
   @override
-  String get advancedLater =>
-      'Профили mux и fragment будут доступны на этапе расширенных функций.';
-
-  @override
   String get demoHint =>
       'Деморежим · Трафик идёт через ваше текущее подключение';
 
@@ -1651,6 +1991,42 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sortPing => 'По задержке';
+
+  @override
+  String sortForSubscription(String name) {
+    return 'Порядок серверов в подписке «$name»';
+  }
+
+  @override
+  String get sortInherit => 'Как в общем списке';
+
+  @override
+  String get measureAndPick => 'Измерить и выбрать';
+
+  @override
+  String get measureAndPickHint =>
+      'Проверить подходящие серверы в этом списке и выбрать наименьшую задержку. Подключение не запустится.';
+
+  @override
+  String get pickRecentHint =>
+      'Уже подключено. Выбор по замерам за последние 5 минут. Смена сервера ненадолго прервёт соединение.';
+
+  @override
+  String get pickNoRecent =>
+      'Нет недавних замеров. Остановите текущее подключение и нажмите «Измерить и выбрать».';
+
+  @override
+  String get pickNoCompatible =>
+      'Нет подходящих серверов с тем же источником правил. Сбросьте фильтр или выберите профиль вручную.';
+
+  @override
+  String get pickOutdated =>
+      'Список, подключение или условия замера изменились. Повторите выбор.';
+
+  @override
+  String pickedServer(String name, int ms) {
+    return 'Выбран сервер $name · $ms мс';
+  }
 
   @override
   String get demoPing => 'Проверить задержку (демо)';
@@ -1844,7 +2220,22 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get routingHint =>
-      'Для полной конфигурации по умолчанию действуют маршруты и DNS из JSON. Если выключить эту опцию, приложение возьмёт только основной сервер и применит выбранные ниже правила.';
+      'При следующем подключении маршруты и DNS из JSON подписки получат приоритет. Если JSON нет или опция выключена, действуют параметры сервера и правила приложения.';
+
+  @override
+  String get connectionSummary => 'Запуск и смена сервера';
+
+  @override
+  String get routingProvider =>
+      'У выбранного сервера есть JSON. При следующем подключении Xray возьмёт маршруты и DNS из профиля. Чтобы применить правила приложения, выключите эту опцию.';
+
+  @override
+  String get routingLink =>
+      'Для выбранного сервера есть только ссылка. При подключении Xray использует её параметры и правила приложения. Если появится JSON, он получит приоритет.';
+
+  @override
+  String get routingManual =>
+      'При следующем подключении Xray использует основной сервер и правила приложения. Маршруты и DNS из JSON отключены.';
 
   @override
   String get useProfileRules => 'Использовать правила из JSON';
@@ -1952,10 +2343,28 @@ class AppLocalizationsRu extends AppLocalizations {
       'HWID и User-Agent настраиваются в карточке подписки.';
 
   @override
-  String get muxLabel => 'Объединять потоки (mux)';
+  String get muxLabel => 'Объединять потоки (Mux)';
 
   @override
-  String get fragmentLabel => 'Фрагментировать исходящие пакеты';
+  String get muxHint =>
+      'При следующем подключении несколько TCP-потоков смогут использовать одно соединение. Только для обычных ссылок VMess и VLESS по TCP без Vision, REALITY и масок в ссылке. JSON, UDP и замеры не меняются. Нужна поддержка сервера. Если загрузки замедлятся, выключите Mux и переподключитесь.';
+
+  @override
+  String get fragmentLabel => 'Разделять приветствие TLS (Fragment)';
+
+  @override
+  String get fragmentInactive => 'Для этого сервера Fragment недоступен.';
+
+  @override
+  String get muxInactive => 'Для этого сервера Mux недоступен.';
+
+  @override
+  String get linkOptionsSaved =>
+      'Включённые настройки действуют на других совместимых серверах. Их можно выключить здесь.';
+
+  @override
+  String get fragmentHint =>
+      'Со следующего подключения разделяет первое сообщение TLS на основном сервере. Только для обычных ссылок VLESS, VMess и Trojan с TCP и TLS. Пропускает JSON, маски, flow, ECH и REALITY. При сбоях подключения выключите эту настройку.';
 
   @override
   String get portLabel => 'Порт SOCKS вне TUN (0 — автоматически)';
@@ -2225,4 +2634,51 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get failImportUnknownFormatAction =>
       'Вставьте ссылку подписки (https://…), ссылку сервера (vless://…) или файл конфигурации.';
+
+  @override
+  String get androidProtectionUnknown =>
+      'Проверьте постоянный VPN и блокировку соединений без VPN в настройках Android.';
+
+  @override
+  String get androidProtectionOff =>
+      'Постоянный VPN и блокировка соединений без VPN выключены.';
+
+  @override
+  String get androidProtectionAlways =>
+      'Постоянный VPN включён. При обрыве возможны соединения без VPN.';
+
+  @override
+  String get androidProtectionLocked =>
+      'Постоянный VPN включён. Android блокирует соединения без VPN.';
+
+  @override
+  String get androidProtectionWarning =>
+      'Приложения, исключённые из VPN, могут остаться без интернета.';
+
+  @override
+  String get prefsTransfer => 'Перенос настроек';
+
+  @override
+  String get prefsScope =>
+      'Размер текста, качество стекла, анимация, свайпы между папками, вибрация, число замеров пинга и тайм-аут. Без подписок и данных подключения.';
+
+  @override
+  String get prefsExport => 'Экспорт в файл';
+
+  @override
+  String get prefsImport => 'Импорт из файла';
+
+  @override
+  String get prefsConfirm => 'Применить настройки из файла?';
+
+  @override
+  String get prefsChange =>
+      'Изменятся только параметры из файла. Если изменятся условия пинга, прежние замеры будут удалены.';
+
+  @override
+  String get prefsInvalid =>
+      'Файл настроек повреждён, слишком большой или несовместим с этой версией.';
+
+  @override
+  String get prefsRestored => 'Настройки применены';
 }

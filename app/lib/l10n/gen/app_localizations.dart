@@ -98,6 +98,210 @@ abstract class AppLocalizations {
     Locale('ru'),
   ];
 
+  /// Direct DNS value when Android uses system DNS for VPN endpoints
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic · Android resolves VPN server addresses'**
+  String get androidDnsAutomatic;
+
+  /// How to restore the default Android endpoint resolver after setting a custom DNS address
+  ///
+  /// In en, this message translates to:
+  /// **'Clear the direct DNS field and save to restore automatic selection.'**
+  String get androidDnsResetHint;
+
+  /// Explicit action after the read-only check
+  ///
+  /// In en, this message translates to:
+  /// **'Add missing JSON ({count})'**
+  String fillProfiles(int count);
+
+  /// Only adds missing profiles for exact matches
+  ///
+  /// In en, this message translates to:
+  /// **'Original links are kept. Automatic server groups appear as a separate option. Select a profile and reconnect to use it.'**
+  String get fillExplanation;
+
+  /// Automatic format change needs manual review
+  ///
+  /// In en, this message translates to:
+  /// **'The provider changed the format and server list. Your saved links were kept.'**
+  String get formatChange;
+
+  /// How to approve a new subscription format
+  ///
+  /// In en, this message translates to:
+  /// **'Check the response before refreshing manually.'**
+  String get reviewFormat;
+
+  /// Read-only subscription check action
+  ///
+  /// In en, this message translates to:
+  /// **'Check without saving'**
+  String get inspectSubscription;
+
+  /// Explains the read-only request before the user starts it
+  ///
+  /// In en, this message translates to:
+  /// **'Uses your current settings to fetch the subscription. Saved servers and rules stay unchanged.'**
+  String get inspectNote;
+
+  /// Counts of stored servers and profiles with JSON or routing rules
+  ///
+  /// In en, this message translates to:
+  /// **'On device • Servers {total} · JSON {profiles} · Rules {rules}'**
+  String inspectStored(Object profiles, Object rules, Object total);
+
+  /// Counts from the candidate subscription after merging responses
+  ///
+  /// In en, this message translates to:
+  /// **'Panel response • Servers {total} · JSON {profiles} · Rules {rules}'**
+  String inspectResponse(Object profiles, Object rules, Object total);
+
+  /// Number of profiles in the secondary response
+  ///
+  /// In en, this message translates to:
+  /// **'Additional request • {count} JSON'**
+  String inspectSupplement(Object count);
+
+  /// Guidance when the additional request produced no profiles
+  ///
+  /// In en, this message translates to:
+  /// **'No JSON profiles in the additional response. Ask your provider to check the subscription URL and format for PVPNASS.'**
+  String get inspectNotFound;
+
+  /// Guidance when only links are available
+  ///
+  /// In en, this message translates to:
+  /// **'Only links were received. Ask your provider for an Xray JSON subscription to get their routing rules.'**
+  String get inspectLinks;
+
+  /// Presence of the device limit and traffic reset headers
+  ///
+  /// In en, this message translates to:
+  /// **'Active HWID in response — {hwid}. Traffic reset date — {refill}.'**
+  String inspectMetadata(Object hwid, Object refill);
+
+  /// Header is present in the response
+  ///
+  /// In en, this message translates to:
+  /// **'present'**
+  String get inspectYes;
+
+  /// Header is missing from the response
+  ///
+  /// In en, this message translates to:
+  /// **'absent'**
+  String get inspectNo;
+
+  /// Format detected before merging additional profiles
+  ///
+  /// In en, this message translates to:
+  /// **'Primary response • {format}'**
+  String inspectFormat(Object format);
+
+  /// Plain subscription text containing share links
+  ///
+  /// In en, this message translates to:
+  /// **'Link list'**
+  String get inspectPlain;
+
+  /// Routing preference prevents applying provider rules
+  ///
+  /// In en, this message translates to:
+  /// **'JSON rules are disabled in routing settings.'**
+  String get inspectRulesDisabled;
+
+  /// How to use the result of a read-only check
+  ///
+  /// In en, this message translates to:
+  /// **'To apply the new profiles, tap Refresh and reconnect.'**
+  String get inspectChange;
+
+  /// Empty search results in the Android app picker
+  ///
+  /// In en, this message translates to:
+  /// **'No apps found. Change your search or show system apps.'**
+  String get androidAppsNoMatches;
+
+  /// Recovery after a failed package enumeration
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the app list. Try refreshing it or go back to keep your settings.'**
+  String get androidAppsUnavailable;
+
+  /// Explanation for previously selected packages missing from Android
+  ///
+  /// In en, this message translates to:
+  /// **'Android did not return some selected packages. Refresh the list or uncheck them to remove them from this rule.'**
+  String get androidAppsMissing;
+
+  /// Connection status during a queued profile change
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting to switch servers'**
+  String get swapQueued;
+
+  /// Current connection survives a rejected change
+  ///
+  /// In en, this message translates to:
+  /// **'Profile validation failed. The current connection is unchanged.'**
+  String get swapInvalid;
+
+  /// Title for the prepared Xray configuration
+  ///
+  /// In en, this message translates to:
+  /// **'Configuration for Xray'**
+  String get preparedJson;
+
+  /// Origin of DNS and routing in a profile built from a URL
+  ///
+  /// In en, this message translates to:
+  /// **'The provider sent a link. DNS and routes come from your app settings.'**
+  String get generatedFromLink;
+
+  /// How a preview differs from the original profile
+  ///
+  /// In en, this message translates to:
+  /// **'Preview for the next connection. The app supplies inbounds and service settings.'**
+  String get preparedJsonInfo;
+
+  /// Windows preview uses example port numbers
+  ///
+  /// In en, this message translates to:
+  /// **'Example ports. The app picks available ports at connection time.'**
+  String get previewPorts;
+
+  /// Existing data retained after rejecting a damaged refresh
+  ///
+  /// In en, this message translates to:
+  /// **'Some entries are invalid. Your previous subscription was kept.'**
+  String get damagedRefresh;
+
+  /// One-based positions of problematic entries in the subscription
+  ///
+  /// In en, this message translates to:
+  /// **'Check entries numbered {positions}.'**
+  String invalidEntries(Object positions);
+
+  /// How to resolve a damaged update
+  ///
+  /// In en, this message translates to:
+  /// **'Check the format with your provider, then refresh again.'**
+  String get damagedAction;
+
+  /// Warning after a partially successful first import
+  ///
+  /// In en, this message translates to:
+  /// **'Some entries were skipped.'**
+  String get partialProfile;
+
+  /// Failure preparing a preview for Xray
+  ///
+  /// In en, this message translates to:
+  /// **'Could not prepare the profile. Check routing settings and JSON format.'**
+  String get previewFailed;
+
   /// Font size relative to system scale
   ///
   /// In en, this message translates to:
@@ -313,12 +517,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tunnel packet size (MTU)'**
   String get mobileMtu;
-
-  /// Local rules apply on the next connection. The subscription JSON takes priority.
-  ///
-  /// In en, this message translates to:
-  /// **'Local rules apply on the next connection. The subscription JSON takes priority.'**
-  String get localOptionsHint;
 
   /// Android installer
   ///
@@ -758,6 +956,150 @@ abstract class AppLocalizations {
   /// **'Selectors'**
   String get selTitle;
 
+  /// Manage named local sets of selector rules
+  ///
+  /// In en, this message translates to:
+  /// **'Routing profiles'**
+  String get selProfiles;
+
+  /// Save a snapshot of the current selectors
+  ///
+  /// In en, this message translates to:
+  /// **'Save current rules as a profile'**
+  String get selSaveSet;
+
+  /// List of named local selector snapshots
+  ///
+  /// In en, this message translates to:
+  /// **'Saved on this device'**
+  String get selSavedSets;
+
+  /// Name for a saved routing profile
+  ///
+  /// In en, this message translates to:
+  /// **'Profile name'**
+  String get selSetName;
+
+  /// Confirm replacing a stored profile with the same name
+  ///
+  /// In en, this message translates to:
+  /// **'Overwrite the saved profile?'**
+  String get selOverwrite;
+
+  /// Local selector snapshot was saved
+  ///
+  /// In en, this message translates to:
+  /// **'Profile saved'**
+  String get selSetSaved;
+
+  /// Storage limits for local selector profiles
+  ///
+  /// In en, this message translates to:
+  /// **'Save up to 12 profiles, 4 MB in total. Replace an existing profile or delete one.'**
+  String get selSetLimit;
+
+  /// Data included in a portable selectors file and privacy limits
+  ///
+  /// In en, this message translates to:
+  /// **'The file includes site and IP lists, actions, order and enabled states. Profile names, group names and server details stay on this device. Choose separate servers again on import.'**
+  String get selFileScope;
+
+  /// Invalid, incompatible or oversized selector file
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a PVPNASS routing file up to 1 MB with 1–24 valid groups.'**
+  String get selFileInvalid;
+
+  /// Failure of the system file picker or file operations
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read or save the routing file.'**
+  String get selFileError;
+
+  /// Preview imported routing rules before applying them
+  ///
+  /// In en, this message translates to:
+  /// **'Review imported rules'**
+  String get selFileReview;
+
+  /// Neutral name for an imported selector
+  ///
+  /// In en, this message translates to:
+  /// **'Group {number}'**
+  String selGroupNumber(int number);
+
+  /// Server bindings required before applying a profile
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a server for each separate route, including disabled groups.'**
+  String get selBind;
+
+  /// Apply this routing profile after confirmation
+  ///
+  /// In en, this message translates to:
+  /// **'Apply rules'**
+  String get selApply;
+
+  /// Confirmation prompt before replacing selectors
+  ///
+  /// In en, this message translates to:
+  /// **'Replace the current rules?'**
+  String get selReplace;
+
+  /// Consequences and priority of activating new selectors
+  ///
+  /// In en, this message translates to:
+  /// **'All current groups will be replaced, including disabled ones. Saved profiles stay intact. Direct routes bypass the VPN. The new rules apply on the next connection unless the server uses JSON rules.'**
+  String get selReplaceHint;
+
+  /// Routing selector replacement succeeded
+  ///
+  /// In en, this message translates to:
+  /// **'Rules saved for the next connection'**
+  String get selApplied;
+
+  /// A server binding or the active rules changed during preview
+  ///
+  /// In en, this message translates to:
+  /// **'Rules or servers changed. Reopen routing profiles and check your selections.'**
+  String get selOutdated;
+
+  /// Routing action dropdown label in the selector editor
+  ///
+  /// In en, this message translates to:
+  /// **'Action for matching addresses'**
+  String get selAction;
+
+  /// Use the current primary proxy even if a routing preset would bypass it
+  ///
+  /// In en, this message translates to:
+  /// **'Use the main VPN server'**
+  String get selPrimary;
+
+  /// Route matching traffic directly without the VPN
+  ///
+  /// In en, this message translates to:
+  /// **'Connect directly'**
+  String get selDirect;
+
+  /// Block matching connections
+  ///
+  /// In en, this message translates to:
+  /// **'Block'**
+  String get selBlock;
+
+  /// Choose an individual server link for matching traffic
+  ///
+  /// In en, this message translates to:
+  /// **'Use a separate server'**
+  String get selServer;
+
+  /// Privacy notice for direct routing
+  ///
+  /// In en, this message translates to:
+  /// **'Matching connections bypass the VPN. DNS settings stay the same.'**
+  String get selDirectHint;
+
   /// Create selector
   ///
   /// In en, this message translates to:
@@ -770,10 +1112,10 @@ abstract class AppLocalizations {
   /// **'Group name'**
   String get selName;
 
-  /// Choose a separate server for sites and IPs. Uses individual server links without balancing. JSON rules take priority. Changes take effect on the next connection.
+  /// When selector rules apply and which separate servers are supported
   ///
   /// In en, this message translates to:
-  /// **'Choose a separate server for sites and IPs. Uses individual server links without balancing. JSON rules take priority. Changes take effect on the next connection.'**
+  /// **'Rules for sites and IPs apply on the next connection. JSON profile rules take priority. A separate server requires an individual link without balancing.'**
   String get selHint;
 
   /// Group server
@@ -806,10 +1148,10 @@ abstract class AppLocalizations {
   /// **'Check rules'**
   String get selRuleTest;
 
-  /// Offline selector preview. Enter a domain or IP.
+  /// Limits of checking a single address against local selectors
   ///
   /// In en, this message translates to:
-  /// **'Offline selector preview. Enter a domain or IP.'**
+  /// **'Enter a domain or IP to check these groups offline. The preview skips DNS lookups, app exclusions and ad filters.'**
   String get selRuleHint;
 
   /// The core evaluates geographic rules
@@ -2162,11 +2504,29 @@ abstract class AppLocalizations {
   /// **'Default route'**
   String get routeDefault;
 
-  /// One address per line. A profile with its own DNS takes priority when JSON rules are enabled.
+  /// Format for multiple DNS addresses
   ///
   /// In en, this message translates to:
-  /// **'One address per line. A profile with its own DNS takes priority when JSON rules are enabled.'**
+  /// **'Enter one address per line.'**
   String get dnsHint;
+
+  /// Toggle domain sniffing for local routes
+  ///
+  /// In en, this message translates to:
+  /// **'Detect domains for routing'**
+  String get detectDomains;
+
+  /// Windows TUN uses a fixed sniffing policy
+  ///
+  /// In en, this message translates to:
+  /// **'In TUN mode the Windows service always detects domains for routing.'**
+  String get tunDetectDomains;
+
+  /// Scope and effect of domain sniffing
+  ///
+  /// In en, this message translates to:
+  /// **'Xray reads site names from HTTP, TLS and QUIC without replacing the destination IP. Turning this off may prevent domain rules from matching. Applies to app rules only.'**
+  String get detectDomainsHint;
 
   /// Use default
   ///
@@ -2209,6 +2569,210 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Android VPN'**
   String get androidMode;
+
+  /// Android proxy mode: Proxy only
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy only'**
+  String get proxyOnly;
+
+  /// Port conflict in proxy-only mode
+  ///
+  /// In en, this message translates to:
+  /// **'A port is busy. Choose different SOCKS5 and HTTP ports in Connection settings.'**
+  String get proxyPortBusy;
+
+  /// Proxy start failure on Android
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start the proxy. Check the ports and selected server settings.'**
+  String get proxyFailed;
+
+  /// Neither advanced transport option applies to this server
+  ///
+  /// In en, this message translates to:
+  /// **'Fragment and Mux are unavailable for this connection.'**
+  String get linkOptionsInactive;
+
+  /// Transport overrides have no effect on provider JSON
+  ///
+  /// In en, this message translates to:
+  /// **'The provider JSON controls Fragment and Mux. The app preserves these settings.'**
+  String get linkOptionsProfile;
+
+  /// Android proxy mode: Proxy access
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy access'**
+  String get proxyDetails;
+
+  /// Android proxy mode: Proxy on · no VPN
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy on · no VPN'**
+  String get proxyRunning;
+
+  /// Android proxy mode: Proxy only · off
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy only · off'**
+  String get proxyStopped;
+
+  /// Android proxy mode: Device traffic is not captured. Configure SOCKS5 or HTTP in the app you want to use. After starting, open Proxy access on the home screen. Each start creates a new password.
+  ///
+  /// In en, this message translates to:
+  /// **'Device traffic is not captured. Configure SOCKS5 or HTTP in the app you want to use. After starting, open Proxy access on the home screen. Each start creates a new password.'**
+  String get proxyHint;
+
+  /// Android proxy mode: Use two different ports from 1024 through 65535. TCP connections are supported.
+  ///
+  /// In en, this message translates to:
+  /// **'Use two different ports from 1024 through 65535. TCP connections are supported.'**
+  String get proxyPortsHint;
+
+  /// Explains why the active connection mode is locked
+  ///
+  /// In en, this message translates to:
+  /// **'{mode} · Stop the connection to change mode or ports.'**
+  String proxySwitch(String mode);
+
+  /// Address and TCP ports of the active proxy
+  ///
+  /// In en, this message translates to:
+  /// **'{host}\nSOCKS5 port · {socks}\nHTTP port · {http}'**
+  String proxyEndpoint(String host, int socks, int http);
+
+  /// Peer allowed to connect to the proxy
+  ///
+  /// In en, this message translates to:
+  /// **'Trusted device IPv4 · {ip}'**
+  String proxyTrustedPeer(String ip);
+
+  /// Android proxy mode: SOCKS5 port
+  ///
+  /// In en, this message translates to:
+  /// **'SOCKS5 port'**
+  String get proxySocks;
+
+  /// Android proxy mode: HTTP port
+  ///
+  /// In en, this message translates to:
+  /// **'HTTP port'**
+  String get proxyHttp;
+
+  /// Android proxy mode: Username
+  ///
+  /// In en, this message translates to:
+  /// **'Username'**
+  String get proxyLogin;
+
+  /// Android proxy mode: Password
+  ///
+  /// In en, this message translates to:
+  /// **'Password'**
+  String get proxyPassword;
+
+  /// Android proxy mode: Show credentials
+  ///
+  /// In en, this message translates to:
+  /// **'Show credentials'**
+  String get proxySecret;
+
+  /// Android proxy mode: Hide credentials
+  ///
+  /// In en, this message translates to:
+  /// **'Hide credentials'**
+  String get proxyMask;
+
+  /// Android proxy mode: Proxy stopped. Credentials will change on the next start.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy stopped. Credentials will change on the next start.'**
+  String get proxyNotRunning;
+
+  /// Android proxy mode: Wi-Fi access
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi access'**
+  String get proxyWifi;
+
+  /// Android proxy mode: On this device
+  ///
+  /// In en, this message translates to:
+  /// **'On this device'**
+  String get proxyLocal;
+
+  /// Android proxy mode: Trusted device IPv4
+  ///
+  /// In en, this message translates to:
+  /// **'Trusted device IPv4'**
+  String get proxyPeer;
+
+  /// Android proxy mode: Enter the address of another device on this private Wi-Fi network.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the address of another device on this private Wi-Fi network.'**
+  String get proxyInvalidPeer;
+
+  /// Android proxy mode: One IP address for 15 minutes. Use a trusted private network. SOCKS5 and HTTP do not encrypt the password. Changing the network or stopping the proxy closes access.
+  ///
+  /// In en, this message translates to:
+  /// **'One IP address for 15 minutes. Use a trusted private network. SOCKS5 and HTTP do not encrypt the password. Changing the network or stopping the proxy closes access.'**
+  String get proxyLimit;
+
+  /// Android proxy mode: Stop sharing
+  ///
+  /// In en, this message translates to:
+  /// **'Stop sharing'**
+  String get proxyDisable;
+
+  /// Android proxy mode: Allow for 15 minutes
+  ///
+  /// In en, this message translates to:
+  /// **'Allow for 15 minutes'**
+  String get proxyEnable;
+
+  /// Android proxy mode: Sharing is off. Check your private Wi-Fi connection and try again.
+  ///
+  /// In en, this message translates to:
+  /// **'Sharing is off. Check your private Wi-Fi connection and try again.'**
+  String get proxyWifiError;
+
+  /// Android proxy mode: The quick tile, start on boot, per-app routing and system lockdown apply to VPN mode.
+  ///
+  /// In en, this message translates to:
+  /// **'The quick tile, start on boot, per-app routing and system lockdown apply to VPN mode.'**
+  String get proxyInactiveVpn;
+
+  /// Android proxy mode: No response through proxy yet
+  ///
+  /// In en, this message translates to:
+  /// **'No response through proxy yet'**
+  String get proxyNoReply;
+
+  /// Android proxy mode: Could not read the status. Open this window again.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the status. Open this window again.'**
+  String get proxyLoad;
+
+  /// Android proxy mode: Switching servers changes the proxy password and closes Wi-Fi sharing.
+  ///
+  /// In en, this message translates to:
+  /// **'Switching servers changes the proxy password and closes Wi-Fi sharing.'**
+  String get proxySwap;
+
+  /// Android proxy mode: Start proxy
+  ///
+  /// In en, this message translates to:
+  /// **'Start proxy'**
+  String get proxyStart;
+
+  /// Android proxy mode: Stop proxy
+  ///
+  /// In en, this message translates to:
+  /// **'Stop proxy'**
+  String get proxyStop;
 
   /// Allow VPN access in the system prompt and try again.
   ///
@@ -2882,12 +3446,6 @@ abstract class AppLocalizations {
   /// **'Bypass TUN · one process name per line'**
   String get directProcesses;
 
-  /// Mux and fragmentation profiles are planned for the advanced features stage.
-  ///
-  /// In en, this message translates to:
-  /// **'Mux and fragmentation profiles are planned for the advanced features stage.'**
-  String get advancedLater;
-
   /// Stage 3 interface: Demo mode · Traffic stays on your current connection
   ///
   /// In en, this message translates to:
@@ -3145,6 +3703,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'By latency'**
   String get sortPing;
+
+  /// Sort order for a single subscription
+  ///
+  /// In en, this message translates to:
+  /// **'Server order for “{name}”'**
+  String sortForSubscription(String name);
+
+  /// Follow the general server sort setting
+  ///
+  /// In en, this message translates to:
+  /// **'Use the general order'**
+  String get sortInherit;
+
+  /// Explicit one-time automatic selection
+  ///
+  /// In en, this message translates to:
+  /// **'Measure and select'**
+  String get measureAndPick;
+
+  /// Only the filtered list will be measured
+  ///
+  /// In en, this message translates to:
+  /// **'Test compatible servers in this list and select the lowest latency without connecting.'**
+  String get measureAndPickHint;
+
+  /// Use recent results while connected
+  ///
+  /// In en, this message translates to:
+  /// **'Already connected. Use results from the last 5 minutes. Switching servers briefly interrupts the connection.'**
+  String get pickRecentHint;
+
+  /// No fresh measurements while connected
+  ///
+  /// In en, this message translates to:
+  /// **'No recent results. Stop the current connection and tap “Measure and select”.'**
+  String get pickNoRecent;
+
+  /// Cannot preserve the current route source
+  ///
+  /// In en, this message translates to:
+  /// **'No compatible servers with the same routing source. Reset the filter or select a profile manually.'**
+  String get pickNoCompatible;
+
+  /// Discard an obsolete automatic selection
+  ///
+  /// In en, this message translates to:
+  /// **'The list, connection or test conditions changed. Try selecting again.'**
+  String get pickOutdated;
+
+  /// Winning server and latency
+  ///
+  /// In en, this message translates to:
+  /// **'Selected {name} · {ms} ms'**
+  String pickedServer(String name, int ms);
 
   /// Test latency (demo)
   ///
@@ -3503,8 +4115,32 @@ abstract class AppLocalizations {
   /// How the app handles full JSON profiles
   ///
   /// In en, this message translates to:
-  /// **'Full profiles use their JSON routing and DNS by default. Turn this off to use only the primary server with the app rules below.'**
+  /// **'On the next connection, routing and DNS from the subscription JSON take priority. Without JSON or with this option off, the server settings and app rules apply.'**
   String get routingHint;
+
+  /// Topics on the connection screen
+  ///
+  /// In en, this message translates to:
+  /// **'Startup and server switching'**
+  String get connectionSummary;
+
+  /// Selected server has a full JSON profile
+  ///
+  /// In en, this message translates to:
+  /// **'The selected server has a JSON profile. Xray will use its routing and DNS on the next connection. Turn this option off to use app rules.'**
+  String get routingProvider;
+
+  /// Selected server only has a link
+  ///
+  /// In en, this message translates to:
+  /// **'The selected server only has a link. Xray will use its parameters and app rules. If a JSON profile becomes available, it takes priority.'**
+  String get routingLink;
+
+  /// Profile rules disabled by user
+  ///
+  /// In en, this message translates to:
+  /// **'The next connection will use the primary server and app rules. Routing and DNS from JSON are disabled.'**
+  String get routingManual;
 
   /// Prefer routing and DNS from full profiles
   ///
@@ -3692,17 +4328,47 @@ abstract class AppLocalizations {
   /// **'Edit HWID and User-Agent in the subscription card.'**
   String get providerSettingsHint;
 
-  /// Multiplex streams (mux)
+  /// Multiplex TCP streams
   ///
   /// In en, this message translates to:
-  /// **'Multiplex streams (mux)'**
+  /// **'Multiplex streams (Mux)'**
   String get muxLabel;
 
-  /// Fragment outgoing packets
+  /// Compatibility limits for TCP multiplexing and how to disable it
   ///
   /// In en, this message translates to:
-  /// **'Fragment outgoing packets'**
+  /// **'On your next connection, several TCP streams can share one connection. Only for standard VMess and VLESS links over TCP without Vision, REALITY or custom masks. JSON profiles, UDP and latency tests are unchanged. Requires server support. If downloads slow down, turn Mux off and reconnect.'**
+  String get muxHint;
+
+  /// Optional TLS ClientHello fragmentation for compatible links
+  ///
+  /// In en, this message translates to:
+  /// **'Split the TLS handshake (Fragment)'**
   String get fragmentLabel;
+
+  /// Current server is incompatible with ClientHello fragmentation
+  ///
+  /// In en, this message translates to:
+  /// **'Fragment is unavailable for this server.'**
+  String get fragmentInactive;
+
+  /// Current server is incompatible with stream multiplexing
+  ///
+  /// In en, this message translates to:
+  /// **'Mux is unavailable for this server.'**
+  String get muxInactive;
+
+  /// Previously enabled link options can be disabled on an incompatible server
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled options apply to other compatible servers. You can turn them off here.'**
+  String get linkOptionsSaved;
+
+  /// Scope and limits of ClientHello fragmentation, disabled by default
+  ///
+  /// In en, this message translates to:
+  /// **'On the next connection, splits the first TLS message on the main server link. Limited to standard VLESS, VMess and Trojan over TCP with TLS. Skips JSON, masks, flow, ECH and REALITY. Turn it off if the connection fails.'**
+  String get fragmentHint;
 
   /// Local proxy port (0 for automatic)
   ///
@@ -4159,6 +4825,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Paste a subscription link (https://…), a server link (vless://…) or a configuration file.'**
   String get failImportUnknownFormatAction;
+
+  /// Fallback when Android VPN settings cannot be read.
+  ///
+  /// In en, this message translates to:
+  /// **'Check always-on VPN and Block connections without VPN in Android settings.'**
+  String get androidProtectionUnknown;
+
+  /// Android reports that both VPN protection options are off.
+  ///
+  /// In en, this message translates to:
+  /// **'Always-on VPN and Block connections without VPN are off.'**
+  String get androidProtectionOff;
+
+  /// Always-on VPN is enabled without lockdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Always-on VPN is on. Traffic can bypass the VPN if it disconnects.'**
+  String get androidProtectionAlways;
+
+  /// Always-on VPN is enabled with lockdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Always-on VPN is on. Android blocks connections without VPN.'**
+  String get androidProtectionLocked;
+
+  /// Warning about excluded apps when Android blocks non-VPN traffic.
+  ///
+  /// In en, this message translates to:
+  /// **'Apps excluded from the VPN may lose internet access.'**
+  String get androidProtectionWarning;
+
+  /// Section for moving a small set of preferences between devices.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer settings'**
+  String get prefsTransfer;
+
+  /// Complete list of settings that can be transferred.
+  ///
+  /// In en, this message translates to:
+  /// **'Text size, glass quality, animations, folder swipes, haptics, ping sample count and timeout. Excludes subscriptions and connection details.'**
+  String get prefsScope;
+
+  /// Save settings to a JSON file.
+  ///
+  /// In en, this message translates to:
+  /// **'Export to file'**
+  String get prefsExport;
+
+  /// Choose a settings file.
+  ///
+  /// In en, this message translates to:
+  /// **'Import from file'**
+  String get prefsImport;
+
+  /// Ask before applying validated settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply settings from file?'**
+  String get prefsConfirm;
+
+  /// Consequence of applying settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Only settings in the file will be updated. Changing ping conditions clears previous measurements.'**
+  String get prefsChange;
+
+  /// Rejected settings import.
+  ///
+  /// In en, this message translates to:
+  /// **'This settings file is damaged, too large or incompatible with this version.'**
+  String get prefsInvalid;
+
+  /// Import succeeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings applied'**
+  String get prefsRestored;
 }
 
 class _AppLocalizationsDelegate

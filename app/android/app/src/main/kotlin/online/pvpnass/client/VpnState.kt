@@ -26,18 +26,26 @@ internal object VpnState {
     var sink: EventChannel.EventSink? = null
     @Volatile var visible = false
     @Volatile var refreshStats: (() -> Unit)? = null
+    @Volatile var proxyAccess: Map<String, Any>? = null
+    // Читается только в worker, пока служба владеет TUN. Не сохраняем
+    // состояние Android в настройках, оно может измениться вне приложения.
+    var protectionStatus: (() -> Map<String, Boolean>?)? = null
     var pending: JSONObject? = null
     var tile: VpnTile? = null
-    @Volatile var snapshot: Map<String, Any?> = mapOf("phase" to "disconnected")
-    val active get() = snapshot["phase"] in listOf("connecting", "connected", "disconnecting")
+    val stops = StopGeneration()
+    @Volatile var snapshot: Map<String, Any?> = mapOf("phase" to "disconnected", "stopEpoch" to 0L)
+    val active get() = isActivePhase(snapshot["phase"])
+    val proxyOnly get() = snapshot.let { it["proxyOnly"] == true && isActivePhase(it["phase"]) }
     fun emit(phase: String, request: JSONObject? = null, error: String? = null,
              seconds: Long = 0, up: Long = 0, down: Long = 0,
              sentBytes: Long? = null, receivedBytes: Long? = null) {
-        val value = mapOf("phase" to phase, "node" to request?.optLong("node"),
+        val value = mapOf("phase" to phase, "stopEpoch" to stops.current,
+            "proxyOnly" to (request?.optString("mode") == "proxy"),
+            "node" to request?.optLong("node"),
             "profile" to request?.optBoolean("profile"), "error" to error,
             "seconds" to seconds, "up" to up, "down" to down,
             "sentBytes" to sentBytes, "receivedBytes" to receivedBytes)
-        val changed = snapshot["phase"] != phase
+        val changed = snapshot["phase"] != phase || snapshot["stopEpoch"] != value["stopEpoch"]
         snapshot = value
         if (!changed && !visible) return
         main.post {
@@ -77,8 +85,12 @@ internal object VpnState {
         ready = true
     }
 
-    fun launch(context: Context, action: String) {
-        val i = Intent(context, PvpnVpnService::class.java).setAction(action)
+    fun launch(context: Context, action: String, managed: Boolean = false) {
+        val service = if (targetProxy(action, pending?.optString("mode"), proxyOnly)) ProxyService::class.java
+            else PvpnVpnService::class.java
+        val i = Intent(context, service).setAction(action)
+            .putExtra("managed", managed)
+            .putExtra("stopEpoch", stops.current)
         if (Build.VERSION.SDK_INT >= 26 && action != "stop") context.startForegroundService(i)
         else context.startService(i)
     }
@@ -103,6 +115,7 @@ internal object LastSession {
 
     private fun file(c: Context) = android.util.AtomicFile(File(c.noBackupFilesDir, "session"))
     fun save(c: Context, r: JSONObject) {
+        require(r.optString("mode") != "proxy")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val bytes = cipher.iv + cipher.doFinal(r.toString().toByteArray())

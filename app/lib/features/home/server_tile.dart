@@ -82,18 +82,30 @@ class ServerTile extends ConsumerWidget {
     final aura = liquid && mobile;
     final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
     final locked = active && selected;
-    final live =
-        locked &&
-        ref.watch(vpnEngineProvider).current.phase == VpnPhase.connected;
+    final phase = ref.watch(vpnEngineProvider).current.phase;
+    final live = locked && phase == VpnPhase.connected;
+    final (switching, queued) = ref.watch(
+      switchTargetProvider.select((event) {
+        final id = event.value;
+        return (
+          id != null && (locked || paired),
+          id != null && (id == group.first.id || id == group.balancer?.id),
+        );
+      }),
+    );
+    final status = switch (phase) {
+      VpnPhase.connecting when locked && switching => l.statusBusy,
+      VpnPhase.disconnecting when locked && switching => l.statusStopping,
+      _ when queued && !live => l.swapQueued,
+      _ => null,
+    };
     final badge =
         live &&
         MediaQuery.textScalerOf(context).scale(14) <= 18 &&
         MediaQuery.sizeOf(context).width >= 360;
     final caption = [
-      if (!mobile)
-        profileCaption(row, l, balanced: balanced)
-      else if (balanced)
-        l.balancedShort,
+      ?status,
+      if (balanced) l.balancedShort,
       if (testing)
         l.pingRunning
       else if (!badge && compact && delay != null && (!aura || largeText))
@@ -314,10 +326,8 @@ class ServerTile extends ConsumerWidget {
                                     separateFlag: true,
                                   ),
                                 ),
-                                if (mobile) ...[
-                                  const SizedBox(height: 2),
-                                  ProfileLabels(row),
-                                ],
+                                const SizedBox(height: 2),
+                                ProfileLabels(row),
                                 if (caption.isNotEmpty) ...[
                                   const SizedBox(height: 3),
                                   Row(
@@ -466,13 +476,15 @@ class ServerTile extends ConsumerWidget {
                           SurfaceMenuButton<int>(
                             enabled:
                                 !active ||
-                                ref.watch(vpnEngineProvider).current.phase ==
-                                    VpnPhase.connected,
+                                phase == VpnPhase.connected ||
+                                switching,
                             onSelected: select,
-                            icon: Icon(
-                              Icons.expand_more,
-                              semanticLabel: l.variantMenu,
-                            ),
+                            icon: !balanced
+                                ? const _JsonVariantIcon()
+                                : Icon(
+                                    Icons.expand_more,
+                                    semanticLabel: l.variantMenu,
+                                  ),
                             itemBuilder: (_) => [
                               for (final option in group.variants)
                                 CheckedPopupMenuItem(
@@ -594,6 +606,50 @@ class ServerTile extends ConsumerWidget {
   }
 }
 
+Color _jsonInk(bool dark) =>
+    dark ? const Color(0xffffd653) : const Color(0xff825600);
+
+// Подпись относится к варианту в меню, а не к выбранной ссылке.
+class _JsonVariantIcon extends StatelessWidget {
+  const _JsonVariantIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l = AppLocalizations.of(context);
+    final color = _jsonInk(theme.brightness == Brightness.dark);
+    return Semantics(
+      label: '${l.variantMenu}, ${l.balancedProfile}', // i18n-ignore: обе подписи уже из ARB
+      excludeSemantics: true,
+      child: SizedBox.square(
+        dimension: 32,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  l.balancedProfile.split('|').last.trim(),
+                  maxLines: 1,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: color,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    height: 1.15,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ),
+            ),
+            Icon(Icons.expand_more, size: 15, color: color),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class ProfileLabels extends StatelessWidget {
   const ProfileLabels(this.row, {super.key});
   final ServerNodeRow row;
@@ -607,13 +663,13 @@ class ProfileLabels extends StatelessWidget {
     Color ink(String label, int index) => switch (label) {
       'Hysteria2' => dark ? const Color(0xffed71ec) : const Color(0xff922092),
       'TLS' => dark ? const Color(0xff55df9b) : const Color(0xff006641),
-      'JSON' => dark ? const Color(0xffffd653) : const Color(0xff825600),
+      'JSON' => _jsonInk(dark),
       'REALITY' => blue,
       _ => index == 0 ? blue : muted,
     };
     final labels = profileFields(row);
     final style = theme.textTheme.bodySmall!.copyWith(
-      fontSize: 11,
+      fontSize: MediaQuery.sizeOf(context).width < 900 ? 11 : 12,
       height: 1.32,
       letterSpacing: 0,
       fontWeight: FontWeight.w500,

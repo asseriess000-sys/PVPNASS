@@ -63,6 +63,12 @@ func number(v any) bool {
 	n, ok := v.(float64)
 	return ok && n >= 0 && n == float64(int(n)) && n <= 1<<30
 }
+
+// Xray uses -1 here to leave UDP traffic outside the TCP multiplexer.
+func xudpConcurrency(v any) bool {
+	n, ok := v.(float64)
+	return ok && (n == -1 || number(v))
+}
 func boolean(v any) bool { _, ok := v.(bool); return ok }
 
 var hostPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$`)
@@ -278,7 +284,7 @@ var outbound = fields(map[string]check{
 	"protocol":       one("vless", "vmess", "trojan", "hysteria", "shadowsocks", "socks", "http", "wireguard"),
 	"settings":       outboundSettings,
 	"streamSettings": stream,
-	"mux":            fields(map[string]check{"enabled": boolean, "concurrency": number, "xudpConcurrency": number, "xudpProxyUDP443": one("reject", "allow", "skip")}),
+	"mux":            fields(map[string]check{"enabled": boolean, "concurrency": number, "xudpConcurrency": xudpConcurrency, "xudpProxyUDP443": one("reject", "allow", "skip")}),
 })
 var simpleExit = fields(map[string]check{
 	"tag": tag, "protocol": one("blackhole", "dns"), "settings": fields(nil),

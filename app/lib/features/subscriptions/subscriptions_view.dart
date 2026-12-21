@@ -3,7 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
+import 'package:pvpnass/data/subscription/subscription_repository.dart';
+import 'package:pvpnass/domain/nodes/server_node.dart';
+import 'package:pvpnass/domain/subscription/subscription_entry.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
@@ -357,6 +361,111 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
     final c = theme.colorScheme;
     final support = providerLink(r.supportUrl);
     final page = providerLink(r.webPageUrl);
+    Future<void> inspect() async {
+      final db = ref.read(appDatabaseProvider);
+      final response = await repo.inspect(r.id);
+      final stored = await db.serverNodesDao.bySubscription(r.id);
+      final enabled = await db.settingsDao.get('vpn.useProfileRules') != 'off';
+      if (!context.mounted) return;
+      final meta = response.metadata;
+      final missing = SubscriptionRepository.missingProfiles(stored, response);
+      final parsed = response.parsed;
+      final nodes = parsed.nodes;
+      final before = stored.where((n) => n.kind == NodeRows.kindServer);
+      final saved = before
+          .map((n) => n.providerJson ?? n.rawSource)
+          .where((raw) => raw.trimLeft().startsWith('{'));
+      final received = [
+        ...response.providerProfiles.values,
+        for (final e in nodes)
+          if (e.node is XrayJsonNode) e.node.rawSource,
+      ];
+      int countRules(Iterable<String> profiles) {
+        var total = 0;
+        for (final raw in profiles) {
+          final route = Json.map(Json.map(Json.tryDecode(raw))?['routing']);
+          total += Json.list(route?['rules'])?.length ?? 0;
+        }
+        return total;
+      }
+
+      final format = switch (parsed.format) {
+        SubscriptionFormat.xrayJsonArray ||
+        SubscriptionFormat.xrayJsonObject => 'JSON',
+        SubscriptionFormat.plainLinks => l.inspectPlain,
+        SubscriptionFormat.base64Links => 'Base64',
+      };
+      final lines = [
+        l.inspectStored(saved.length, countRules(saved), before.length),
+        l.inspectResponse(received.length, countRules(received), nodes.length),
+        l.inspectFormat([format, ?response.contentType].join(' · ')),
+        if (response.additionalFormat != null ||
+            response.additionalFailure != null)
+          l.inspectSupplement(response.extraCount),
+        l.inspectMetadata(
+          meta.hwid.active ? l.inspectYes : l.inspectNo,
+          meta.refillAt != null ? l.inspectYes : l.inspectNo,
+        ),
+        if (parsed.failures.isNotEmpty)
+          l.invalidEntries(
+            parsed.failures.take(10).map((f) => f.position).join(', '),
+          ),
+        if (response.additionalFailure case final code?) ...[
+          l.inspectNotFound,
+          if (const {
+            SubscriptionFailureCode.noConnection,
+            SubscriptionFailureCode.dnsFailure,
+            SubscriptionFailureCode.timeout,
+            SubscriptionFailureCode.tlsError,
+            SubscriptionFailureCode.rateLimited,
+            SubscriptionFailureCode.serverError,
+          }.contains(code))
+            subscriptionFailureText(l, SubscriptionFailure(code)).title,
+        ] else if (received.isEmpty)
+          l.inspectLinks,
+        if (!enabled) l.inspectRulesDisabled,
+        if (missing.isNotEmpty)
+          l.fillExplanation
+        else if (received.isNotEmpty && parsed.failures.isEmpty)
+          l.inspectChange,
+      ];
+      // Не оставляем за результатом бесконечную анимацию загрузки.
+      setState(() => busy = false);
+      final fill = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => SurfaceAlert(
+          title: Text(l.inspectSubscription),
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final line in lines)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(line),
+                ),
+            ],
+          ),
+          actions: [
+            if (missing.isNotEmpty)
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.fillProfiles(missing.length)),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(MaterialLocalizations.of(ctx).closeButtonLabel),
+            ),
+          ],
+        ),
+      );
+      if (fill == true && context.mounted) {
+        await repo.fillMissing(r, missing);
+        if (context.mounted) {
+          notice(context, l.refreshDone(r.name), kind: NoticeKind.success);
+        }
+      }
+    }
+
     Future<void> refresh() async {
       await repo.refresh(r.id);
       if (context.mounted) {
@@ -444,6 +553,18 @@ class _SubscriptionCardState extends ConsumerState<_SubscriptionCard> {
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
+              ListTile(
+                key: const Key('inspect-subscription'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                leading: Icon(
+                  Icons.fact_check_outlined,
+                  size: 21,
+                  color: c.secondary,
+                ),
+                title: Text(l.inspectSubscription),
+                subtitle: Text(l.inspectNote),
+                onTap: busy ? null : () => run(inspect),
+              ),
               if (support != null)
                 link(support, l.supportAction, Icons.support_agent_rounded),
               if (page != null && page != support)

@@ -1,6 +1,12 @@
 package bridge
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/xtls/xray-core/common/serial"
+	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/proxy/tun"
+)
 
 func TestOffline(t *testing.T) {
 	if Version() != "26.11.9" {
@@ -14,5 +20,47 @@ func TestOffline(t *testing.T) {
 	}
 	if Stop() != nil {
 		t.Fatal("stop without start")
+	}
+}
+
+func TestMalformedProviderNeverPanics(t *testing.T) {
+	for _, raw := range []string{
+		"{}", "null", `{"outbounds":[null]}`,
+		`{"outbounds":[{"protocol":"freedom"}],"routing":{"balancers":[null]}}`,
+		`{"outbounds":[{"protocol":"freedom"}],"inbounds":[{"protocol":"socks","port":1080}]}`,
+	} {
+		if Prepare(raw) != nil {
+			t.Fatal("unexpected malformed or listening profile accepted")
+		}
+	}
+}
+
+func TestOnlyAndroidSessionInput(t *testing.T) {
+	// Готовые структуры в памяти. Без загрузки конфигурации с TUN,
+	// дескрипторов, создания экземпляра ядра или портов.
+	c := &core.Config{}
+	if sessionInput(c) {
+		t.Fatal("missing input")
+	}
+	cfg := &tun.Config{Name: "pvpnass-tun", MTU: 1500}
+	in := &core.InboundHandlerConfig{Tag: "tun-in", ProxySettings: serial.ToTypedMessage(cfg)}
+	c.Inbound = []*core.InboundHandlerConfig{in}
+	if !sessionInput(c) {
+		t.Fatal("unexpected rejection")
+	}
+	c.Inbound = append(c.Inbound, in)
+	if sessionInput(c) {
+		t.Fatal("duplicate input")
+	}
+	c.Inbound = c.Inbound[:1]
+	in.Tag = "other"
+	if sessionInput(c) {
+		t.Fatal("unexpected input tag")
+	}
+	in.Tag = "tun-in"
+	cfg.AutoOutboundsInterface = "auto"
+	in.ProxySettings = serial.ToTypedMessage(cfg)
+	if sessionInput(c) {
+		t.Fatal("unexpected auto-binding")
 	}
 }
