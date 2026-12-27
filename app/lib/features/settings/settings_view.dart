@@ -33,6 +33,7 @@ import 'package:pvpnass/features/settings/android_apps.dart';
 import 'package:pvpnass/features/settings/android_automation.dart';
 import 'package:pvpnass/features/settings/android_background.dart';
 import 'package:pvpnass/features/settings/android_native_options.dart';
+import 'package:pvpnass/features/settings/android_settings_group.dart';
 import 'package:pvpnass/features/settings/android_vpn_protection.dart';
 import 'package:pvpnass/features/settings/app_commands.dart';
 import 'package:pvpnass/features/settings/app_icon.dart';
@@ -339,10 +340,21 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
               ProbeSettings.timeout => ProbeSettings.seconds[1].toString(),
               _ => options.keys.first,
             };
+      Widget row(Widget controls) => ListTile(
+        contentPadding: isAndroid
+            ? const EdgeInsetsDirectional.only(start: 16, end: 4)
+            : null,
+        title: OptionHelpLabel(title: title, message: help),
+        subtitle: isAndroid
+            ? Padding(
+                padding: const EdgeInsetsDirectional.only(end: 12),
+                child: controls,
+              )
+            : controls,
+      );
       if (key == AndroidProxy.modeKey || key == 'vpn.mode') {
-        return ListTile(
-          title: OptionHelpLabel(title: title, message: help),
-          subtitle: ChoiceStrip<String>(
+        return row(
+          ChoiceStrip<String>(
             key: const Key('connection-mode-strip'),
             selected: selected,
             options: options,
@@ -352,9 +364,8 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           ),
         );
       }
-      return ListTile(
-        title: OptionHelpLabel(title: title, message: help),
-        subtitle: Wrap(
+      return row(
+        Wrap(
           spacing: 6,
           children: [
             for (final item in options.entries)
@@ -396,15 +407,26 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       String title,
       String help, {
       String fallback = 'off',
-    }) => OptionHelp(
-      title: title,
-      message: help,
-      child: GlassSwitch(
-        title: Text(title),
-        value: (value(key) ?? fallback) == 'on',
-        onChanged: (v) => save(key, v ? 'on' : 'off'),
-      ),
-    );
+    }) {
+      final enabled = (value(key) ?? fallback) == 'on';
+      Future<void> change(bool next) => save(key, next ? 'on' : 'off');
+      return OptionHelp(
+        title: title,
+        message: help,
+        child: isAndroid
+            ? AndroidSettingsSwitch(
+                title: title,
+                value: enabled,
+                onChanged: change,
+              )
+            : GlassSwitch(
+                title: Text(title),
+                value: enabled,
+                onChanged: change,
+              ),
+      );
+    }
+
     Widget field(
       String key,
       String title,
@@ -459,6 +481,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
 
     final pingMode = value(ProbeSettings.mode);
     final method = value(ProbeSettings.method) ?? 'GET';
+    final estimate = isAndroid && method == ProbeSettings.httpEstimate;
     final direct = method == 'TCP' || method == 'ICMP';
     final pingHint = direct
         ? l.pingDirectHint
@@ -591,7 +614,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       ),
       l.pingSettings: (
         [
-          method,
+          if (estimate) l.methodHttpEstimate else method,
           if (!direct) ...[
             services[value(ProbeSettings.service)] ?? l.serviceGoogle,
             modes[pingMode] ?? l.pingKeep,
@@ -601,6 +624,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           l.pingMethod,
           l.pingService,
           ...ProbeSettings.methods,
+          if (isAndroid) l.methodHttpEstimate,
           ...services.values,
           l.pingMode,
           l.pingTimeout,
@@ -736,7 +760,14 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           l.decorWinter,
           if (isAndroid) ...[
             l.styleIcon,
+            l.styleIconBase,
+            l.styleIconAurora,
+            l.styleIconMint,
             l.styleDynamic,
+            l.themeAccent,
+            l.themeCustom,
+            l.smallerText,
+            l.largerText,
             l.stylePin,
             l.styleOnePage,
           ],
@@ -884,8 +915,32 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         widget.initialSection ??
         (page == null ? null : details.keys.elementAt(page));
     final compact = widget.onPage != null;
+    final androidIndex = isAndroid && focused == null;
     final network = [l.pingSettings, l.routingSettings, l.dnsSettings];
     final words = query.split(RegExp(r'\s+'));
+
+    void openSection(BuildContext ctx, String title) {
+      // Заголовок меняется при смене языка. Номер раздела остаётся тем же
+      // и в меню, и при переходе из нижней навигации Android.
+      final pageIndex = isAndroid ? details.keys.toList().indexOf(title) : -1;
+      Navigator.push<void>(
+        ctx,
+        MaterialPageRoute(
+          builder: (pageContext) => Scaffold(
+            body: GlowBackground(
+              child: SafeArea(
+                child: SettingsView(
+                  initialSection: pageIndex < 0 ? title : null,
+                  page: pageIndex < 0 ? null : pageIndex,
+                  onBack: () => Navigator.pop(pageContext),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     Widget? section(
       String title,
       IconData icon,
@@ -905,6 +960,48 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       if (focused == null && query.isEmpty && network.contains(title)) {
         return null;
       }
+      if (androidIndex) {
+        final id = details.keys.toList().indexOf(title);
+        final group = title == l.updateSettings || title == l.appUpdates
+            ? AndroidSettingsSection.updates
+            : title == l.advancedSettings || title == l.aboutApp
+            ? AndroidSettingsSection.more
+            : AndroidSettingsSection.preferences;
+        // При поиске называем найденный параметр. Без запроса показываем
+        // текущие настройки пользователя, а не весь перечень возможностей.
+        String hint() {
+          if (query.isNotEmpty && !words.every(title.toLowerCase().contains)) {
+            return keywords.firstWhere(
+              (s) => words.every(s.toLowerCase().contains),
+              orElse: () => summary,
+            );
+          }
+          if (title == l.appearance) {
+            return appearanceSummary(l, ref.watch(appPreferencesProvider));
+          }
+          if (title == l.settingsSystemTitle) return l.backgroundWorkTitle;
+          if (title == l.appUpdates) return l.updateCheck;
+          if (title == l.advancedSettings) return l.settingsNetworkGroup;
+          if (title == l.aboutApp) return ref.watch(displayVersionProvider);
+          return summary;
+        }
+
+        return AndroidSettingsLink(
+          section: group,
+          title: title,
+          value: hint(),
+          icon: icon,
+          onTap: () {
+            FocusManager.instance.primaryFocus?.unfocus();
+            final open = widget.onPage;
+            if (open == null) {
+              openSection(context, title);
+            } else {
+              open(id);
+            }
+          },
+        );
+      }
       final tiles = <Widget>[
         for (final item in groups?.expand((g) => g) ?? children)
           if (item is Text)
@@ -923,14 +1020,16 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           children: [
             for (final group in groups)
               Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Frost(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: group,
-                  ),
-                ),
+                padding: EdgeInsets.only(bottom: isAndroid ? 20 : 12),
+                child: isAndroid
+                    ? AndroidSettingsGroup(children: group)
+                    : Frost(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: group,
+                        ),
+                      ),
               ),
           ],
         );
@@ -1004,24 +1103,6 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
             expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
             childrenPadding: const EdgeInsets.only(bottom: 12),
             children: [const Divider(height: 14), ...tiles],
-          ),
-        ),
-      );
-    }
-
-    void openSection(BuildContext ctx, String title) {
-      Navigator.push<void>(
-        ctx,
-        MaterialPageRoute(
-          builder: (pageContext) => Scaffold(
-            body: GlowBackground(
-              child: SafeArea(
-                child: SettingsView(
-                  initialSection: title,
-                  onBack: () => Navigator.pop(pageContext),
-                ),
-              ),
-            ),
           ),
         ),
       );
@@ -1221,7 +1302,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         Icons.palette_outlined,
         [],
         groups: [
-          [const AppearanceSettings()],
+          [AppearanceSettings(grouped: isAndroid)],
           [
             toggle('ui.amoled', l.styleAmoled, l.styleAmoledNote),
             if (isAndroid && engine.device['accent'] != null)
@@ -1231,6 +1312,7 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           ],
           [
             FontScale(
+              grouped: isAndroid,
               value: (int.tryParse(value('ui.font') ?? '') ?? 100).clamp(
                 85,
                 130,
@@ -1296,8 +1378,8 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
                 OptionHelp(
                   title: l.stylePin,
                   message: l.stylePinHint,
-                  child: GlassSwitch(
-                    title: Text(l.stylePin),
+                  child: AndroidSettingsSwitch(
+                    title: l.stylePin,
                     value: value('ui.unpinPower') != 'on',
                     onChanged: (pin) =>
                         save('ui.unpinPower', pin ? 'off' : 'on'),
@@ -1315,16 +1397,28 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
             }),
             toggle('ui.motion', l.animationsLabel, l.tipMotion, fallback: 'on'),
           ],
+          if (isAndroid) [const ResetAppearance()],
         ],
       ),
 
       ?section(l.pingSettings, Icons.speed_outlined, [
-        choice(ProbeSettings.method, l.pingMethod, l.tipPingMethod, {
-          'GET': l.methodGet,
-          'HEAD': l.methodHead,
-          'TCP': l.methodTcp,
-          'ICMP': l.methodIcmp,
-        }),
+        choice(
+          ProbeSettings.method,
+          l.pingMethod,
+          isAndroid ? l.tipAndroidPingMethod : l.tipPingMethod,
+          {
+            'GET': l.methodGet,
+            'HEAD': l.methodHead,
+            'TCP': l.methodTcp,
+            'ICMP': l.methodIcmp,
+            if (isAndroid) ProbeSettings.httpEstimate: l.methodHttpEstimate,
+          },
+        ),
+        if (estimate)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(l.pingEstimateHint),
+          ),
         if (!direct) ...[
           choice(
             ProbeSettings.service,
@@ -1873,13 +1967,23 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
           (l.routingSettings, Icons.route_outlined),
           (l.dnsSettings, Icons.dns_outlined),
         ])
-          ListTile(
-            title: Text(name),
-            subtitle: Text(details[name]!.$1),
-            leading: Icon(icon),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => openSection(context, name),
-          ),
+          if (isAndroid && !androidSettingsFitInline(context))
+            AndroidSettingsLink(
+              section: AndroidSettingsSection.more,
+              title: name,
+              titleStyle: theme.textTheme.titleSmall,
+              value: details[name]!.$1,
+              icon: icon,
+              onTap: () => openSection(context, name),
+            )
+          else
+            ListTile(
+              title: Text(name),
+              subtitle: Text(details[name]!.$1),
+              leading: Icon(icon),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => openSection(context, name),
+            ),
         const Divider(),
         if (isAndroid && !proxyOnly) ...[
           choice('android.mtu', l.mobileMtu, l.tipMtu, {
@@ -1991,14 +2095,26 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
         const CommandsTile(),
       ]),
     ];
+    if (androidIndex) {
+      return AndroidSettingsIndex(
+        onBack: back,
+        search: search,
+        onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+        items: sections.cast<AndroidSettingsLink>(),
+      );
+    }
+    final inset = isAndroid ? 16.0 : 20.0;
+    // При смене языка заголовок меняется, а позиция в том же разделе
+    // должна сохраниться. Это особенно заметно при масштабе текста 200%.
+    final sectionKey = isAndroid && page != null ? page.toString() : focused;
     final list = ListView(
       // При вводе первой буквы поле остаётся тем же. Замена ключа
       // списка сбрасывала фокус и закрывала экранную клавиатуру.
-      key: PageStorageKey(('settings', focused)),
+      key: PageStorageKey(('settings', sectionKey)),
       padding: EdgeInsets.fromLTRB(
-        20,
-        20,
-        20,
+        inset,
+        inset,
+        inset,
         36 + MediaQuery.paddingOf(context).bottom,
       ),
       children: [
@@ -2057,34 +2173,38 @@ class _SettingsViewState extends ConsumerState<SettingsView> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: GlassHeader(
-            focused ?? l.settingsTab,
-            onBack: back,
-            action: focused != null
-                ? null
-                : PressFeedback(
-                    child: Frost(
-                      radius: 24,
-                      child: IconButton(
-                        key: const Key('settings-query'),
-                        tooltip: l.settingsSearch,
-                        icon: Icon(
-                          searching ? Icons.expand_less : Icons.search_rounded,
+          child: isAndroid && focused != null
+              ? AndroidSettingsHeading(title: focused, onBack: back)
+              : GlassHeader(
+                  focused ?? l.settingsTab,
+                  onBack: back,
+                  action: focused != null
+                      ? null
+                      : PressFeedback(
+                          child: Frost(
+                            radius: 24,
+                            child: IconButton(
+                              key: const Key('settings-query'),
+                              tooltip: l.settingsSearch,
+                              icon: Icon(
+                                searching
+                                    ? Icons.expand_less
+                                    : Icons.search_rounded,
+                              ),
+                              onPressed: () => setState(() {
+                                searching = !searching;
+                                if (!searching) {
+                                  search.clear();
+                                  query = '';
+                                }
+                              }),
+                            ),
+                          ),
                         ),
-                        onPressed: () => setState(() {
-                          searching = !searching;
-                          if (!searching) {
-                            search.clear();
-                            query = '';
-                          }
-                        }),
-                      ),
-                    ),
-                  ),
-          ),
+                ),
         ),
         Expanded(
-          child: Reveal(key: ValueKey(focused), child: list),
+          child: Reveal(key: ValueKey(sectionKey), child: list),
         ),
       ],
     );

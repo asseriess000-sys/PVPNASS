@@ -232,6 +232,34 @@ void main() {
           );
           if (width == 390 && language == LanguagePreference.russian) {
             final before = await db.settingsDao.get(studioKey);
+            final home = tester.element(find.byType(Scaffold));
+            final berry = StudioCatalog(AppLocalizations.of(home))
+                .presets['preset-0']!
+                .$2;
+            await db.settingsDao.put(studioKey, jsonEncode(berry));
+            await tester.pumpAndSettle();
+            expect(find.byKey(const Key('power-surface')), findsOneWidget);
+            await expectLater(
+              find.byType(Scaffold),
+              matchesGoldenFile('goldens/home-berry-ru-390.png'),
+            );
+            await db.settingsDao.put('ui.inlineServers', 'on');
+            await tester.pumpAndSettle();
+            await expectLater(
+              find.byType(Scaffold),
+              matchesGoldenFile('goldens/home-servers-berry-ru-390.png'),
+            );
+            if (before == null) {
+              await db.settingsDao.remove(studioKey);
+            } else {
+              await db.settingsDao.put(studioKey, before);
+            }
+            await tester.pumpAndSettle();
+            await expectLater(
+              find.byType(Scaffold),
+              matchesGoldenFile('goldens/home-servers-ru-390.png'),
+            );
+            await db.settingsDao.remove('ui.inlineServers');
             await db.settingsDao.put('ui.season', 'newYear');
             await db.settingsDao.put('ui.seasonLevel', 'rich');
             await tester.pumpAndSettle();
@@ -309,12 +337,13 @@ void main() {
               'Xiaomi UI  dial $dial  picker $picker  heart $heart  clock $clock',
             );
             expect(dial.center.dx, closeTo(540, 1));
-            expect(dial.center.dy, closeTo(950, 2));
-            expect(clock.center.dy, closeTo(522, 2));
-            expect(dial.width, closeTo(421, 1));
+            // Экран 1080 × 2400 после перехода к клавише 200 dp.
+            expect(dial.center.dy, closeTo(985, 2));
+            expect(clock.center.dy, closeTo(577, 2));
+            expect(dial.width, closeTo(550, 1));
             expect(picker.left, closeTo(55, 1));
             expect(heart.right, closeTo(1014, 1));
-            expect(heart.bottom, closeTo(1626, 1));
+            expect(heart.bottom, closeTo(1656, 1));
             // Теперь избранное и выбор профиля образуют одну строку.
             expect(heart.center.dy, closeTo(picker.center.dy, 1));
             expect(heart.width, greaterThanOrEqualTo(48 * 2.75));

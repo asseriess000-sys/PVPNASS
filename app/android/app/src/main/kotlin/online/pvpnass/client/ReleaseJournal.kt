@@ -101,6 +101,7 @@ internal object ReleaseJournal {
             "fingerprint" to p.getString("fingerprint", null),
             "version" to p.getString("version", null),
             "beta" to p.getBoolean("beta", false), "node" to node,
+            "profile" to if (p.contains("profile")) p.getBoolean("profile", false) else null,
             "active" to active, "eligible" to eligible, "proxy" to proxy,
         )
     }

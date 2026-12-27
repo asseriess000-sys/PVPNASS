@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
@@ -28,6 +29,8 @@ void main() {
   late AndroidReserveAnchor anchor;
   late DateTime expires;
   String? failure;
+  var checkReply = 'unknown';
+  Completer<String>? checking;
   Future<ServerNodeRow> server(
     int sub,
     String key, {
@@ -115,6 +118,8 @@ void main() {
     target = await server(sub, 'second');
     anchor = (source: source.id, session: 8, epoch: 5, revision: 3);
     failure = null;
+    checkReply = 'unknown';
+    checking = null;
     calls.clear();
     messenger
       ..setMockMethodCallHandler(
@@ -136,6 +141,11 @@ void main() {
             };
           case 'retain':
           case 'cancel': // dispose() останавливает измерения.
+            return null;
+          case 'reserveCheck':
+            return checking?.future ?? checkReply;
+          case 'cancelReserveCheck':
+            if (checking?.isCompleted == false) checking!.complete('cancelled');
             return null;
           case 'armSessionSwitch':
             return failure;
@@ -403,6 +413,180 @@ void main() {
     await t.tap(f);
     await t.pumpAndSettle();
   }
+
+  Iterable<MethodCall> checks() =>
+      calls.where((c) => c.method == 'reserveCheck');
+  Future<void> openCheck(WidgetTester t) async {
+    await tap(t, key('open'));
+    await tap(t, find.text('second'));
+    expect(checks(), isEmpty);
+    await tap(t, key('check-action'));
+    expect(checks(), isEmpty);
+    expect(plans(), isEmpty);
+    expect(find.textContaining('cp.cloudflare.com'), findsOneWidget);
+    expect(find.textContaining('www.gstatic.com'), findsOneWidget);
+  }
+
+  for (final language in ['ru', 'en']) {
+    testWidgets(
+      'a separate consent gates two-service JSON reserve in $language',
+      (t) async {
+        final rows = (await t.runAsync(pairedRows))!;
+        checkReply = 'verified';
+        await start(t, compact: language == 'ru', rows: rows);
+        try {
+          await openCheck(t);
+          await tap(t, key('check-confirm'));
+          final args = checks().single.arguments as Map;
+          expect(
+            args.keys,
+            unorderedEquals([
+              'id',
+              'source',
+              'target',
+              'session',
+              'epoch',
+              'revision',
+              'service',
+              'timeout',
+              'confirmed',
+            ]),
+          );
+          expect(args['confirmed'], true);
+          expect(args['service'], 'google');
+          expect(args['target'], target.id);
+          final selected = plans().single.arguments as Map;
+          expect(selected['reserveProof'], args['id']);
+          expect(selected['wifiMinutes'], 0);
+          expect(selected['recover'], false);
+          expect(selected['profile'], true);
+          expect(selected['node'], target.id);
+        } finally {
+          await close(t);
+        }
+      },
+    );
+  }
+
+  for (final verdict in [
+    'reply',
+    'unknown',
+    'noTraffic',
+    'cancelled',
+    'unexpected',
+  ]) {
+    testWidgets('no automatic switch on $verdict', (t) async {
+      checkReply = verdict;
+      await start(t);
+      try {
+        await openCheck(t);
+        await tap(t, key('check-confirm'));
+        expect(checks(), hasLength(1));
+        expect(plans(), isEmpty);
+      } finally {
+        await close(t);
+      }
+    });
+  }
+
+  for (final setting in [
+    'ui.showCheck',
+    'provider.hideCheck',
+    'ping.service',
+  ]) {
+    testWidgets('an inactive or private control is respected: $setting', (
+      t,
+    ) async {
+      final field = setting == 'provider.hideCheck'
+          ? '$setting.${source.subscriptionId}'
+          : setting;
+      await t.runAsync(
+        () => db.settingsDao.put(field, switch (setting) {
+          'ui.showCheck' => 'off',
+          'ping.service' => 'https://private.invalid/check',
+          _ => 'on',
+        }),
+      );
+      await start(t);
+      try {
+        await tap(t, key('open'));
+        await tap(t, find.text('second'));
+        expect(key('check-action'), findsNothing);
+        expect(checks(), isEmpty);
+        expect(plans(), isEmpty);
+      } finally {
+        await close(t);
+      }
+    });
+  }
+
+  testWidgets('dismissal never grants permission to probe', (t) async {
+    await start(t);
+    try {
+      await openCheck(t);
+      await tap(t, key('check-dismiss'));
+      expect(checks(), isEmpty);
+      expect(plans(), isEmpty);
+    } finally {
+      await close(t);
+    }
+  });
+
+  testWidgets('the user can stop an in-flight reserve check', (t) async {
+    checking = Completer<String>();
+    await start(t);
+    try {
+      await openCheck(t);
+      await tap(t, key('check-confirm'));
+      await tap(t, key('check-cancel'));
+      final cancelled = calls
+          .where((c) => c.method == 'cancelReserveCheck')
+          .single;
+      expect(cancelled.arguments, (checks().single.arguments as Map)['id']);
+      expect(checking!.isCompleted, isTrue);
+      expect(plans(), isEmpty);
+    } finally {
+      await close(t);
+    }
+  });
+
+  testWidgets('changed settings discard a late proof', (t) async {
+    checking = Completer<String>();
+    await start(t);
+    try {
+      await openCheck(t);
+      await tap(t, key('check-confirm'));
+      await t.runAsync(() => db.settingsDao.put('ui.showCheck', 'off'));
+      checking!.complete('verified');
+      await t.pumpAndSettle();
+      expect(checks(), hasLength(1));
+      expect(plans(), isEmpty);
+    } finally {
+      await close(t);
+    }
+  });
+
+  testWidgets(
+    'a late proof cannot replace the agreed JSON with its paired link',
+    (t) async {
+      final rows = (await t.runAsync(pairedRows))!;
+      checking = Completer<String>();
+      await start(t, rows: rows);
+      try {
+        await openCheck(t);
+        await tap(t, key('check-confirm'));
+        await t.runAsync(
+          () => db.settingsDao.put('vpn.useProfileRules', 'off'),
+        );
+        checking!.complete('verified');
+        await t.pumpAndSettle();
+        expect(checks(), hasLength(1));
+        expect(plans(), isEmpty);
+      } finally {
+        await close(t);
+      }
+    },
+  );
 
   for (final language in ['ru', 'en']) {
     testWidgets('reserves show only the full JSON variant in $language', (

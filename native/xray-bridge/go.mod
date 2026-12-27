@@ -7,12 +7,15 @@ require online.pvpnass.client/windows-helper v0.0.0
 replace online.pvpnass.client/windows-helper => ../windows-helper
 
 require (
+	github.com/gtank/ristretto255 v0.2.0
 	github.com/xtls/libxray v1.261109.0
 	github.com/xtls/xray-core v1.260327.1-0.20261109052709-676eaf66f8f0
+	golang.org/x/crypto v0.61.0
 	google.golang.org/protobuf v1.36.12
 )
 
 require (
+	filippo.io/edwards25519 v1.1.0 // indirect
 	github.com/apernet/quic-go v0.63.1-0.20261004180939-a10df75c260c // indirect
 	github.com/ghodss/yaml v1.0.1-0.20220118164431-d8423dcdf344 // indirect
 	github.com/google/uuid v1.6.0 // indirect
@@ -44,7 +47,6 @@ require (
 	github.com/xtls/reality v0.0.0-20261108101329-4bb46b2afd8b // indirect
 	github.com/yuin/gopher-lua v1.1.2 // indirect
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
-	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/crypto/x509roots/fallback v0.0.0-20261105095718-a1058eb15227 // indirect
 	golang.org/x/exp v0.0.0-20261106192419-47ce03d25ef0 // indirect
 	golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca // indirect

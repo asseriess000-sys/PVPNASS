@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/settings/probe_settings.dart';
+import 'package:pvpnass/data/subscription/subscription_headers.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/network_type.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
@@ -42,6 +46,38 @@ class AndroidReservePanel extends ConsumerStatefulWidget {
 
 class _AndroidReservePanelState extends ConsumerState<AndroidReservePanel> {
   bool _busy = false;
+  AndroidReserveCheck? _checking;
+  late final AppLifecycleListener _life;
+
+  @override
+  void initState() {
+    super.initState();
+    _life = AppLifecycleListener(
+      onInactive: () => unawaited(_checking?.cancel()),
+    );
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    unawaited(_checking?.cancel());
+    super.dispose();
+  }
+
+  Future<ProbeOptions?> _controls(AndroidVpnEngine engine, int id) async {
+    try {
+      final db = engine.db;
+      if (await db.settingsDao.get('ui.showCheck') == 'off' ||
+          await db.settingsDao.get(SubscriptionHeaders.hideCheckKey(id)) ==
+              'on') {
+        return null;
+      }
+      final options = await ProbeSettings.read(db, subscriptionId: id);
+      return ProbeSettings.services.contains(options.service) ? options : null;
+    } on Object {
+      return null;
+    }
+  }
 
   Future<void> _cancel(AndroidVpnEngine engine, int revision) async {
     if (_busy) return;
@@ -91,16 +127,40 @@ class _AndroidReservePanelState extends ConsumerState<AndroidReservePanel> {
         builder: (_) => _ReservePicker(options, profiles),
       );
       if (!mounted || target == null) return;
+      final id = source.subscriptionId!;
+      final controls = await _controls(engine, id);
+      if (!mounted) return;
+      final variant = _variant(l, profiles, target);
       final consent = await showDialog<_Triggers>(
         context: context,
         builder: (_) => _ReserveConsent(
           source: source,
           target: target,
-          variant: _variant(l, profiles, target),
+          variant: variant,
           wifiOnly: mobile.hides(target),
+          canCheck: controls != null,
         ),
       );
       if (!mounted || consent == null) return;
+      if (consent.checkNow) {
+        if (controls == null) return;
+        final approved = await showDialog<bool>(
+          context: context,
+          builder: (_) => _ConfirmReserveCheck(
+            target: target.name,
+            variant: variant,
+            service: controls.service,
+          ),
+        );
+        if (!mounted || approved != true) return;
+        setState(() {
+          _checking = AndroidReserveCheck(
+            options: controls,
+            allowed: () async =>
+                mounted && await _controls(engine, id) == controls,
+          );
+        });
+      }
       final error = await engine.armSessionSwitch(
         anchor: anchor,
         source: source,
@@ -108,6 +168,7 @@ class _AndroidReservePanelState extends ConsumerState<AndroidReservePanel> {
         profiles: profiles,
         wifiMinutes: consent.minutes,
         recover: consent.recover,
+        check: _checking,
       );
       if (!mounted) return;
       if (error != null) {
@@ -116,10 +177,23 @@ class _AndroidReservePanelState extends ConsumerState<AndroidReservePanel> {
           vpnErrorText(l, error, 'android'),
           kind: NoticeKind.error,
         );
+      } else if (_checking case final check?) {
+        notice(context, switch (check.outcome) {
+          'verified' => l.reserveCheckSwitched,
+          'reply' => l.reserveCheckReply,
+          'noTraffic' => l.reserveCheckNoTraffic,
+          'cancelled' => l.reserveCheckCancelled,
+          _ => l.reserveCheckUnknown,
+        });
       }
       widget.refresh();
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _checking = null;
+          _busy = false;
+        });
+      }
     }
   }
 
@@ -127,6 +201,22 @@ class _AndroidReservePanelState extends ConsumerState<AndroidReservePanel> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final engine = ref.watch(vpnEngineProvider);
+    if (_checking case final check?) {
+      if (ModalRoute.isCurrentOf(context) == false) {
+        unawaited(check.cancel());
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(l.reserveCheckWaiting),
+          TextButton(
+            key: const Key('reserve-check-cancel'),
+            onPressed: check.cancel,
+            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+          ),
+        ],
+      );
+    }
     final data = widget.data;
     final available = data['available'] == true;
     final armed = data['targetId'] is int;
@@ -188,7 +278,7 @@ class _AndroidReservePanelState extends ConsumerState<AndroidReservePanel> {
                       if (target != null) _variant(l, profiles, target),
                       if (data['wifiMinutes'] case final int minutes
                           when minutes > 0)
-                        '${l.reserveWifi} · ${l.statsMinutes(minutes)}',
+                        [l.reserveWifi, l.statsMinutes(minutes)].join(' · '),
                       if (data['recover'] == true) l.reserveRecovery,
                     ].join('\n')
                   : select == null
@@ -279,7 +369,7 @@ class _ReservePickerState extends State<_ReservePicker> {
   }
 }
 
-typedef _Triggers = ({int minutes, bool recover});
+typedef _Triggers = ({int minutes, bool recover, bool checkNow});
 
 class _ReserveConsent extends StatefulWidget {
   const _ReserveConsent({
@@ -287,11 +377,13 @@ class _ReserveConsent extends StatefulWidget {
     required this.target,
     required this.variant,
     required this.wifiOnly,
+    required this.canCheck,
   });
   final ServerNodeRow source;
   final ServerNodeRow target;
   final String variant;
   final bool wifiOnly;
+  final bool canCheck;
 
   @override
   State<_ReserveConsent> createState() => _ReserveConsentState();
@@ -311,7 +403,7 @@ class _ReserveConsentState extends State<_ReserveConsent> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '${widget.source.name} → ${widget.target.name}',
+            [widget.source.name, widget.target.name].join(' → '),
             style: Theme.of(context).textTheme.titleMedium,
           ),
           Text(widget.variant),
@@ -329,7 +421,7 @@ class _ReserveConsentState extends State<_ReserveConsent> {
           ),
           if (wifi) ...[
             OptionHelpLabel(
-              title: '${l.reserveDelay} · ${l.statsMinutes(minutes)}',
+              title: [l.reserveDelay, l.statsMinutes(minutes)].join(' · '),
               message: l.reserveDelayHelp,
             ),
             Slider(
@@ -357,6 +449,20 @@ class _ReserveConsentState extends State<_ReserveConsent> {
             ),
           ),
           Text(l.reserveEffect),
+          if (widget.canCheck && !wifi && !recover)
+            OptionHelp(
+              title: l.reserveCheckAction,
+              message: l.reserveCheckHelp,
+              child: TextButton(
+                key: const Key('reserve-check-action'),
+                onPressed: () => Navigator.pop(context, (
+                  minutes: 0,
+                  recover: false,
+                  checkNow: true,
+                )),
+                child: Text(l.reserveCheckAction),
+              ),
+            ),
         ],
       ),
       actions: [
@@ -371,9 +477,62 @@ class _ReserveConsentState extends State<_ReserveConsent> {
               ? () => Navigator.pop(context, (
                   minutes: wifi ? minutes : 0,
                   recover: recover,
+                  checkNow: false,
                 ))
               : null,
           child: Text(l.reserveArm),
+        ),
+      ],
+    );
+  }
+}
+
+class _ConfirmReserveCheck extends StatelessWidget {
+  const _ConfirmReserveCheck({
+    required this.target,
+    required this.variant,
+    required this.service,
+  });
+  final String target;
+  final String variant;
+  final String service;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    const google = 'www.gstatic.com';
+    const cloudflare = 'cp.cloudflare.com';
+    final first = switch (service) {
+      'apple' => 'captive.apple.com',
+      'cloudflare' => cloudflare,
+      _ => google,
+    };
+    final second = first == cloudflare ? google : cloudflare;
+    return SurfaceAlert(
+      title: Text(l.reserveCheckTitle),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(target, style: Theme.of(context).textTheme.titleMedium),
+          Text(variant),
+          const SizedBox(height: 8),
+          Text(l.reserveCheckConsent),
+          const SizedBox(height: 8),
+          Text([first, second].join('\n')),
+          const SizedBox(height: 8),
+          Text(l.reserveCheckLimits),
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const Key('reserve-check-dismiss'),
+          onPressed: () => Navigator.pop(context),
+          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+        ),
+        FilledButton(
+          key: const Key('reserve-check-confirm'),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(l.reserveCheckConfirm),
         ),
       ],
     );

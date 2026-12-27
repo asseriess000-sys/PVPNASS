@@ -100,6 +100,7 @@ class _PvpnassAppState extends ConsumerState<PvpnassApp>
                   ),
           ),
           child: DecorationActivity(
+            pauseWhenIdle: Theme.of(context).platform != TargetPlatform.android,
             child: TooltipVisibility(
               visible: switch (Theme.of(context).platform) {
                 TargetPlatform.linux ||

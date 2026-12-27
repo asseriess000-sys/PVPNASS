@@ -30,6 +30,8 @@ $nativeFiles += Join-Path (Split-Path -Parent $source) 'AndroidSwitch.kt'
 $nativeFiles += Join-Path $root 'tools\test\AndroidSwitchTest.kt'
 $nativeFiles += Join-Path (Split-Path -Parent $source) 'AndroidSwitchPlan.kt'
 $nativeFiles += Join-Path $root 'tools\test\AndroidSwitchPlanTest.kt'
+$nativeFiles += Join-Path (Split-Path -Parent $source) 'ReserveCheckPolicy.kt'
+$nativeFiles += Join-Path $root 'tools\test\ReserveCheckPolicyTest.kt'
 $nativeFiles += Join-Path (Split-Path -Parent $source) 'VpnAdmissionPolicy.kt'
 $nativeFiles += Join-Path $root 'tools\test\VpnAdmissionTest.kt'
 $nativeFiles += Join-Path (Split-Path -Parent $source) 'ExpiryPolicy.kt'
@@ -37,6 +39,8 @@ $nativeFiles += Join-Path $root 'tools\test\ExpiryPolicyTest.kt'
 $nativeFiles += Join-Path (Split-Path -Parent $source) 'GeoDigest.kt'
 $nativeFiles += Join-Path (Split-Path -Parent $source) 'GeoUpdatePolicy.kt'
 $nativeFiles += Join-Path $root 'tools\test\GeoUpdatePolicyTest.kt'
+$nativeFiles += Join-Path (Split-Path -Parent $source) 'TelevisionPolicy.kt'
+$nativeFiles += Join-Path $root 'tools\test\TelevisionPolicyTest.kt'
 & $java -cp "$lib\*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath $stdlib -d $output $source $test $releaseVersion $releaseTest $policy $policyTest $share $shareTest $portsTest @nativeFiles $nativeTest $networkTest $stickerTest $documentTest
 if ($LASTEXITCODE) {throw 'Kotlin compilation failed'}
 & $java -cp "$output;$stdlib" online.pvpnass.client.AndroidNativeTestKt
@@ -47,12 +51,16 @@ if ($LASTEXITCODE) {throw 'Android background policy failed'}
 if ($LASTEXITCODE) {throw 'Android VPN switch failed'}
 & $java -cp "$output;$stdlib" online.pvpnass.client.AndroidSwitchPlanTestKt
 if ($LASTEXITCODE) {throw 'Android session switch plan failed'}
+& $java -cp "$output;$stdlib" online.pvpnass.client.ReserveCheckPolicyTestKt
+if ($LASTEXITCODE) {throw 'Android reserve health policy failed'}
 & $java -cp "$output;$stdlib" online.pvpnass.client.VpnAdmissionTestKt
 if ($LASTEXITCODE) {throw 'Android VPN admission failed'}
 & $java -cp "$output;$stdlib" online.pvpnass.client.ExpiryPolicyTestKt
 if ($LASTEXITCODE) {throw 'Android expiry reminder policy failed'}
 & $java -cp "$output;$stdlib" online.pvpnass.client.GeoUpdatePolicyTestKt
 if ($LASTEXITCODE) {throw 'Android geo update policy failed'}
+& $java -cp "$output;$stdlib" online.pvpnass.client.TelevisionPolicyTestKt
+if ($LASTEXITCODE) {throw 'Android TV relay policy failed'}
 & $java -cp "$output;$stdlib" online.pvpnass.client.SharePolicyTestKt
 if ($LASTEXITCODE) {throw 'Wi-Fi share policy failed'}
 & $java -cp "$output;$stdlib" online.pvpnass.client.ProxyPortsTestKt

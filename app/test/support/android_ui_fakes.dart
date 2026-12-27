@@ -22,6 +22,8 @@ class RecordingAndroidVpnEngine implements AndroidVpnEngine {
   final opens = <int>[];
   int stops = 0;
   @override
+  int get stopEpoch => stops;
+  @override
   VpnSession current = const VpnSession(VpnPhase.disconnected);
   Stream<VpnSession> events = const Stream.empty();
   @override
@@ -39,12 +41,19 @@ class RecordingAndroidVpnEngine implements AndroidVpnEngine {
   @override
   void connect(int nodeId) => opens.add(nodeId);
   @override
+  void connectSelected(
+    ServerNodeRow shown, {
+    Future<bool> Function()? stillConfirmed,
+  }) => opens.add(shown.id);
+  @override
   void disconnect() {
     stops++;
   }
 
   @override
   void cancelMeasurements() {}
+  @override
+  bool isHttpEstimate(ServerNodeRow row) => false;
   @override
   Future<int?> measure(ServerNodeRow row) async {
     measured.add(row.id);

@@ -47,6 +47,7 @@ class PvpnVpnService : VpnService() {
         bind = ::bindPath,
         waiting = {
             events.record(BackgroundEvent.OFFLINE)
+            ReserveHealth.interrupt()
             VpnState.plans.paused()
             WifiNotice.dismiss(this)
             retry?.cancel(false)
@@ -85,6 +86,28 @@ class PvpnVpnService : VpnService() {
             cm.activeNetwork == network &&
             cm.getNetworkCapabilities(network)?.reserve()?.allows(recovering) == true
     }.getOrDefault(false)
+
+    // Проверка по запросу работает только поверх этого TUN. Не читаем имена
+    // Wi-Fi, адреса сайтов пользователя или содержимое передаваемых пакетов.
+    private fun reserveSample(): ReserveFrame? {
+        if (held || !saved || !accepts() || !coreRunning || retry?.isDone == false ||
+            VpnState.cleanup.failed || VpnState.plans.armed || VpnState.proxyAccess != null ||
+            !VpnState.visible || !power.isInteractive || ReserveHealth.updating ||
+            AndroidBackground.descriptor(tun) != true) return null
+        val state = VpnState.snapshot
+        if (state["phase"] != "connected" || state["error"] != null ||
+            state["stopEpoch"] != sessionEpoch || ReleaseHttp.route(state) != InstallPolicy.Route.XRAY) {
+            return null
+        }
+        val network = networks.network?.takeIf { usable(it, false) } ?: return null
+        val sent = Bridge.reserveBytes(true)
+        val received = Bridge.reserveBytes(false)
+        if (sent < 0L || received < 0L) return null
+        return ReserveFrame(state["node"] as? Long ?: return null,
+            state["sessionSeq"] as? Long ?: return null, sessionEpoch,
+            VpnState.plans.revision, ReleaseHttp.generation(), ReserveHealth.conditions,
+            network, sent, received)
+    }
 
     private fun bindPath(n: Network?) {
         bindingFailed = !runCatching {
@@ -131,7 +154,10 @@ class PvpnVpnService : VpnService() {
                 // Снимок берём в очереди службы вне сетевого callback.
                 val caps = runCatching { cm.getNetworkCapabilities(n) }.getOrNull()
                 if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return@execute
-                if (networks.network != n) VpnState.plans.paused()
+                if (networks.network != n) {
+                    ReserveHealth.interrupt()
+                    VpnState.plans.paused()
+                }
                 networks.available(n)
                 if (caps != null) networks.capabilities(n, cellular(caps))
             }
@@ -144,19 +170,24 @@ class PvpnVpnService : VpnService() {
                 if (VpnState.plans.armed && !caps.reserve().allows(false)) {
                     VpnState.plans.interrupted(n)
                 }
+                if (networks.network == n && !caps.reserve().allows(false)) ReserveHealth.interrupt()
                 if (vpn) networks.lost(n) else networks.capabilities(n, mobile)
             }
         }
         override fun onLinkPropertiesChanged(n: Network, properties: LinkProperties) {
             val addresses = properties.usableAddresses()
             worker.execute {
-                if (watcher === this && tun != null) networks.addresses(n, addresses)
+                if (watcher === this && tun != null) {
+                    if (networks.network == n) ReserveHealth.interrupt()
+                    networks.addresses(n, addresses)
+                }
             }
         }
         override fun onLost(n: Network) {
             worker.execute {
                 if (watcher !== this || tun == null) return@execute
                 VpnState.plans.interrupted(n)
+                if (networks.network == n) ReserveHealth.interrupt()
                 networks.lost(n)
             }
         }
@@ -313,6 +344,7 @@ class PvpnVpnService : VpnService() {
                 startTime = SystemClock.elapsedRealtime()
                 if (!accepts()) return@execute
                 VpnState.switchVpn = { switchServer(it) }
+                ReserveHealth.sample = ::reserveSample
                 // Снимок читается в этой же очереди. Закрытое окно не владеет
                 // ни интерфейсом, ни ядром и не влияет на срок их жизни.
                 VpnState.background = {
@@ -326,6 +358,10 @@ class PvpnVpnService : VpnService() {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         mapOf("alwaysOn" to isAlwaysOn, "lockdown" to isLockdownEnabled)
                     } else null
+                }
+                VpnState.appPolicy = {
+                    if (accepts() && !held && coreRunning && Bridge.isRunning() &&
+                        AndroidBackground.descriptor(tun) == true) settings else null
                 }
                 VpnState.refreshStats = { worker.execute {
                     if (tun != null && accepts()) {
@@ -452,6 +488,16 @@ class PvpnVpnService : VpnService() {
         val previous = SessionProfile(request ?: return "selectionChanged",
             prepared ?: return "selectionChanged")
         val r = command.profile
+        val proof = if (r.has("reserveProof")) {
+            val plan = command.plan ?: return "selectionChanged"
+            val id = (r.remove("reserveProof") as? Number)?.toLong() ?: return "selectionChanged"
+            if (plan.wifiMinutes != 0 || plan.recover || plan.expires < 0 || auto != null ||
+                !command.validateOnly || r.optBoolean("profile") != previous.request.optBoolean("profile")) {
+                return "selectionChanged"
+            }
+            ReserveProof(id, command.previous, r.getLong("node"), command.session,
+                command.epoch, plan.revision)
+        } else null
         fun active() = original === tun && !held && sessionEpoch == command.epoch &&
             accepts(command.epoch)
         fun allowed() = auto == null || (physical != null && usable(physical, recovering) &&
@@ -483,7 +529,7 @@ class PvpnVpnService : VpnService() {
         val local = AndroidPolicy.proxyAccess(profile.access())
         if ((auto != null || command.plan != null) &&
             (local != null || VpnState.proxyAccess != null)) return "networkConflict"
-        command.plan?.let { plan ->
+        if (proof == null) command.plan?.let { plan ->
             val references = buildSet {
                 for (value in listOf(previous.request, r)) {
                     add(value.getLong("node"))
@@ -499,7 +545,7 @@ class PvpnVpnService : VpnService() {
             tryReserve(recovering = false)
             return null
         }
-        if (command.validateOnly) return if (ready()) null else "selectionChanged"
+        if (command.validateOnly && proof == null) return if (ready()) null else "selectionChanged"
         if (r.getLong("node") == command.previous) return "selectionChanged"
         if (!checkInterface() || powerPolicy?.checkScreen() == true || !ready()) {
             return "selectionChanged"
@@ -507,8 +553,17 @@ class PvpnVpnService : VpnService() {
         if (alwaysOn != systemAlwaysOn() || lockdown != systemLockdown()) return "networkConflict"
         val target = SessionProfile(r, profile)
         val priorSaved = saved
+        val checked = if (proof == null) null else ReserveHealth.claim(proof) ?: return "selectionChanged"
+        fun validCheck() = checked == null || (ReserveHealth.valid(checked) && power.isInteractive &&
+            usable(checked.network as Network, false) && command.plan?.expires?.let {
+                it == 0L || it > System.currentTimeMillis()
+            } == true)
+        if (!validCheck()) return "selectionChanged"
         synchronized(VpnState) {
             if (!active()) return "selectionChanged"
+            if (checked != null && (!ReserveHealth.valid(checked) ||
+                    VpnState.plans.revision != checked.revision ||
+                    ReleaseHttp.generation() != checked.route)) return "selectionChanged"
             if (auto == null) VpnState.plans.clear()
             else if (!VpnState.plans.claim(auto)) return "selectionChanged"
             VpnState.emit("connecting", previous.request, seconds = elapsed(), expectedEpoch = sessionEpoch)
@@ -516,7 +571,7 @@ class PvpnVpnService : VpnService() {
         tick?.cancel(false)
         retry?.cancel(false)
         show()
-        return replaceCore(previous, target, command.restore, ::active,
+        return replaceCore(previous, target, command.restore || checked != null, ::active,
             stop = ::stopCore,
             start = { selected ->
                 prepared = selected.prepared
@@ -525,10 +580,10 @@ class PvpnVpnService : VpnService() {
                 if (selected === target) {
                     check(SystemClock.elapsedRealtime() < command.deadline)
                     check(alwaysOn == systemAlwaysOn() && lockdown == systemLockdown())
-                    check(allowed())
+                    check(allowed() && validCheck())
                 }
                 runCore(if (selected === target) command.deadline else null,
-                    temporary = auto != null && selected === target)
+                    temporary = (auto != null || checked != null) && selected === target)
             },
             block = {
                 request = previous.request
@@ -603,6 +658,8 @@ class PvpnVpnService : VpnService() {
     // При сбое первого запуска или исчерпании попыток восстановления
     // оставляем маршруты Android в TUN до явной остановки.
     private fun holdTunnel(stopped: Boolean = false) {
+        ReserveHealth.sample = null
+        ReserveHealth.interrupt()
         if (tun == null || held || !accepts()) return
         held = true
         VpnState.plans.clear()
@@ -745,6 +802,8 @@ class PvpnVpnService : VpnService() {
     }
 
     private fun release() {
+        ReserveHealth.sample = null
+        ReserveHealth.interrupt()
         VpnState.plans.clear()
         VpnState.switchVpn = null
         held = false
@@ -758,6 +817,7 @@ class PvpnVpnService : VpnService() {
         runCatching { ProxyShare.stop() }
         VpnState.refreshStats = null
         VpnState.protectionStatus = null
+        VpnState.appPolicy = null
         VpnState.background = null
         VpnState.reviewNotifications = null
         VpnState.alwaysOn = null

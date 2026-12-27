@@ -111,6 +111,23 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
     // В Drift отдельный await на строку означает тысячи обменов с БД.
     // Разные профили остаются отдельными записями в одной транзакции.
     await batch((changes) {
+      // Два профиля могут обменяться именами вместе с ключами ссылок.
+      // Временно освобождаем только повторно занятые ключи. Никто снаружи
+      // транзакции не видит промежуточный набор, даже при ошибке записи.
+      if (renamedKeys.isNotEmpty) {
+        final incoming = nodes.map((entry) => entry.stableKey.value).toSet();
+        for (final item in existing.entries) {
+          final row = item.value;
+          if (item.key == row.stableKey || !incoming.contains(row.stableKey)) {
+            continue;
+          }
+          changes.update(
+            serverNodes,
+            ServerNodesCompanion(stableKey: Value('moving:${row.id}')),
+            where: (n) => n.id.equals(row.id),
+          );
+        }
+      }
       for (var i = 0; i < nodes.length; i++) {
         final key = nodes[i].stableKey.value;
         if (!seen.add(key)) continue; // дубликат ключа — берём первый

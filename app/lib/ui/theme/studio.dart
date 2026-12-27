@@ -34,6 +34,37 @@ const auraStyle = <String, String>{
 const savedThemesKey = 'ui.themes';
 const savedButtonsKey = 'ui.buttons';
 
+/// До 1.0.9 у встроенной «Малины» вместе с цветом менялся весь экран.
+/// Обновляем только точный старый набор при чтении, не перезаписывая БД.
+/// В паре день/ночь редактор дополнительно сохранял поле scheme.
+bool _isPreviousAndroidBerry(Map<String, String> style) {
+  if (defaultTargetPlatform != TargetPlatform.android ||
+      style['layout'] != 'panels' ||
+      style['power'] != 'classic' ||
+      style['background'] != 'waves' ||
+      style['accent'] != colorCode(PvColors.accent)) {
+    return false;
+  }
+  final scheme = style['scheme'];
+  return style.length == (scheme == null ? 4 : 5) &&
+      (scheme == null || scheme == 'day' || scheme == 'night');
+}
+
+Map<String, String> currentStudioPreset(Map<String, String> style) {
+  if (!_isPreviousAndroidBerry(style)) return style;
+  return {
+    ...auraStyle,
+    'accent': colorCode(PvColors.accent),
+    'scheme': ?style['scheme'],
+  };
+}
+
+/// Пользователь может вручную в точности собрать старые панели. Сохраняем
+/// их обычный тёмный фон явно, чтобы следующий запуск не принял выбор за
+/// прежний встроенный вариант. Этот параметр также понимают старые версии.
+Map<String, String> explicitStudioStyle(Map<String, String> style) =>
+    _isPreviousAndroidBerry(style) ? {...style, 'black': 'off'} : style;
+
 final draftPicturesProvider = Provider<DraftPictures>((ref) {
   final media = DraftPictures();
   ref.onDispose(media.dispose);
@@ -89,9 +120,9 @@ Map<String, String> savedStudioStyle({
   final pair = studioValues(cycle);
   if (pair.containsKey('day') && pair.containsKey('night')) {
     final style = studioValues(pair[day() ? 'day' : 'night']);
-    if (style.isNotEmpty) return style;
+    if (style.isNotEmpty) return currentStudioPreset(style);
   }
-  return raw == null ? auraStyle : studioValues(raw);
+  return raw == null ? auraStyle : currentStudioPreset(studioValues(raw));
 }
 
 final savedStudioProvider = Provider<Map<String, String>>(

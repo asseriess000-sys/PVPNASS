@@ -194,7 +194,7 @@ func (h *limitedHandler) Dispatch(ctx context.Context, link *transport.Link) {
 	}
 	defer f.active.Add(-1)
 	if check != nil {
-		check.route.CompareAndSwap(0, 1)
+		check.selectRoute(h.counter)
 	} else if h.counter != nil && in.Tag != h.limits.localDNS {
 		h.counter.Add(1)
 		defer h.counter.Add(-1)

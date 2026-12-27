@@ -91,6 +91,9 @@ void main() {
     'ordinary selection',
     'ordinary off',
     'ordinary per subscription',
+    'confirmed',
+    'confirmed stale',
+    'confirmed stop',
   ]) {
     test('Android launch checks a delayed command after $change', () async {
       final messenger =
@@ -136,6 +139,27 @@ void main() {
       }
 
       if (change == 'before') await stop();
+      if (change.startsWith('confirmed')) {
+        expect(await report.stillSelected(db), isTrue);
+        if (change == 'confirmed stop') await stop();
+        await engine.resumeConfirmed(
+          node,
+          stopEpoch: change == 'confirmed stop' ? epoch : null,
+          stillSelected: () async {
+            if (change == 'confirmed stale') {
+              await db.settingsDao.put('vpn.selectedNodeId', '999');
+            }
+            return await report.stillSelected(db);
+          },
+        );
+        if (change == 'confirmed') {
+          expect(commands.single, containsPair('node', node));
+        } else {
+          expect(commands, isEmpty);
+          expect(engine.current.phase, VpnPhase.disconnected);
+        }
+        return;
+      }
       if (change.startsWith('ordinary')) {
         final sub = await db.subscriptionsDao.insert(
           SubscriptionsCompanion.insert(

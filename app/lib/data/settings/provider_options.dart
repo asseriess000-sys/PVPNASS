@@ -124,7 +124,7 @@ abstract final class ProviderOptions {
         const {'off', 'auto', '30m'}.contains(value) || _number(value, 1, 730),
       'subs.timeout' => _number(value, 5, 60),
       'vpn.startChoice' => const {'last', 'fastest', 'random'}.contains(value),
-      'ping.method' => ProbeSettings.methods.contains(value),
+      'ping.method' => ProbeSettings.validMethod(value),
       'ping.service' =>
         ProbeSettings.services.contains(value) ||
             ProbeSettings.validTarget(value),

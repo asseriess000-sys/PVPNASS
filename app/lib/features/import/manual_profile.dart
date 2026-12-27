@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/import/import_service.dart';
 import 'package:pvpnass/data/import/manual_profile.dart';
+import 'package:pvpnass/data/import/manual_transport.dart';
 import 'package:pvpnass/data/subscription/fallback_url.dart';
 import 'package:pvpnass/domain/nodes/proxy_outbound.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
+import 'package:pvpnass/features/import/manual_transport.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/private_display.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -18,6 +20,7 @@ Future<ServerNode?> showManualServer(
   ServerNode? initial,
   String? source,
   bool copy = false,
+  ValueChanged<ManualTransportChange>? onTransportConfirmed,
 }) => showPrivateDialog<ServerNode>(
   context: context,
   barrierDismissible: false,
@@ -25,16 +28,23 @@ Future<ServerNode?> showManualServer(
     initial: initial,
     source: source ?? initial?.rawSource,
     copy: copy,
+    onTransportConfirmed: onTransportConfirmed,
   ),
 );
 
 enum _Stage { protocol, fields, source, review }
 
 class _ManualServer extends StatefulWidget {
-  const _ManualServer({required this.copy, this.initial, this.source});
+  const _ManualServer({
+    required this.copy,
+    this.initial,
+    this.source,
+    this.onTransportConfirmed,
+  });
   final ServerNode? initial;
   final String? source;
   final bool copy;
+  final ValueChanged<ManualTransportChange>? onTransportConfirmed;
 
   @override
   State<_ManualServer> createState() => _ManualServerState();
@@ -51,6 +61,7 @@ class _ManualServerState extends State<_ManualServer> {
   _Stage? previous;
   ManualProfile? draft;
   ServerNode? ready;
+  ManualTransportChange? transport;
   bool sourceVisible = false;
   String? error;
   ProfileField? invalid;
@@ -103,8 +114,29 @@ class _ManualServerState extends State<_ManualServer> {
       sourceVisible = false;
       invalid = null;
       error = null;
-      if (next != _Stage.review) ready = null;
+      if (next != _Stage.review) {
+        ready = null;
+        transport = null;
+      }
     });
+  }
+
+  bool get _canEditTransport =>
+      !widget.copy &&
+      widget.onTransportConfirmed != null &&
+      widget.initial is XrayJsonNode &&
+      widget.initial!.rawSource == widget.source &&
+      source.text == widget.source &&
+      !sourceVisible;
+
+  Future<void> _transport() async {
+    if (!_canEditTransport) return;
+    FocusScope.of(context).unfocus();
+    final change = await showManualTransport(context, source.text);
+    if (!mounted || change == null || !_canEditTransport) return;
+    transport = change;
+    ready = change.node.copyWith(name: widget.initial!.name);
+    _go(_Stage.review);
   }
 
   void _choose(ProxyProtocol protocol) {
@@ -412,6 +444,13 @@ class _ManualServerState extends State<_ManualServer> {
 
   List<Widget> _raw() => [
     if (widget.copy) Text(l.wizardCopyHint),
+    if (_canEditTransport)
+      TextButton.icon(
+        key: const Key('manual-transport'),
+        icon: const Icon(Icons.tune_rounded),
+        onPressed: _transport,
+        label: Text(l.manualTransport),
+      ),
     if (draft == null)
       Text(l.wizardOnlySource)
     else ...[
@@ -476,6 +515,7 @@ class _ManualServerState extends State<_ManualServer> {
       Text(endpoint, textDirection: TextDirection.ltr),
       _section(l.wizardDetails),
       Text(details),
+      if (transport case final change?) TransportReview(change),
       if ((p == ProxyProtocol.http || p == ProxyProtocol.socks) &&
           s.security == 'none')
         Padding(
@@ -533,7 +573,12 @@ class _ManualServerState extends State<_ManualServer> {
         if (confirm)
           FilledButton(
             key: const Key('manual-confirm'),
-            onPressed: () => Navigator.pop(context, ready),
+            onPressed: () {
+              if (transport case final change?) {
+                widget.onTransportConfirmed?.call(change);
+              }
+              Navigator.pop(context, ready);
+            },
             child: Text(
               creating
                   ? l.addAction

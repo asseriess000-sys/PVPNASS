@@ -216,8 +216,27 @@ void main() {
             break;
           }
           final view = t.widget<SettingsView>(find.byType(SettingsView));
-          expect(view.initialSection, target, reason: id);
-          expect(find.text(target), findsWidgets, reason: id);
+          if (android) {
+            // На Android при смене языка заголовок берётся по номеру
+            // раздела. Проверяем и маршрут, и видимый заголовок.
+            final sections = [
+              l.connectionSettings,
+              l.pingSettings,
+              l.routingSettings,
+              l.dnsSettings,
+              l.updateSettings,
+              l.appearance,
+              l.settingsSystemTitle,
+              l.advancedSettings,
+              l.appUpdates,
+              l.aboutApp,
+            ];
+            expect(view.page, sections.indexOf(target), reason: id);
+            expect(find.text(target).hitTestable(), findsWidgets, reason: id);
+          } else {
+            expect(view.initialSection, target, reason: id);
+            expect(find.text(target), findsWidgets, reason: id);
+          }
           if (id == 'seasons') expect(find.text(l.decorTitle), findsWidgets);
           await tap(t, find.byType(BackButton));
           await tap(t, by('settings-help'));

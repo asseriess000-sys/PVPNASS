@@ -49,6 +49,18 @@ abstract final class StableKey {
   static String profileVariant(XrayJsonNode node) =>
       _hash('j1d', [Json.compact(_canonical(node.config))]);
 
+  /// Только для сопоставления при обновлении. Параметры журнала не
+  /// меняют путь пакета. DNS, порядок правил, выходов и все неизвестные
+  /// параметры по-прежнему участвуют в сравнении. В БД этот ключ не пишем.
+  static String profileWithoutLog(
+    XrayJsonNode node, {
+    bool ignoreName = false,
+  }) {
+    final config = Map.of(node.config)..remove('log');
+    if (ignoreName) config.remove('remarks');
+    return _hash('j1l', [Json.compact(_canonical(config))]);
+  }
+
   static String separator(int index, String title) =>
       _hash('s1', ['$index', title.trim()]);
 

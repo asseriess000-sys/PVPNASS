@@ -13,6 +13,7 @@ import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/latency_indicator.dart';
 import 'package:pvpnass/features/home/node_details.dart';
 import 'package:pvpnass/features/home/server_folders.dart';
+import 'package:pvpnass/features/home/server_group_snapshot.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
@@ -21,6 +22,8 @@ import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
+
+part 'inline_server.dart';
 
 class ServerTile extends ConsumerWidget {
   const ServerTile({
@@ -31,18 +34,24 @@ class ServerTile extends ConsumerWidget {
     required this.delay,
     required this.measure,
     this.testing = false,
+    this.homeList = false,
+    this.endOfSource = false,
     this.pickFavorites = false,
     this.onSelected,
+    this.snapshot,
     super.key,
   });
 
   final ServerNodeRow row;
   final ServerGroup group;
+  final ServerGroupSnapshot? snapshot;
   final bool selected;
   final bool active;
   final int? delay;
   final Future<int?> Function(ServerNodeRow)? measure;
   final bool testing;
+  final bool homeList;
+  final bool endOfSource;
   final bool pickFavorites;
   final VoidCallback? onSelected;
 
@@ -72,7 +81,7 @@ class ServerTile extends ConsumerWidget {
       final shown = id == row.id
           ? row
           : group.variants.firstWhere((variant) => variant.id == id);
-      await chooseServer(context, ref, shown, onSelected);
+      await chooseServer(context, ref, shown, onSelected, snapshot: snapshot);
     });
     final signal = theme.brightness == Brightness.dark
         ? PvColors.signal
@@ -138,6 +147,7 @@ class ServerTile extends ConsumerWidget {
     Widget indicator({String? label, TextStyle? textStyle}) => LatencyIndicator(
       delay,
       lastDelayAt: row.lastDelayAt,
+      estimated: isEstimatedSample(ref, row),
       subscriptionId: row.subscriptionId,
       preview: style,
       label: label,
@@ -158,6 +168,7 @@ class ServerTile extends ConsumerWidget {
       row,
       active: locked,
       testing: testing,
+      estimated: isEstimatedSample(ref, row),
       canPing: measure != null && !testing,
       overview: overview,
       onAction: act,
@@ -195,6 +206,75 @@ class ServerTile extends ConsumerWidget {
     }
 
     final density = ref.watch(optionProvider('ui.listDensity')).value;
+    final variants = paired && !pickFavorites
+        ? SurfaceMenuButton<int>(
+            enabled: !active || phase == VpnPhase.connected || switching,
+            onSelected: select,
+            icon: !balanced
+                ? const _JsonVariantIcon()
+                : Icon(Icons.expand_more, semanticLabel: l.variantMenu),
+            itemBuilder: (_) => [
+              for (final option in group.variants)
+                CheckedPopupMenuItem(
+                  value: option.id,
+                  checked: selected && option.id == row.id,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          [
+                            if (option.id == group.first.id)
+                              l.profileLink
+                            else
+                              l.balancedProfile,
+                            if (option.lastDelayAt == null &&
+                                option.lastDelayMs != null)
+                              l.delayValue(option.lastDelayMs!),
+                          ].join(' · '),
+                        ),
+                        if (option.lastDelayAt != null)
+                          Builder(
+                            builder: (context) {
+                              final sample = LatencySample(
+                                option.lastDelayMs,
+                                option.lastDelayAt,
+                                estimated: isEstimatedSample(ref, option),
+                              );
+                              return Text(
+                                sample.describe(
+                                  context,
+                                  sample.status(DateTime.now()),
+                                ),
+                                style: theme.textTheme.bodySmall,
+                              );
+                            },
+                          ),
+                        Text(
+                          profileFields(option)
+                              .where((field) => field != 'JSON')
+                              .join(' | '),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (group.sharesLink(
+                ref.read(serverListProvider).value ?? const [],
+              ))
+                PopupMenuItem<int>(
+                  enabled: false,
+                  child: Text(
+                    l.sharedProfileLink,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+            ],
+          )
+        : null;
     final padding = switch (density) {
       'compact' => 4.0,
       'medium' => 8.0,
@@ -219,7 +299,9 @@ class ServerTile extends ConsumerWidget {
         : child;
     return Padding(
       padding: EdgeInsets.only(
-        bottom: density == 'compact'
+        bottom: homeList
+            ? 0
+            : density == 'compact'
             ? 1
             : liquid
             ? (mobile ? 5 : 6)
@@ -252,451 +334,464 @@ class ServerTile extends ConsumerWidget {
           }
           return false;
         },
-        child: shell(
-          Material(
-            color: Colors.transparent,
-            child: Semantics(
-              selected: selected,
-              child: Ink(
-                decoration: liquid
-                    ? BoxDecoration(borderRadius: radius)
-                    : BoxDecoration(
-                        borderRadius: radius,
-                        color: matte
-                            ? Color.lerp(
-                                colors.surface,
-                                tint,
-                                selected ? .14 : .02,
-                              )
-                            : selected
-                            ? tint.withValues(alpha: .13)
-                            : mobile
-                            ? colors.onSurface.withValues(alpha: .055)
-                            : colors.surface.withValues(alpha: .38),
-                        border: mobile
-                            ? Border.all(
-                                color: selected
-                                    ? tint.withValues(alpha: .65)
-                                    : colors.onSurface.withValues(alpha: .15),
-                              )
-                            : Border(
-                                top: BorderSide(
-                                  color: colors.onSurface.withValues(
-                                    alpha: .09,
-                                  ),
-                                ),
-                              ),
+        child: homeList
+            ? _HomeServer(
+                row: row,
+                end: endOfSource,
+                density: density,
+                selected: selected,
+                live: live,
+                tint: tint,
+                status: status,
+                balanced: balanced,
+                onTap: () => select(row.id),
+                onMenu: pickFavorites ? null : menu,
+                trailing:
+                    variants ??
+                    IconButton(
+                      key: ValueKey('profile-details-${row.id}'),
+                      tooltip: pickFavorites
+                          ? l.favoriteAction
+                          : l.detailsAction,
+                      onPressed: pickFavorites
+                          ? () => select(row.id)
+                          : () => menu(overview: true),
+                      icon: Icon(
+                        pickFavorites
+                            ? (row.isFavorite
+                                  ? Icons.favorite_rounded
+                                  : Icons.favorite_border_rounded)
+                            : Icons.more_vert_rounded,
+                        size: 20,
                       ),
-                child: InkWell(
-                  borderRadius: radius,
-                  onLongPress: pickFavorites ? null : menu,
-                  onSecondaryTap: pickFavorites ? null : menu,
-                  onTap: () => select(row.id),
-                  child: Container(
-                    constraints: BoxConstraints(
-                      minHeight: aura
-                          ? switch (density) {
-                              'compact' => 48,
-                              'medium' => 56,
-                              'large' => 78,
-                              _ => 68,
-                            }
-                          : 0,
                     ),
-                    padding: EdgeInsetsDirectional.only(
-                      start: aura && !pickFavorites ? 6 : 14,
-                      end: 4,
-                    ),
-                    child: Row(
-                      children: [
-                        if (aura && !pickFavorites) ...[
-                          IconButton(
-                            key: ValueKey('profile-details-${row.id}'),
-                            tooltip: l.detailsAction,
-                            onPressed: () => menu(overview: true),
-                            icon: _ProfileIcon(
-                              code: ServerName.singleFlag(row.name),
-                              compact: density == 'compact',
-                            ),
+                ping: TextButton(
+                  key: ValueKey('ping-node-${row.id}'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.square(48),
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    foregroundColor: colors.onSurfaceVariant,
+                  ),
+                  onPressed: testing || measure == null || pickFavorites
+                      ? null
+                      : () => act(NodeAction.ping),
+                  child: testing
+                      ? SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            semanticsLabel: l.pingRunning,
                           ),
-                          const SizedBox(width: 4),
-                        ] else if (ServerName.singleFlag(row.name)
-                            case final code?) ...[
-                          if (liquid)
-                            ClipOval(
-                              child: SizedBox.square(
-                                dimension: density == 'large'
-                                    ? 36
-                                    : density == 'compact'
-                                    ? 24
-                                    : aura
-                                    ? 32
-                                    : 30,
-                                child: FittedBox(
-                                  fit: BoxFit.cover,
-                                  child: ServerFlag(code),
-                                ),
-                              ),
-                            )
-                          else
-                            ServerFlag(code),
-                          const SizedBox(width: 12),
-                        ],
-                        Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(vertical: padding),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                DefaultTextStyle(
-                                  style: theme.textTheme.titleMedium!.copyWith(
-                                    fontWeight: FontWeight.w500,
-                                    fontSize: density == 'large'
-                                        ? 17
-                                        : density == 'compact'
-                                        ? 13
-                                        : aura
-                                        ? 14
-                                        : 15,
-                                    height: 1.35,
-                                    letterSpacing: aura ? .62 : .15,
-                                  ),
-                                  child: ServerName(
-                                    row.name,
-                                    maxLines: largeText ? 3 : 2,
-                                    separateFlag: true,
-                                  ),
-                                ),
-                                if (NodeRows.description(
-                                      row,
-                                      metadata:
-                                          theme.platform ==
-                                          TargetPlatform.android,
-                                    )
-                                    case final description?)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      description,
-                                      maxLines: largeText ? 3 : 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: theme
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ),
-                                const SizedBox(height: 2),
-                                ProfileLabels(row),
-                                if (caption.isNotEmpty || captionDelay) ...[
-                                  const SizedBox(height: 3),
-                                  Wrap(
-                                    spacing: 4,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      if (captionDelay &&
-                                          style == 'time' &&
-                                          reachable)
-                                        Icon(
-                                          Icons.signal_cellular_alt,
-                                          size: 15,
-                                          color: delay! < 150
-                                              ? signal
-                                              : colors.error,
-                                        ),
-                                      if (captionDelay) indicator(),
-                                      if (caption.isNotEmpty)
-                                        Text(
-                                          caption,
-                                          style: theme.textTheme.bodySmall
-                                              ?.copyWith(
-                                                fontSize: mobile ? 11 : 12,
-                                              ),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                                if (secondaryResult) ...[
-                                  const SizedBox(height: 3),
-                                  Wrap(
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    spacing: 4,
-                                    children: [
-                                      Text(
-                                        l.balancedProfile,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                      LatencyIndicator(
-                                        secondary.lastDelayMs,
-                                        lastDelayAt: secondary.lastDelayAt,
-                                        subscriptionId:
-                                            secondary.subscriptionId,
-                                        preview: style,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ],
-                            ),
+                        )
+                      : !hasResult
+                      ? Icon(
+                          Icons.bolt_outlined,
+                          size: 18,
+                          semanticLabel: l.pingNode(row.name),
+                        )
+                      : indicator(
+                          label: l.pingNode(row.name),
+                          textStyle: theme.textTheme.labelMedium?.copyWith(
+                            letterSpacing: 0,
+                            fontWeight: FontWeight.w600,
+                            color: reachable && delay! < 150
+                                ? signal
+                                : reachable
+                                ? colors.onSurface
+                                : colors.onSurfaceVariant,
                           ),
                         ),
-                        if (aura &&
-                            !pickFavorites &&
-                            !testing &&
-                            (!badge || !hasResult))
-                          SizedBox(
-                            width: largeText || delay == null ? 48 : 56,
-                            child: TextButton(
-                              key: ValueKey('ping-node-${row.id}'),
-                              style: TextButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2,
-                                ),
-                                minimumSize: const Size.square(48),
-                                foregroundColor: colors.onSurfaceVariant,
-                              ),
-                              onPressed: measure == null
-                                  ? null
-                                  : () => act(NodeAction.ping),
-                              child: !hasResult || largeText
-                                  ? Icon(
-                                      Icons.replay_rounded,
-                                      size: 17,
-                                      semanticLabel: l.pingNode(row.name),
+                ),
+              )
+            : shell(
+                Material(
+                  color: Colors.transparent,
+                  child: Semantics(
+                    selected: selected,
+                    child: Ink(
+                      decoration: liquid
+                          ? BoxDecoration(borderRadius: radius)
+                          : BoxDecoration(
+                              borderRadius: radius,
+                              color: matte
+                                  ? Color.lerp(
+                                      colors.surface,
+                                      tint,
+                                      selected ? .14 : .02,
                                     )
-                                  : indicator(
-                                      label: l.pingNode(row.name),
-                                      textStyle: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: reachable && delay! < 150
-                                                ? signal
-                                                : colors.error,
-                                          ),
-                                    ),
-                            ),
-                          ),
-                        if (badge && !testing && (!mobile || hasResult))
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: signal.withValues(alpha: .1),
-                              border: Border.all(
-                                color: signal.withValues(alpha: .35),
-                              ),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (!hasResult ||
-                                    style == 'time' && reachable) ...[
-                                  Icon(
-                                    Icons.graphic_eq_rounded,
-                                    size: 16,
-                                    color: signal,
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                                if (!mobile)
-                                  Text(
-                                    !hasResult ? l.statusOn : '${l.statusOn} · ', // i18n-ignore separator
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: signal,
-                                    ),
-                                  ),
-                                if (hasResult)
-                                  indicator(
-                                    textStyle: theme.textTheme.bodySmall
-                                        ?.copyWith(color: signal),
-                                  ),
-                              ],
-                            ),
-                          )
-                        else if (!aura && !compact && hasResult) ...[
-                          if (style == 'time' && reachable) ...[
-                            Icon(
-                              Icons.signal_cellular_alt,
-                              size: 16,
-                              color: delay! < 150 ? signal : colors.error,
-                            ),
-                            const SizedBox(width: 5),
-                          ],
-                          indicator(),
-                        ],
-                        if (!aura &&
-                            !pickFavorites &&
-                            !paired &&
-                            !live &&
-                            !testing &&
-                            (!mobile ||
-                                MediaQuery.sizeOf(context).width >= 360))
-                          IconButton(
-                            constraints: const BoxConstraints(
-                              minWidth: 40,
-                              minHeight: 44,
-                            ),
-                            icon: Icon(
-                              Icons.bolt_outlined,
-                              size: 19,
-                              semanticLabel: l.quickPing,
-                            ),
-                            onPressed: measure == null
-                                ? null
-                                : () => act(NodeAction.ping),
-                          ),
-                        if (paired && !pickFavorites)
-                          SurfaceMenuButton<int>(
-                            enabled:
-                                !active ||
-                                phase == VpnPhase.connected ||
-                                switching,
-                            onSelected: select,
-                            icon: !balanced
-                                ? const _JsonVariantIcon()
-                                : Icon(
-                                    Icons.expand_more,
-                                    semanticLabel: l.variantMenu,
-                                  ),
-                            itemBuilder: (_) => [
-                              for (final option in group.variants)
-                                CheckedPopupMenuItem(
-                                  value: option.id,
-                                  checked: selected && option.id == row.id,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 6,
-                                    ),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          [
-                                            if (option.id == group.first.id)
-                                              l.profileLink
-                                            else
-                                              l.balancedProfile,
-                                            if (option.lastDelayAt == null &&
-                                                option.lastDelayMs != null)
-                                              l.delayValue(option.lastDelayMs!),
-                                          ].join(' · '),
+                                  : selected
+                                  ? tint.withValues(alpha: .13)
+                                  : mobile
+                                  ? colors.onSurface.withValues(alpha: .055)
+                                  : colors.surface.withValues(alpha: .38),
+                              border: mobile
+                                  ? Border.all(
+                                      color: selected
+                                          ? tint.withValues(alpha: .65)
+                                          : colors.onSurface.withValues(
+                                              alpha: .15,
+                                            ),
+                                    )
+                                  : Border(
+                                      top: BorderSide(
+                                        color: colors.onSurface.withValues(
+                                          alpha: .09,
                                         ),
-                                        if (option.lastDelayAt != null)
-                                          Builder(
-                                            builder: (context) {
-                                              final sample = LatencySample(
-                                                option.lastDelayMs,
-                                                option.lastDelayAt,
-                                              );
-                                              return Text(
-                                                sample.describe(
-                                                  context,
-                                                  sample.status(DateTime.now()),
-                                                ),
-                                                style:
-                                                    theme.textTheme.bodySmall,
-                                              );
-                                            },
+                                      ),
+                                    ),
+                            ),
+                      child: InkWell(
+                        borderRadius: radius,
+                        onLongPress: pickFavorites ? null : menu,
+                        onSecondaryTap: pickFavorites ? null : menu,
+                        onTap: () => select(row.id),
+                        child: Container(
+                          constraints: BoxConstraints(
+                            minHeight: aura
+                                ? switch (density) {
+                                    'compact' => 48,
+                                    'medium' => 56,
+                                    'large' => 78,
+                                    _ => 68,
+                                  }
+                                : 0,
+                          ),
+                          padding: EdgeInsetsDirectional.only(
+                            start: aura && !pickFavorites ? 6 : 14,
+                            end: 4,
+                          ),
+                          child: Row(
+                            children: [
+                              if (aura && !pickFavorites) ...[
+                                IconButton(
+                                  key: ValueKey('profile-details-${row.id}'),
+                                  tooltip: l.detailsAction,
+                                  onPressed: () => menu(overview: true),
+                                  icon: _ProfileIcon(
+                                    code: ServerName.singleFlag(row.name),
+                                    compact: density == 'compact',
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                              ] else if (ServerName.singleFlag(row.name)
+                                  case final code?) ...[
+                                if (liquid)
+                                  ClipOval(
+                                    child: SizedBox.square(
+                                      dimension: density == 'large'
+                                          ? 36
+                                          : density == 'compact'
+                                          ? 24
+                                          : aura
+                                          ? 32
+                                          : 30,
+                                      child: FittedBox(
+                                        fit: BoxFit.cover,
+                                        child: ServerFlag(code),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  ServerFlag(code),
+                                const SizedBox(width: 12),
+                              ],
+                              Expanded(
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    vertical: padding,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      DefaultTextStyle(
+                                        style: theme.textTheme.titleMedium!
+                                            .copyWith(
+                                              fontWeight: FontWeight.w500,
+                                              fontSize: density == 'large'
+                                                  ? 17
+                                                  : density == 'compact'
+                                                  ? 13
+                                                  : aura
+                                                  ? 14
+                                                  : 15,
+                                              height: 1.35,
+                                              letterSpacing: aura ? .62 : .15,
+                                            ),
+                                        child: ServerName(
+                                          row.name,
+                                          maxLines: largeText ? 3 : 2,
+                                          separateFlag: true,
+                                        ),
+                                      ),
+                                      if (NodeRows.description(
+                                            row,
+                                            metadata:
+                                                theme.platform ==
+                                                TargetPlatform.android,
+                                          )
+                                          case final description?)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 2,
                                           ),
-                                        Text(
-                                          profileFields(option)
-                                              .where((field) => field != 'JSON')
-                                              .join(' | '),
-                                          style: theme.textTheme.bodySmall,
+                                          child: Text(
+                                            description,
+                                            maxLines: largeText ? 3 : 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: theme
+                                                      .colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
+                                          ),
+                                        ),
+                                      const SizedBox(height: 2),
+                                      ProfileLabels(row),
+                                      if (caption.isNotEmpty ||
+                                          captionDelay) ...[
+                                        const SizedBox(height: 3),
+                                        Wrap(
+                                          spacing: 4,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            if (captionDelay &&
+                                                style == 'time' &&
+                                                reachable)
+                                              Icon(
+                                                Icons.signal_cellular_alt,
+                                                size: 15,
+                                                color: delay! < 150
+                                                    ? signal
+                                                    : colors.error,
+                                              ),
+                                            if (captionDelay) indicator(),
+                                            if (caption.isNotEmpty)
+                                              Text(
+                                                caption,
+                                                style: theme.textTheme.bodySmall
+                                                    ?.copyWith(
+                                                      fontSize: mobile
+                                                          ? 11
+                                                          : 12,
+                                                    ),
+                                              ),
+                                          ],
                                         ),
                                       ],
-                                    ),
+                                      if (secondaryResult) ...[
+                                        const SizedBox(height: 3),
+                                        Wrap(
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          spacing: 4,
+                                          children: [
+                                            Text(
+                                              l.balancedProfile,
+                                              style: theme.textTheme.bodySmall,
+                                            ),
+                                            LatencyIndicator(
+                                              secondary.lastDelayMs,
+                                              lastDelayAt:
+                                                  secondary.lastDelayAt,
+                                              estimated: isEstimatedSample(
+                                                ref,
+                                                secondary,
+                                              ),
+                                              subscriptionId:
+                                                  secondary.subscriptionId,
+                                              preview: style,
+                                              style: theme.textTheme.bodySmall,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
-                              if (group.sharesLink(
-                                ref.read(serverListProvider).value ?? const [],
-                              ))
-                                PopupMenuItem<int>(
-                                  enabled: false,
-                                  child: Text(
-                                    l.sharedProfileLink,
-                                    style: theme.textTheme.bodySmall,
+                              ),
+                              if (aura &&
+                                  !pickFavorites &&
+                                  !testing &&
+                                  (!badge || !hasResult))
+                                SizedBox(
+                                  width: largeText || delay == null ? 48 : 56,
+                                  child: TextButton(
+                                    key: ValueKey('ping-node-${row.id}'),
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 2,
+                                      ),
+                                      minimumSize: const Size.square(48),
+                                      foregroundColor: colors.onSurfaceVariant,
+                                    ),
+                                    onPressed: measure == null
+                                        ? null
+                                        : () => act(NodeAction.ping),
+                                    child: !hasResult || largeText
+                                        ? Icon(
+                                            Icons.replay_rounded,
+                                            size: 17,
+                                            semanticLabel: l.pingNode(row.name),
+                                          )
+                                        : indicator(
+                                            label: l.pingNode(row.name),
+                                            textStyle: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color:
+                                                      reachable && delay! < 150
+                                                      ? signal
+                                                      : colors.error,
+                                                ),
+                                          ),
+                                  ),
+                                ),
+                              if (badge && !testing && (!mobile || hasResult))
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: signal.withValues(alpha: .1),
+                                    border: Border.all(
+                                      color: signal.withValues(alpha: .35),
+                                    ),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (!hasResult ||
+                                          style == 'time' && reachable) ...[
+                                        Icon(
+                                          Icons.graphic_eq_rounded,
+                                          size: 16,
+                                          color: signal,
+                                        ),
+                                        const SizedBox(width: 4),
+                                      ],
+                                      if (!mobile)
+                                        Text(
+                                          !hasResult
+                                              ? l.statusOn
+                                              : '${l.statusOn} · ', // i18n-ignore separator
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(color: signal),
+                                        ),
+                                      if (hasResult)
+                                        indicator(
+                                          textStyle: theme.textTheme.bodySmall
+                                              ?.copyWith(color: signal),
+                                        ),
+                                    ],
+                                  ),
+                                )
+                              else if (!aura && !compact && hasResult) ...[
+                                if (style == 'time' && reachable) ...[
+                                  Icon(
+                                    Icons.signal_cellular_alt,
+                                    size: 16,
+                                    color: delay! < 150 ? signal : colors.error,
+                                  ),
+                                  const SizedBox(width: 5),
+                                ],
+                                indicator(),
+                              ],
+                              if (!aura &&
+                                  !pickFavorites &&
+                                  !paired &&
+                                  !live &&
+                                  !testing &&
+                                  (!mobile ||
+                                      MediaQuery.sizeOf(context).width >= 360))
+                                IconButton(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 40,
+                                    minHeight: 44,
+                                  ),
+                                  icon: Icon(
+                                    Icons.bolt_outlined,
+                                    size: 19,
+                                    semanticLabel: l.quickPing,
+                                  ),
+                                  onPressed: measure == null
+                                      ? null
+                                      : () => act(NodeAction.ping),
+                                ),
+                              ?variants,
+                              if (!live || pickFavorites || aura)
+                                IconButton(
+                                  isSelected: row.isFavorite,
+                                  icon: Icon(
+                                    row.isFavorite
+                                        ? (aura || pickFavorites
+                                              ? Icons.favorite_rounded
+                                              : Icons.star_rounded)
+                                        : (aura || pickFavorites
+                                              ? Icons.favorite_rounded
+                                              : Icons.star_border_rounded),
+                                    semanticLabel: l.favoriteAction,
+                                    size: aura ? 19 : 22,
+                                    color: row.isFavorite
+                                        ? colors.secondary
+                                        : aura
+                                        ? colors.onSurfaceVariant.withValues(
+                                            alpha: .30,
+                                          )
+                                        : colors.onSurfaceVariant,
+                                  ),
+                                  onPressed: pickFavorites
+                                      ? () => select(row.id)
+                                      : () => toggleFavorite(context, ref, row),
+                                ),
+                              if (!aura && !pickFavorites)
+                                IconButton(
+                                  key: ValueKey('profile-details-${row.id}'),
+                                  icon: Icon(
+                                    Icons.info_outline,
+                                    size: 19,
+                                    semanticLabel: l.detailsAction,
+                                  ),
+                                  onPressed: () => menu(overview: true),
+                                ),
+                              if (live &&
+                                  !pickFavorites &&
+                                  (!badge || mobile && !hasResult))
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 12),
+                                  child: Icon(
+                                    Icons.circle,
+                                    color: signal,
+                                    size: 13,
+                                    semanticLabel: l.statusOn,
+                                  ),
+                                )
+                              else if (!compact && !liquid)
+                                Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                    end: 10,
+                                  ),
+                                  child: Icon(
+                                    selected
+                                        ? Icons.radio_button_checked
+                                        : Icons.radio_button_off,
+                                    color: selected
+                                        ? colors.secondary
+                                        : colors.onSurfaceVariant,
+                                    size: 18,
                                   ),
                                 ),
                             ],
                           ),
-                        if (!live || pickFavorites || aura)
-                          IconButton(
-                            isSelected: row.isFavorite,
-                            icon: Icon(
-                              row.isFavorite
-                                  ? (aura || pickFavorites
-                                        ? Icons.favorite_rounded
-                                        : Icons.star_rounded)
-                                  : (aura || pickFavorites
-                                        ? Icons.favorite_rounded
-                                        : Icons.star_border_rounded),
-                              semanticLabel: l.favoriteAction,
-                              size: aura ? 19 : 22,
-                              color: row.isFavorite
-                                  ? colors.secondary
-                                  : aura
-                                  ? colors.onSurfaceVariant.withValues(
-                                      alpha: .30,
-                                    )
-                                  : colors.onSurfaceVariant,
-                            ),
-                            onPressed: pickFavorites
-                                ? () => select(row.id)
-                                : () => toggleFavorite(context, ref, row),
-                          ),
-                        if (!aura && !pickFavorites)
-                          IconButton(
-                            key: ValueKey('profile-details-${row.id}'),
-                            icon: Icon(
-                              Icons.info_outline,
-                              size: 19,
-                              semanticLabel: l.detailsAction,
-                            ),
-                            onPressed: () => menu(overview: true),
-                          ),
-                        if (live &&
-                            !pickFavorites &&
-                            (!badge || mobile && !hasResult))
-                          Padding(
-                            padding: const EdgeInsets.only(right: 12),
-                            child: Icon(
-                              Icons.circle,
-                              color: signal,
-                              size: 13,
-                              semanticLabel: l.statusOn,
-                            ),
-                          )
-                        else if (!compact && !liquid)
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 10),
-                            child: Icon(
-                              selected
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_off,
-                              color: selected
-                                  ? colors.secondary
-                                  : colors.onSurfaceVariant,
-                              size: 18,
-                            ),
-                          ),
-                      ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-        ),
       ),
     );
   }

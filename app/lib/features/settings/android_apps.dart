@@ -11,9 +11,11 @@ import 'package:pvpnass/data/files/android_documents.dart';
 import 'package:pvpnass/data/settings/android_app_list.dart';
 import 'package:pvpnass/data/settings/routing_source.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
+import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/settings/android_vpn_protection.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
@@ -22,6 +24,7 @@ import 'package:pvpnass/ui/widgets/glow_background.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 part 'android_app_import.dart';
+part 'android_app_protection.dart';
 
 Map<String, String> _labels(AppLocalizations l) => {
   'all': l.androidAll,
@@ -298,8 +301,38 @@ class _PickerState extends ConsumerState<_Picker> {
           ],
         ),
         const SizedBox(height: PvSpace.sm),
+        if (filter)
+          Text(
+            mode ==
+                    'allow' // i18n-ignore mode identifier
+                ? l.androidAppsOutsideOthers
+                : l.androidAppsOutsideSelected,
+            textAlign: TextAlign.center,
+          ),
+        TextButton.icon(
+          key: const Key('android-app-protection'),
+          onPressed: saving
+              ? null
+              : () {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  final draft = _AppProtection(
+                    mode: mode,
+                    packages: filter
+                        ? selected.toList(growable: false)
+                        : const [],
+                  );
+                  showDialog<void>(context: context, builder: (_) => draft);
+                },
+          icon: const Icon(Icons.shield_outlined),
+          label: Text(l.androidAppsProtection),
+        ),
         if (imported && filter)
-          Text(mode == 'allow' ? l.androidListAllow : l.androidListDeny),
+          Text(
+            mode ==
+                    'allow' // i18n-ignore mode identifier
+                ? l.androidListAllow
+                : l.androidListDeny,
+          ),
         if (saving || loading) const LinearProgressIndicator(),
         if (!filter)
           Text(l.networkPrefsHint, textAlign: TextAlign.center)

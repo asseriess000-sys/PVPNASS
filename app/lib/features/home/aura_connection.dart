@@ -1,5 +1,13 @@
 part of 'connection_card.dart';
 
+// На светлой тонированной подложке мелкая цветная надпись теряет контраст.
+// Меняем только цвет текста на этих поверхностях, сохраняя палитру шаблона.
+Color _homeInk(ThemeData theme, Color ink) =>
+    theme.platform == TargetPlatform.android &&
+        theme.brightness == Brightness.light
+    ? Color.lerp(ink, theme.colorScheme.onSurface, .22)!
+    : ink;
+
 class _AuraConnection extends ConsumerWidget {
   const _AuraConnection({
     required this.card,
@@ -35,6 +43,9 @@ class _AuraConnection extends ConsumerWidget {
         card.waitingForReply ||
         (pending && engine.current.error != null);
     final phone = card.openServers != null;
+    final mobile = phone && theme.platform == TargetPlatform.android;
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final smallWidth = MediaQuery.sizeOf(context).width < 350;
     final current = card.node;
     final sub = card.subscription;
     final condensed =
@@ -59,8 +70,12 @@ class _AuraConnection extends ConsumerWidget {
         : short
         ? 12.0
         : 20.0;
-    final diameter = condensed
+    final diameter = card.homeList
+        ? (condensed || smallWidth || largeText ? 72.0 : 94.0)
+        : condensed
         ? 76.0
+        : mobile && !short
+        ? (largeText ? 176.0 : 200.0)
         : lowWindow
         ? 120.0
         : (short ? 132.0 : 153.0);
@@ -77,6 +92,12 @@ class _AuraConnection extends ConsumerWidget {
     final power = SizedBox.square(
       dimension: diameter * buttonSize(style),
       child: PressFeedback(
+        recessed:
+            mobile &&
+            style['power'] == 'aura' &&
+            style['on'] == null &&
+            style['off'] == null &&
+            style['busy'] == null,
         child: FittedBox(
           child: SeasonPower(
             style: style,
@@ -96,6 +117,10 @@ class _AuraConnection extends ConsumerWidget {
         pending ||
         problem ||
         (condensed && style['timer'] == 'off');
+    final headline = mobile && !condensed && !card.homeList;
+    final plainStatus = headline && !problem;
+    // В узком окне с крупным шрифтом отдаём строку целиком пояснению.
+    final fullWidthWarning = headline && problem && largeText && smallWidth;
     final status = Semantics(
       liveRegion: true,
       child: AnimatedContainer(
@@ -104,17 +129,27 @@ class _AuraConnection extends ConsumerWidget {
             : const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
         padding: EdgeInsets.symmetric(
-          horizontal: condensed ? 0 : 12,
-          vertical: 6,
+          horizontal: condensed || card.homeList
+              ? 0
+              : fullWidthWarning
+              ? 6
+              : 12,
+          vertical: card.homeList
+              ? 0
+              : plainStatus
+              ? 2
+              : 6,
         ),
         decoration: BoxDecoration(
-          color: condensed ? Colors.transparent : accent.withValues(alpha: .10),
+          color: condensed || plainStatus || card.homeList
+              ? Colors.transparent
+              : accent.withValues(alpha: .10),
           borderRadius: BorderRadius.circular(18),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!condensed) ...[
+            if (!condensed && !fullWidthWarning && !card.homeList) ...[
               Icon(
                 problem
                     ? Icons.error_outline_rounded
@@ -132,16 +167,112 @@ class _AuraConnection extends ConsumerWidget {
               child: Text(
                 label,
                 style: theme.textTheme.labelLarge?.copyWith(
-                  color: problem ? c.error : c.onSurface,
+                  color: problem ? _homeInk(theme, c.error) : c.onSurface,
+                  fontSize: headline ? 16 : null,
+                  letterSpacing: headline ? 0 : null,
                   fontWeight: FontWeight.w600,
                 ),
-                textAlign: condensed ? TextAlign.start : TextAlign.center,
+                textAlign: condensed || card.homeList
+                    ? TextAlign.start
+                    : TextAlign.center,
               ),
             ),
           ],
         ),
       ),
     );
+    if (card.homeList) {
+      // Свободное место нужно списку. Текущий выбор остаётся возле
+      // кнопки даже при прокрутке другой подписки или при поиске.
+      final details = card.openServers;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              power,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const Key('server-picker'),
+                    onTap: details,
+                    onLongPress: current == null
+                        ? null
+                        : () => card.inspect(context, ref, current),
+                    borderRadius: BorderRadius.circular(16),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (showStatus)
+                            Row(
+                              children: [
+                                Icon(
+                                  problem
+                                      ? Icons.error_outline_rounded
+                                      : pending
+                                      ? Icons.sync_rounded
+                                      : Icons.circle,
+                                  color: accent,
+                                  size: problem || pending ? 16 : 8,
+                                ),
+                                const SizedBox(width: 7),
+                                Expanded(child: status),
+                              ],
+                            ),
+                          if (style['timer'] != 'off')
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: _SessionClock(size: condensed ? 22 : 28),
+                            ),
+                          const SizedBox(height: 3),
+                          Row(
+                            key: const Key('inline-current'),
+                            children: [
+                              Flexible(
+                                child: DefaultTextStyle(
+                                  style: theme.textTheme.titleSmall!.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 0,
+                                  ),
+                                  child: current == null
+                                      ? Text(l.chooseServer)
+                                      : ServerName(current.name, maxLines: 1),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 19,
+                                color: c.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (managed) Text(l.alwaysOpen, textAlign: TextAlign.center),
+          if (connected) ...[
+            if (ref.watch(optionProvider('ui.showSpeed')).value != 'off')
+              const _LiveRates(compact: true),
+            const _LiveMemory(),
+            const ActiveOutbounds(),
+            ActiveCheckButton(current),
+            if (engine is AndroidVpnEngine && engine.hasLocalProxy)
+              const ProxyAccessButton(),
+          ],
+          recovery,
+          if (card.quickBar != null) card.quickBar!,
+        ],
+      );
+    }
     final hero = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -170,7 +301,24 @@ class _AuraConnection extends ConsumerWidget {
               ],
             ),
           )
-        else ...[
+        else if (headline) ...[
+          if (showStatus) status,
+          if (style['timer'] != 'off') ...[
+            if (showStatus) const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: _SessionClock(
+                size: short
+                    ? 34
+                    : largeText
+                    ? 42
+                    : 48,
+              ),
+            ),
+          ],
+          SizedBox(height: gap),
+          power,
+        ] else ...[
           if (style['timer'] != 'off') ...[
             const FittedBox(fit: BoxFit.scaleDown, child: _SessionClock()),
             SizedBox(height: short ? 4 : 8),
@@ -179,7 +327,7 @@ class _AuraConnection extends ConsumerWidget {
           SizedBox(height: gap),
           power,
         ],
-        SizedBox(height: gap),
+        SizedBox(height: headline && !short ? 12 : gap),
         // На обычном экране Android скорость и проверка занимают две строки.
         // Резервируем их сразу, чтобы смена состояния не сдвигала кнопку
         // под пальцем. При крупном шрифте и ошибках разрешаем рост.
@@ -205,6 +353,8 @@ class _AuraConnection extends ConsumerWidget {
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: c.onSurface,
+                    fontSize: headline ? 15 : null,
+                    letterSpacing: headline ? 0 : null,
                   ),
                 ),
               if (connected) const ActiveOutbounds(),
@@ -229,22 +379,40 @@ class _AuraConnection extends ConsumerWidget {
       ],
     );
     final flag = current == null ? null : ServerName.singleFlag(current.name);
-    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
-    final narrow = MediaQuery.sizeOf(context).width < 350 || largeText;
-    final picker = Frost(
+    final narrow = smallWidth || largeText;
+    final stackedActions = mobile && smallWidth && largeText;
+    final separateFlag = !narrow || mobile && !smallWidth || stackedActions;
+    Widget pingValue(Widget child) {
+      if (!mobile || narrow) return child;
+      return DecoratedBox(
+        decoration: ShapeDecoration(
+          color: c.onSurface.withValues(alpha: .065),
+          shape: const StadiumBorder(),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: child,
+        ),
+      );
+    }
+
+    Widget picker(VoidCallback? open, VoidCallback? ping) => Frost(
       radius: 24,
+      tint: mobile ? c.secondary.withValues(alpha: .12) : null,
       child: Row(
         children: [
           Expanded(
             child: InkWell(
               key: const Key('server-picker'),
               onTap:
-                  card.openServers ??
+                  open ??
                   (current == null
                       ? null
                       : () => card.inspect(context, ref, current)),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 68),
+                constraints: BoxConstraints(
+                  minHeight: mobile && !short ? 72 : 68,
+                ),
                 child: Padding(
                   padding: EdgeInsetsDirectional.fromSTEB(
                     narrow ? 12 : 16,
@@ -254,38 +422,48 @@ class _AuraConnection extends ConsumerWidget {
                   ),
                   child: Row(
                     children: [
-                      if (!narrow || current == null) ...[
+                      if (separateFlag || current == null) ...[
                         if (flag == null)
                           Icon(Icons.public_rounded, color: c.secondary)
                         else
                           ClipOval(
                             child: SizedBox.square(
-                              dimension: 32,
+                              dimension: stackedActions
+                                  ? 24
+                                  : mobile
+                                  ? 36
+                                  : 32,
                               child: FittedBox(
                                 fit: BoxFit.cover,
                                 child: ServerFlag(flag),
                               ),
                             ),
                           ),
-                        const SizedBox(width: 12),
+                        SizedBox(width: stackedActions ? 6 : 12),
                       ],
-                      Expanded(
+                      Flexible(
+                        fit: mobile ? FlexFit.loose : FlexFit.tight,
                         child: DefaultTextStyle(
                           style: theme.textTheme.titleMedium!.copyWith(
                             fontWeight: FontWeight.w600,
+                            fontSize: mobile && !narrow ? 17 : null,
+                            letterSpacing: mobile ? -.2 : null,
                           ),
                           child: current == null
                               ? Text(l.chooseServer)
                               : ServerName(
                                   current.name,
                                   maxLines: largeText ? 3 : 2,
-                                  separateFlag: !narrow,
+                                  separateFlag: separateFlag,
                                 ),
                         ),
                       ),
+                      if (mobile) const SizedBox(width: 4),
                       if (phone || current != null)
                         Icon(
-                          phone
+                          mobile
+                              ? Icons.keyboard_arrow_down_rounded
+                              : phone
                               ? Icons.chevron_right_rounded
                               : Icons.more_horiz_rounded,
                           size: 20,
@@ -297,59 +475,97 @@ class _AuraConnection extends ConsumerWidget {
               ),
             ),
           ),
-          if (current != null) ...[
-            SizedBox(
-              width: narrow ? 48 : 72,
-              child: TextButton(
-                key: const Key('ping-current'),
-                onPressed: card.pingCurrent,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size.square(48),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  foregroundColor: c.onSurfaceVariant,
-                ),
-                child:
-                    !card.testingCurrent &&
-                        card.delay == null &&
-                        current.lastDelayAt == null
-                    ? Icon(
-                        Icons.replay_rounded,
-                        size: 19,
-                        semanticLabel: l.quickPing,
-                      )
-                    : LatencyIndicator(
-                        card.delay,
-                        lastDelayAt: current.lastDelayAt,
-                        subscriptionId: current.subscriptionId,
-                        testing: card.testingCurrent,
-                        longPress: true,
-                        label: l.pingNode(current.name),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: signal,
-                        ),
+          if (current != null)
+            Flex(
+              direction: stackedActions ? Axis.vertical : Axis.horizontal,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: stackedActions
+                      ? 84
+                      : mobile && !smallWidth
+                      ? 76
+                      : narrow
+                      ? 48
+                      : 72,
+                  child: TextButton(
+                    key: const Key('ping-current'),
+                    onPressed: ping,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size.square(48),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: stackedActions ? 10 : 4,
                       ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(end: 4),
-              child: IconButton(
-                key: const Key('favorite-current'),
-                icon: Icon(
-                  current.isFavorite
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_border_rounded,
-                  color: current.isFavorite ? c.secondary : c.onSurfaceVariant,
-                  size: 24,
-                  semanticLabel: l.favoriteAction,
+                      foregroundColor: c.onSurfaceVariant,
+                    ),
+                    child: pingValue(
+                      !card.testingCurrent &&
+                              card.delay == null &&
+                              current.lastDelayAt == null
+                          ? Icon(
+                              Icons.replay_rounded,
+                              size: 19,
+                              semanticLabel: l.quickPing,
+                            )
+                          : LatencyIndicator(
+                              card.delay,
+                              lastDelayAt: current.lastDelayAt,
+                              estimated: isEstimatedSample(ref, current),
+                              subscriptionId: current.subscriptionId,
+                              testing: card.testingCurrent,
+                              longPress: true,
+                              label: l.pingNode(current.name),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: _homeInk(theme, signal),
+                                fontSize: mobile ? 14 : null,
+                                fontWeight: mobile ? FontWeight.w600 : null,
+                              ),
+                            ),
+                    ),
+                  ),
                 ),
-                isSelected: current.isFavorite,
-                onPressed: () => toggleFavorite(context, ref, current),
-              ),
+                Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    end: stackedActions ? 0 : 4,
+                  ),
+                  child: IconButton(
+                    key: const Key('favorite-current'),
+                    icon: Icon(
+                      current.isFavorite
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      color: current.isFavorite
+                          ? c.secondary
+                          : c.onSurfaceVariant,
+                      size: 24,
+                      semanticLabel: l.favoriteAction,
+                    ),
+                    isSelected: current.isFavorite,
+                    onPressed: () => toggleFavorite(context, ref, current),
+                  ),
+                ),
+              ],
             ),
-          ],
         ],
       ),
     );
+    final keep =
+        sub != null &&
+        style['subscription'] != 'off' &&
+        homeOption(ref, 'ui.keepExpanded', sub.id) == 'on';
+    final summary = sub == null || style['subscription'] == 'off'
+        ? null
+        : _AuraSummary(
+            key: ValueKey(sub.id),
+            sub: sub,
+            keep: keep,
+            traffic: style['traffic'] != 'off',
+            previewLines: inline || lowWindow
+                ? 1
+                : short
+                ? 2
+                : 3,
+          );
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 510),
       child: Column(
@@ -363,26 +579,46 @@ class _AuraConnection extends ConsumerWidget {
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (card.quickBar != null) card.quickBar!,
+              if (card.quickBar != null) ...[
+                card.quickBar!,
+                if (mobile) const SizedBox(height: 8),
+              ],
               if (!phone || card.hasPendingAction || current == null)
                 Align(
                   alignment: AlignmentDirectional.centerEnd,
                   child: card.actions,
                 ),
-              picker,
-              if (sub != null && style['subscription'] != 'off') ...[
-                const SizedBox(height: 12),
-                _AuraSummary(
-                  key: ValueKey(sub.id),
-                  sub: sub,
-                  keep: homeOption(ref, 'ui.keepExpanded', sub.id) == 'on',
-                  traffic: style['traffic'] != 'off',
-                  previewLines: inline || lowWindow
-                      ? 1
-                      : short
-                      ? 2
-                      : 3,
-                ),
+              if (mobile)
+                _AndroidPanels(
+                  card: card,
+                  picker: picker,
+                  summary: summary,
+                  inputs: (
+                    theme,
+                    l,
+                    short,
+                    smallWidth,
+                    largeText,
+                    current,
+                    card.delay,
+                    card.testingCurrent,
+                    card.pingCurrent != null,
+                    current != null && isEstimatedSample(ref, current),
+                    LatencySample(
+                      card.delay,
+                      current?.lastDelayAt,
+                      testing: card.testingCurrent,
+                    ).status(DateTime.now()),
+                    summary?.sub,
+                    summary?.keep,
+                    summary?.traffic,
+                    summary?.previewLines,
+                    summary?.sub.expiresAt?.isBefore(DateTime.now()),
+                  ),
+                )
+              else ...[
+                picker(card.openServers, card.pingCurrent),
+                if (summary != null) ...[const SizedBox(height: 12), summary],
               ],
             ],
           ),
@@ -390,6 +626,47 @@ class _AuraConnection extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Переключение сеанса обновляет верхнюю часть экрана, но само по себе
+/// не меняет ни сервер, ни сводку. Обработчики всегда берём из новой карточки.
+class _AndroidPanels extends StatefulWidget {
+  const _AndroidPanels({
+    required this.card,
+    required this.picker,
+    required this.summary,
+    required this.inputs,
+  });
+  final ConnectionCard card;
+  final Widget Function(VoidCallback?, VoidCallback?) picker;
+  final Widget? summary;
+  final Record inputs;
+  @override
+  State<_AndroidPanels> createState() => _AndroidPanelsState();
+}
+
+class _AndroidPanelsState extends State<_AndroidPanels> {
+  Widget? _content;
+  @override
+  void didUpdateWidget(_AndroidPanels old) {
+    super.didUpdateWidget(old);
+    if (widget.inputs != old.inputs) _content = null;
+  }
+
+  void _open() => widget.card.openServers?.call();
+  void _ping() => widget.card.pingCurrent?.call();
+
+  @override
+  Widget build(BuildContext context) => _content ??= Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      widget.picker(_open, widget.card.pingCurrent == null ? null : _ping),
+      if (widget.summary case final summary?) ...[
+        const SizedBox(height: 12),
+        summary,
+      ],
+    ],
+  );
 }
 
 class _AuraSummary extends StatefulWidget {
@@ -430,10 +707,12 @@ class _AuraSummaryState extends State<_AuraSummary> {
             sub.neverExpires ||
             (widget.traffic && sub.refillAt != null));
     final collapsed = canFold && _folded;
+    final mobile = theme.platform == TargetPlatform.android;
+    final warningInk = _homeInk(theme, c.error);
     final small = theme.textTheme.bodySmall?.copyWith(
-      letterSpacing: .73,
-      fontSize: 12.5,
-      height: 1.22,
+      letterSpacing: mobile ? 0 : .73,
+      fontSize: mobile ? 13 : 12.5,
+      height: mobile ? 1.3 : 1.22,
     );
     Widget detail(
       IconData icon,
@@ -450,14 +729,24 @@ class _AuraSummaryState extends State<_AuraSummary> {
             Icon(icon, size: 16),
             const SizedBox(width: 9),
             Flexible(
+              fit: mobile ? FlexFit.tight : FlexFit.loose,
               child: Wrap(
+                alignment: mobile
+                    ? WrapAlignment.spaceBetween
+                    : WrapAlignment.start,
                 spacing: 8,
                 children: [
-                  Text(name, style: small),
+                  Text(
+                    name,
+                    style: mobile
+                        ? small?.copyWith(color: c.onSurfaceVariant)
+                        : small,
+                  ),
                   Text(
                     value,
                     style: small?.copyWith(
-                      color: warning ? c.error : c.onSurface,
+                      color: warning ? warningInk : c.onSurface,
+                      fontWeight: mobile ? FontWeight.w500 : null,
                     ),
                   ),
                 ],
@@ -468,7 +757,7 @@ class _AuraSummaryState extends State<_AuraSummary> {
       ),
     );
     return Frost(
-      radius: 27,
+      radius: mobile ? 24 : 27,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
       child: MotionSize(
         duration: const Duration(milliseconds: 290),
@@ -497,8 +786,20 @@ class _AuraSummaryState extends State<_AuraSummary> {
                         Expanded(
                           child: Text(
                             l.sourceName(sub.name),
-                            maxLines: 1,
+                            maxLines:
+                                mobile &&
+                                    MediaQuery.textScalerOf(context).scale(14) >
+                                        18
+                                ? 2
+                                : 1,
                             overflow: TextOverflow.ellipsis,
+                            style: mobile
+                                ? small.copyWith(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: c.onSurface,
+                                  )
+                                : null,
                           ),
                         ),
                         CircleAvatar(
@@ -520,7 +821,10 @@ class _AuraSummaryState extends State<_AuraSummary> {
                 ),
               ),
               if (sub.lastError != null)
-                Text(l.refreshWarning, style: small.copyWith(color: c.error)),
+                Text(
+                  l.refreshWarning,
+                  style: small.copyWith(color: warningInk),
+                ),
               if (!collapsed) ProviderBannerTile(sub),
               if (!collapsed && message.isNotEmpty) ...[
                 LayoutBuilder(
@@ -572,7 +876,10 @@ class _AuraSummaryState extends State<_AuraSummary> {
                   onTap: () => usage.show(context),
                 ),
               if (usage.full)
-                Text(l.trafficExhausted, style: small.copyWith(color: c.error)),
+                Text(
+                  l.trafficExhausted,
+                  style: small.copyWith(color: warningInk),
+                ),
               if (!collapsed && widget.traffic && sub.refillAt != null)
                 Text(
                   l.trafficReset(

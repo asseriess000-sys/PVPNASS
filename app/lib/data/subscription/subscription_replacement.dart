@@ -260,7 +260,8 @@ final class SubscriptionAddressChange {
           .length,
       selectionLost:
           prepared.follow == null &&
-          lost.any((item) => item.id.toString() == _selected),
+          (lost.any((item) => item.id.toString() == _selected) ||
+              prepared.superseded.contains(int.tryParse(_selected ?? ''))),
       fallbackRemoved: _fallback != null && _fallback != FallbackUrl.disabled,
       fallbackAdded:
           _fallback != FallbackUrl.disabled && response.fallback != null,

@@ -208,7 +208,10 @@ class _GeoUpdatePanelState extends State<GeoUpdatePanel> {
       builder: (context) => SurfaceAlert(
         title: Text(label),
         content: Text(
-          action == 'install' ? l.geoOnlineApprove : l.geoOnlineUndoHint,
+          action ==
+                  'install' // i18n-ignore action identifier
+              ? l.geoOnlineApprove
+              : l.geoOnlineUndoHint,
         ),
         actions: [
           TextButton(
@@ -427,7 +430,7 @@ class _GeoUpdatePanelState extends State<GeoUpdatePanel> {
                 key: const Key('geo-agent'),
                 contentPadding: EdgeInsets.zero,
                 title: Text(
-                  data.compact ? 'PVPNASS/1' : 'PVPNASS/1 (android geodata)',
+                  data.compact ? 'PVPNASS/1' : 'PVPNASS/1 (android geodata)', // i18n-ignore literal HTTP User-Agent
                 ),
                 value: data.compact,
                 onChanged: (value) => _run('agent', value),

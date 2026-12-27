@@ -96,6 +96,8 @@ class _Panel extends Fake implements SubscriptionClient {
 }
 
 class _LiveVpn extends RecordingAndroidVpnEngine {
+  Future<void> Function()? beforeSwitch;
+
   @override
   int get stopEpoch => 3;
   @override
@@ -105,7 +107,12 @@ class _LiveVpn extends RecordingAndroidVpnEngine {
     int id,
     int epoch, {
     required bool restore,
+    Future<bool> Function()? stillSelected,
   }) async {
+    await beforeSwitch?.call();
+    if (stillSelected != null && !await stillSelected()) {
+      return VpnError.selectionChanged;
+    }
     opens.add(id);
     current = VpnSession(VpnPhase.connected, nodeId: id);
     return null;
@@ -117,6 +124,8 @@ enum _Change {
   rules,
   link,
   json,
+  newPair,
+  latePair,
   heading,
   favoriteAndPing,
   demo,
@@ -125,10 +134,13 @@ enum _Change {
 
 void main() {
   for (final (live, ask, change) in [
-    for (final change in _Change.values) (false, false, change),
+    for (final change in _Change.values)
+      if (change != _Change.latePair) (false, false, change),
     (true, false, _Change.rules),
     (true, true, _Change.rules),
     (true, true, _Change.removed),
+    (true, true, _Change.newPair),
+    (true, true, _Change.latePair),
     (true, true, _Change.favoriteAndPing),
   ]) {
     final mode = live ? 'live' : 'offline';
@@ -183,6 +195,21 @@ void main() {
             final update = db.update(db.serverNodes)
               ..where((n) => n.id.equals(other.id));
             expect(await update.write(values), 1);
+          }
+
+          Future<void> addPair() async {
+            await nodes.insert(
+              ServerNodesCompanion.insert(
+                subscriptionId: Value(id),
+                stableKey: 'nord-json',
+                name: 'Nord',
+                protocol: 'socks',
+                address: 'fixture.invalid',
+                port: 1080,
+                rawSource: '{"remarks":"Nord","routing":{"balancers":[{"tag":"pool"}]}}',
+              ),
+            );
+            expect((await nodes.byId(other.id))!.rawSource, other.rawSource);
           }
 
           if (change == _Change.demo) {
@@ -248,6 +275,10 @@ void main() {
                   providerJson: Value('{"routing":{"rules":[]}}'),
                 ),
               );
+            case _Change.newPair:
+              await addPair();
+            case _Change.latePair:
+              (engine as _LiveVpn).beforeSwitch = addPair;
             case _Change.heading:
               await changeTarget(
                 const ServerNodesCompanion(kind: Value('header')),
@@ -274,6 +305,8 @@ void main() {
             _Change.rules,
             _Change.link,
             _Change.json,
+            _Change.newPair,
+            _Change.latePair,
             _Change.heading,
           }.contains(change);
           expect(
@@ -289,7 +322,9 @@ void main() {
             expect(engine.current.phase, VpnPhase.disconnected);
           }
           expect(
-            find.text(l.serverListChanged),
+            change == _Change.latePair
+                ? find.textContaining(l.pickOutdated)
+                : find.text(l.serverListChanged),
             staleProfile ? findsOneWidget : findsNothing,
           );
           expect(

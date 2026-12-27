@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/import/manual_transport.dart';
 import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/settings/provider_options.dart';
 import 'package:pvpnass/data/settings/site_selectors.dart';
@@ -124,6 +125,7 @@ Future<void> showNodeActions(
   required ValueChanged<NodeAction> onAction,
   bool more = false,
   bool testing = false,
+  bool estimated = false,
   bool overview = false,
 }) async {
   final l = AppLocalizations.of(context);
@@ -132,6 +134,7 @@ Future<void> showNodeActions(
     row.lastDelayMs,
     row.lastDelayAt,
     testing: testing,
+    estimated: estimated,
   );
   final summary = sample.describe(context, sample.status(DateTime.now()));
   final options = [
@@ -224,6 +227,7 @@ Future<void> showNodeActions(
       active: active,
       canPing: canPing,
       testing: testing,
+      estimated: estimated,
       onAction: onAction,
       more: true,
     );
@@ -248,16 +252,29 @@ Future<void> runNodeAction(
       }.contains(ref.read(vpnEngineProvider).current.phase);
   Future<void> edit() async {
     final manual = row.subscriptionId == null;
+    ManualTransportChange? transport;
     final node = await showManualServer(
       context,
       initial: NodeRows.toNode(row),
       source: row.providerJson ?? row.rawSource,
       copy: !manual,
+      onTransportConfirmed:
+          Platform.isAndroid && manual && row.providerJson == null
+          ? (change) => transport = change
+          : null,
     );
-    if (node == null || !context.mounted || active()) return;
+    bool locked() {
+      if (!active()) return false;
+      if (transport != null && context.mounted) {
+        notice(context, l.tipLockedProfile, kind: NoticeKind.error);
+      }
+      return true;
+    }
+
+    if (node == null || !context.mounted || locked()) return;
     final db = ref.read(appDatabaseProvider);
     final current = await db.serverNodesDao.byId(row.id);
-    if (!context.mounted || active()) return;
+    if (!context.mounted || locked()) return;
     if (current == null ||
         current.subscriptionId != row.subscriptionId ||
         current.rawSource != row.rawSource ||
@@ -266,9 +283,26 @@ Future<void> runNodeAction(
       notice(context, l.wizardChanged, kind: NoticeKind.error);
       return;
     }
-    final saved = manual
-        ? await repo.editManualNode(row.id, node)
-        : (await repo.addManualNodes([node])).isNotEmpty;
+    final bool saved;
+    try {
+      final change = transport;
+      saved = change != null
+          ? await change.save(db, repo, row)
+          : manual
+          ? await repo.editManualNode(row.id, node)
+          : (await repo.addManualNodes([node])).isNotEmpty;
+    } on ManualTransportProblem catch (problem) {
+      if (context.mounted) {
+        notice(
+          context,
+          problem == ManualTransportProblem.bound
+              ? l.manualTransportBound
+              : l.wizardChanged,
+          kind: NoticeKind.error,
+        );
+      }
+      return;
+    }
     if (!context.mounted) return;
     if (!saved) {
       notice(context, l.dupNode, kind: NoticeKind.error);

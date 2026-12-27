@@ -56,7 +56,9 @@ class _PositionState extends State<_Position> {
       children: [
         OptionHelp(
           title: title,
-          message: id == 'photoZoom'
+          message:
+              id ==
+                  'photoZoom' // i18n-ignore storage key
               ? l.appearancePictureHelp
               : l.appearancePositionHelp,
           child: Text(

@@ -130,6 +130,7 @@ abstract final class BackupSettings {
   }
 
   static bool _validOption(String key, String value) {
+    if (key == ProbeSettings.method) return ProbeSettings.validMethod(value);
     if (LinkTuning.keys.contains(key)) return LinkTuning.valid(key, value);
     if (_switches.contains(key)) return value == 'on' || value == 'off';
     if (_choices.containsKey(key)) return _choices[key]!.contains(value);

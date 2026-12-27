@@ -11,6 +11,7 @@ import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/import/qr_image.dart';
 import 'package:pvpnass/features/sharing/pair_dialog.dart';
 import 'package:pvpnass/features/sharing/profile_file_dialog.dart';
+import 'package:pvpnass/features/sharing/television_dialog.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/private_display.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -31,6 +32,7 @@ class SubscriptionShare {
       Platform.isWindows && supportedWindows(Platform.operatingSystemVersion);
 
   bool get canSaveProfiles => Platform.isAndroid;
+  bool get canSendTelevision => Platform.isAndroid;
 
   Future<void> share(String link) async {
     if (!available) throw UnsupportedError('share');
@@ -62,7 +64,7 @@ class SubscriptionShare {
   }
 }
 
-enum _ShareAction { qr, send, view, pair, profiles }
+enum _ShareAction { qr, send, view, pair, profiles, television }
 
 enum _PrivateAction { revealOnce, profiles }
 
@@ -168,6 +170,17 @@ Future<void> shareSubscription(
             ),
             const Divider(),
           ],
+          if (sharing.canSendTelevision && !hidden) ...[
+            ListTile(
+              key: const Key('provider-share-television'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.tv_rounded),
+              title: Text(l.televisionAction),
+              subtitle: Text(l.televisionHint),
+              onTap: () => Navigator.pop(ctx, _ShareAction.television),
+            ),
+            const Divider(),
+          ],
           if (sharing.available) ...[
             ListTile(
               key: const Key('provider-share-send'),
@@ -200,6 +213,12 @@ Future<void> shareSubscription(
     ),
   );
   if (action == null || !context.mounted) return;
+  if (action == _ShareAction.television) {
+    if (sharing.canSendTelevision && !hidden) {
+      await sendToTelevision(context, source, repository);
+    }
+    return;
+  }
   if (action == _ShareAction.profiles) {
     await saveProfileFile(context, source);
     return;
@@ -274,6 +293,7 @@ Future<void> shareSubscription(
         _ShareAction.view => l.providerOptionsShareNoUrl,
         _ShareAction.pair => l.pairFailed,
         _ShareAction.profiles => l.profileFileBlocked,
+        _ShareAction.television => l.televisionFailed,
       }, kind: NoticeKind.error);
     }
   }

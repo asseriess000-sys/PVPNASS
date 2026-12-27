@@ -4,11 +4,14 @@ import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
+import 'package:pvpnass/data/vpn/connection_label.dart';
 import 'package:pvpnass/data/vpn/server_switch.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
+import 'package:pvpnass/features/common/connection_target.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/home/server_group_snapshot.dart';
 import 'package:pvpnass/features/home/vpn_error_text.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -23,31 +26,13 @@ final switchTargetProvider = StreamProvider<int?>(
   (ref) => ref.watch(serverSwitchProvider).targets,
 );
 
-// Замер, избранное и позиция в списке могут обновиться между кадрами.
-// Все сведения самого профиля должны остаться теми, что видел пользователь.
-bool _sameProfile(ServerNodeRow? current, ServerNodeRow shown) =>
-    current != null &&
-    current.kind == NodeRows.kindServer &&
-    shown.kind == NodeRows.kindServer &&
-    current.id == shown.id &&
-    current.subscriptionId == shown.subscriptionId &&
-    current.stableKey == shown.stableKey &&
-    current.name == shown.name &&
-    current.protocol == shown.protocol &&
-    current.address == shown.address &&
-    current.port == shown.port &&
-    current.network == shown.network &&
-    current.security == shown.security &&
-    current.rawSource == shown.rawSource &&
-    current.providerJson == shown.providerJson &&
-    current.tags == shown.tags;
-
 Future<void> chooseServer(
   BuildContext context,
   WidgetRef ref,
   ServerNodeRow shown,
   VoidCallback? selected, {
   Future<bool> Function()? stillCurrent,
+  ServerGroupSnapshot? snapshot,
 }) async {
   final l = AppLocalizations.of(context);
   final db = ref.read(appDatabaseProvider);
@@ -67,9 +52,17 @@ Future<void> chooseServer(
     SubscriptionRepository.selectedNodeKey,
     target.toString(),
   );
+  ConnectionLabel? approved;
+  Future<bool> profileCurrent() async {
+    final label = approved;
+    if (label != null && !await label.sameSource(db, shown)) return false;
+    return snapshot != null
+        ? await snapshot.matches(db, [shown])
+        : sameServerProfile(await db.serverNodesDao.byId(id), shown);
+  }
+
   Future<bool> saveOffline() => db.transaction(() async {
-    final current = await db.serverNodesDao.byId(id);
-    if (!_sameProfile(current, shown)) return false;
+    if (!await profileCurrent()) return false;
     if (stillCurrent != null && !await stillCurrent()) return false;
     await save(id);
     return true;
@@ -83,12 +76,19 @@ Future<void> chooseServer(
       id,
       supported: (target) async {
         final row = await db.serverNodesDao.byId(target);
+        if (android &&
+            target == id &&
+            (!sameServerProfile(row, shown) ||
+                snapshot != null && !await snapshot.matches(db, [shown]))) {
+          return false;
+        }
         return row != null &&
             row.address != 'demo.invalid' &&
             NodeRows.toNode(row)?.isSupported == true;
       },
       save: save,
       saveOffline: android ? saveOffline : null,
+      stillSelected: android ? profileCurrent : null,
       confirm: () async {
         final prefs = await db.settingsDao.all();
         final hint = coordinator.keepsTunnel
@@ -105,11 +105,22 @@ Future<void> chooseServer(
         restore = prefs['vpn.restoreSwitch'] != 'off';
         if (!context.mounted) return false;
         if (prefs['vpn.confirmSwitch'] == 'on') {
+          final label = android ? ConnectionLabel.from(shown, prefs) : null;
           final ok = await showDialog<bool>(
             context: context,
             builder: (ctx) => SurfaceAlert(
               title: Text(l.swapNow),
-              content: Text(hint),
+              content: label == null
+                  ? Text(hint)
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ConnectionTarget(label),
+                        const SizedBox(height: 12),
+                        Text(hint),
+                      ],
+                    ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
@@ -123,6 +134,7 @@ Future<void> chooseServer(
             ),
           );
           if (ok != true) return false;
+          approved = label;
         }
         // Пока пользователь подтверждал смену сервера, замер мог
         // устареть или подписка могла заменить адрес выбранного сервера.
@@ -132,7 +144,7 @@ Future<void> chooseServer(
         }
         // Обычное касание не использует проверку результатов пинга.
         // Подписка могла изменить правила, сохранив id и адрес сервера.
-        if (android && !_sameProfile(await db.serverNodesDao.byId(id), shown)) {
+        if (android && !await profileCurrent()) {
           showChanged();
           return false;
         }

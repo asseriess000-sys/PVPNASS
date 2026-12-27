@@ -10,9 +10,11 @@ import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/ambient_clock.dart';
+import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/power_sticker.dart';
 
+part 'android_power_face.dart';
 part 'power_dial.dart';
 
 final _program = FutureProvider<ui.FragmentProgram>(
@@ -84,10 +86,15 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
     final tile = frame == 'tile';
     final shape = tile ? BoxShape.rectangle : BoxShape.circle;
     final corners = tile ? BorderRadius.circular(33) : null;
-    final dial =
-        _dials.contains(kind) &&
+    final androidFace =
+        kind == 'aura' &&
         image == null &&
-        widget.phase != VpnPhase.error;
+        Theme.of(context).platform == TargetPlatform.android;
+    final dial =
+        androidFace ||
+        _dials.contains(kind) &&
+            image == null &&
+            widget.phase != VpnPhase.error;
     final program =
         quality == GlassQuality.high &&
             !dial &&
@@ -113,6 +120,7 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
           motion &&
           (busy ||
               connected &&
+                  !androidFace &&
                   kind != 'minimal' &&
                   (image == null || style['buttonMotion'] != 'off')),
     );
@@ -162,7 +170,7 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
             // Состояние ожидания рисуем отдельно. Полный свет означает
             // событие работающего движка, даже при повторном нажатии.
             tween: Tween(
-              end: busy
+              end: busy && !androidFace
                   ? .38
                   : connected
                   ? 1
@@ -172,22 +180,35 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
                 ? const Duration(milliseconds: 310)
                 : Duration.zero,
             curve: Curves.easeOutCubic,
-            builder: (context, amount, tap) => sceneColor(
-              CustomPaint(
-                painter: _PowerDial(
-                  kind!,
-                  accent,
-                  amount,
-                  _clock,
-                  enabled: enabled || busy,
-                  busy: busy,
-                  dark: colors.brightness == Brightness.dark,
-                  glow: !reduced,
-                  animate: motion && active,
-                ),
-                child: tap,
-              ),
-            ),
+            builder: (context, amount, tap) => androidFace
+                ? _AndroidPowerFace(
+                    amount: amount,
+                    accent: accentOf(style),
+                    light: colors.brightness == Brightness.dark
+                        ? success
+                        : studioColor(style, 'onColor', PvLightColors.signal),
+                    enabled: enabled,
+                    busy: busy,
+                    clock: motion ? _clock : null,
+                    failed: widget.phase == VpnPhase.error,
+                    child: tap!,
+                  )
+                : sceneColor(
+                    CustomPaint(
+                      painter: _PowerDial(
+                        kind!,
+                        accent,
+                        amount,
+                        _clock,
+                        enabled: enabled || busy,
+                        busy: busy,
+                        dark: colors.brightness == Brightness.dark,
+                        glow: !reduced,
+                        animate: motion && active,
+                      ),
+                      child: tap,
+                    ),
+                  ),
             child: SizedBox.square(
               dimension: 116,
               child: Material(
@@ -196,6 +217,10 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
                   key: const Key('power-action'),
                   containedInkWell: true,
                   customBorder: const CircleBorder(),
+                  splashFactory: androidFace ? NoSplash.splashFactory : null,
+                  highlightColor: androidFace
+                      ? colors.onSurface.withValues(alpha: .04)
+                      : null,
                   onTap: enabled ? () => _press(haptics) : null,
                 ),
               ),

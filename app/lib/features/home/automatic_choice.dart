@@ -33,6 +33,12 @@ class AutomaticChoice {
   ServerNodeRow? candidate(ServerGroup group, List<ServerNodeRow> matches) {
     final previous = current;
     final previousId = previous?.id;
+    if (protectPairs &&
+        preferJson &&
+        group.deferredLink &&
+        previousId != group.first.id) {
+      return null;
+    }
     final keepVariant =
         previousId != null && group.variants.any((row) => row.id == previousId);
     final requiredVariant = preferredVariant(group);

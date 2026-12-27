@@ -90,12 +90,11 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
   bool _requestedScheme = false;
   String? _cycle() {
     if (!_paired) return null;
+    String half(Map<String, String> style, String scheme) =>
+        jsonEncode(explicitStudioStyle({...style, 'scheme': scheme}));
     return jsonEncode({
-      'day': jsonEncode({...(dayPreview ? draft : _other), 'scheme': 'day'}),
-      'night': jsonEncode({
-        ...(dayPreview ? _other : draft),
-        'scheme': 'night',
-      }),
+      'day': half(dayPreview ? draft : _other, 'day'),
+      'night': half(dayPreview ? _other : draft, 'night'),
     });
   }
 
@@ -225,7 +224,9 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
       final pair = studioValues(_basePair);
       if (pair.containsKey('day') && pair.containsKey('night')) {
         dayPreview = ref.read(activeDayProvider);
-        _other = studioValues(pair[dayPreview ? 'night' : 'day']);
+        _other = currentStudioPreset(
+          studioValues(pair[dayPreview ? 'night' : 'day']),
+        );
         _paired = _other.isNotEmpty;
         _basePair = _cycle();
       }
@@ -278,8 +279,10 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           value.containsKey('scheme') &&
           (mode == ThemePreference.light || mode == ThemePreference.dark);
       final second = paired ? _editingOther : null;
-      final other = paired ? Map.of(_other) : const <String, String>{};
-      final snapshot = Map.of(value);
+      final other = paired
+          ? Map.of(explicitStudioStyle(_other))
+          : const <String, String>{};
+      final snapshot = Map.of(close ? explicitStudioStyle(value) : value);
       const storage = ThemeBackupPictures();
       await _media.save(
         themes: [
@@ -510,6 +513,9 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     }
 
     final preview = !dayPreview ? AppTheme.dark(draft) : AppTheme.light(draft);
+    final animationHelp = theme.platform == TargetPlatform.android
+        ? l.appearanceAnimationHelpAndroid
+        : l.appearanceAnimationHelp;
     final labels = _catalog.labels;
     final accent = accentOf(draft);
     final auraLayout = draft['layout'] != 'panels';
@@ -645,7 +651,9 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     bool matchesPreset(Map<String, String> spec) =>
         draft['accent'] == spec['accent'] &&
         draft['power'] == spec['power'] &&
-        draft['background'] == spec['background'];
+        draft['background'] == spec['background'] &&
+        (theme.platform != TargetPlatform.android ||
+            auraLayout == (spec['layout'] != 'panels'));
     void choosePreset(Map<String, String> spec) {
       if (busy) return;
       final mode = ref.read(appPreferencesProvider).theme;
@@ -1303,7 +1311,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           toggle(
             contentPadding: EdgeInsets.zero,
             title: l.studioDepth,
-            help: l.appearanceAnimationHelp,
+            help: animationHelp,
             subtitle: Text(
               motion ? l.studioDepthHint : l.appearanceMotionOverride,
             ),
@@ -1331,7 +1339,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           toggle(
             contentPadding: EdgeInsets.zero,
             title: l.studioPhotoMotion,
-            help: l.appearanceAnimationHelp,
+            help: animationHelp,
             subtitle: motion ? null : Text(l.appearanceMotionOverride),
             value: draft['photoMotion'] != 'off',
             onChanged: (v) =>
@@ -1385,7 +1393,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           toggle(
             contentPadding: EdgeInsets.zero,
             title: l.studioButtonMotion,
-            help: l.appearanceAnimationHelp,
+            help: animationHelp,
             subtitle: motion ? null : Text(l.appearanceMotionOverride),
             value: draft['buttonMotion'] != 'off',
             onChanged: (v) =>

@@ -17,6 +17,7 @@ import 'package:pvpnass/data/subscription/stable_key.dart';
 import 'package:pvpnass/data/subscription/subscription_client.dart';
 import 'package:pvpnass/data/subscription/subscription_headers.dart';
 import 'package:pvpnass/data/subscription/update_schedule.dart';
+import 'package:pvpnass/data/subscription/xray_json_node.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/settings/server_sort.dart';
 import 'package:pvpnass/domain/subscription/subscription_entry.dart';
@@ -24,6 +25,7 @@ import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/domain/subscription/subscription_metadata.dart';
 import 'package:pvpnass/domain/subscription/unsupported_link.dart';
 
+part 'subscription_identity.dart';
 part 'subscription_replacement.dart';
 
 typedef _RequestPolicy = ({
@@ -517,6 +519,79 @@ class SubscriptionRepository {
     return result;
   }
 
+  // Соседство по имени достаточно только для отказа от старого
+  // автоматического выбора. Перейти на конкретный профиль разрешает
+  // исключительно однозначная пара из _pairedProfiles.
+  static Iterable<int> _firstAlternatives(
+    List<ServerNodeRow> old,
+    Iterable<NodeEntry> incoming,
+    Map<String, String> attached,
+  ) sync* {
+    final linkNames = <String, String>{};
+    final profiles = <String>{};
+    for (final entry in incoming) {
+      final node = entry.node;
+      final name = node.name.trim();
+      if (name.isEmpty || node.summary.address == 'demo.invalid') continue;
+      if (node is LinkNode && !attached.containsKey(entry.stableKey)) {
+        linkNames[entry.stableKey] = name;
+      } else if (node is XrayJsonNode && node.isSupported) {
+        profiles.add(name);
+      }
+    }
+    if (linkNames.isEmpty) return;
+    if (attached.isNotEmpty) {
+      final needed = linkNames.values.toSet()..removeAll(profiles);
+      if (needed.isNotEmpty) {
+        for (final entry in incoming) {
+          final name = entry.node.name.trim();
+          final raw = attached[entry.stableKey];
+          if (raw == null ||
+              !needed.contains(name) ||
+              entry.node.summary.address == 'demo.invalid') {
+            continue;
+          }
+          final config = Json.map(Json.tryDecode(raw, uniqueKeys: true));
+          if (config != null &&
+              XrayJsonNodes.fromConfig(config, raw)?.isSupported == true) {
+            profiles.add(name);
+            needed.remove(name);
+          }
+        }
+      }
+    }
+    if (profiles.isEmpty) return;
+    bool bare(ServerNodeRow row) =>
+        row.providerJson == null && !row.rawSource.trimLeft().startsWith('{');
+    final priorNames = <String>{};
+    for (final row in old) {
+      if (row.kind == NodeRows.kindServer &&
+          bare(row) &&
+          profiles.contains(linkNames[row.stableKey])) {
+        priorNames.add(row.name.trim());
+      }
+    }
+    if (priorNames.isEmpty) return;
+    for (final row in old) {
+      // Если JSON был доступен и раньше, пользователь мог сознательно
+      // предпочесть ссылку. Это относится также к группам из 3+ строк.
+      if (!bare(row) &&
+          priorNames.contains(row.name.trim()) &&
+          row.address != 'demo.invalid' &&
+          NodeRows.toNode(row)?.isSupported == true) {
+        priorNames.remove(row.name.trim());
+      }
+    }
+    for (final row in old) {
+      if (row.kind == NodeRows.kindServer &&
+          bare(row) &&
+          priorNames.contains(row.name.trim()) &&
+          profiles.contains(linkNames[row.stableKey])) {
+        yield row.id;
+      }
+    }
+  }
+
   // При смене типа профиля связь с той же ссылкой надёжнее номера
   // строки балансировщика. Только одна ссылка и одна группа с общим именем.
   static Map<String, String> _oldGroupLinks(List<ServerNodeRow> rows) {
@@ -781,8 +856,24 @@ class SubscriptionRepository {
       );
     }
     final snapshot = await _db.serverNodesDao.bySubscription(id);
-    final entries = _matchVariants(response.parsed.entries, snapshot);
-    final renamedKeys = _nameTransitions(entries, snapshot);
+    final android = _client.osName == 'Android';
+    final retainedKeys = <String, String>{};
+    final entries = _matchVariants(
+      response.parsed.entries,
+      snapshot,
+      android: android,
+      attached: response.providerProfiles,
+      retainedKeys: retainedKeys,
+    );
+    final names = {..._nameTransitions(entries, snapshot), ...retainedKeys};
+    final renamedKeys = android
+        ? _ProfileIdentity.attached(
+            snapshot,
+            entries,
+            response.providerProfiles,
+            names,
+          )
+        : names;
     // Сравнение правил и предварительный просмотр должны видеть то же
     // соответствие, что и запись в БД. Для проверки гонок остаётся snapshot.
     final old = renamedKeys.isEmpty
@@ -875,36 +966,41 @@ class SubscriptionRepository {
     // Явно выбранная обычная ссылка в паре остаётся обычной ссылкой.
     String? follow;
     final superseded = <int>{};
-    if ((paired.isNotEmpty || oldGroups.isNotEmpty) &&
+    if ((paired.isNotEmpty ||
+            oldGroups.isNotEmpty ||
+            android && nextProfiles.isNotEmpty && links.isNotEmpty) &&
         await _db.settingsDao.get('vpn.useProfileRules') != 'off') {
       final selected = await _db.settingsDao.get(selectedNodeKey);
       // Плитка помнит последний запущенный узел, даже если на экране
       // уже выбрали другой. Учитываем все впервые полученные пары.
-      if (_client.osName == 'Android' && paired.isNotEmpty) {
-        final existing = oldGroups.values.toSet();
-        for (final row in old) {
-          // Имена сверены внутри нового ответа в _pairedProfiles. Сервер
-          // мог сменить название, сохранив свой уникальный ключ соединения.
-          final variant = paired[row.stableKey];
-          if (variant != null &&
-              variant.node.isSupported &&
-              !response.providerProfiles.containsKey(row.stableKey) &&
-              !existing.contains(row.stableKey)) {
-            superseded.add(row.id);
-          }
-        }
+      if (android && nextProfiles.isNotEmpty && links.isNotEmpty) {
+        superseded.addAll(
+          _firstAlternatives(old, incoming, response.providerProfiles),
+        );
       }
       final prior = old.where((n) => n.id.toString() == selected).firstOrNull;
-      if (prior != null) {
+      // При переименовании нескольких групп старая ссылка может оказаться
+      // рядом с чужим JSON. Сохранившийся самостоятельный профиль имеет
+      // более точную привязку, чем его бывший сосед в списке.
+      final retainedProfile =
+          android &&
+          prior != null &&
+          prior.rawSource.trimLeft().startsWith('{') &&
+          nextProfiles.containsKey(prior.stableKey);
+      if (prior != null &&
+          !retainedProfile &&
+          !_ProfileIdentity.retired(prior)) {
         final link = oldGroups[prior.stableKey] ?? prior.stableKey;
         final changed = paired[link];
         // Ранее панель могла временно не отдать JSON. Если пары ещё не
         // было, выбор единственной ссылки не означает отказа от профиля.
+        // Если самостоятельный JSON исчез, другое назначение рядом с
+        // прежней ссылкой не наследует согласие на подключение.
         if (link != prior.stableKey &&
             response.providerProfiles.containsKey(link)) {
           follow = link;
         } else if ((prior.providerJson != null ||
-                link != prior.stableKey ||
+                !android && link != prior.stableKey ||
                 superseded.contains(prior.id)) &&
             changed != null &&
             changed.node.isSupported &&
@@ -946,6 +1042,16 @@ class SubscriptionRepository {
           .firstOrNull;
       if (replacement != null) {
         await _db.settingsDao.put(selectedNodeKey, replacement.id.toString());
+      }
+    } else if (prepared.superseded.isNotEmpty) {
+      // В списке появилось несколько JSON сразу. Ни один из них нельзя
+      // назначить конкретной ссылке по позиции, а у ссылки больше нет
+      // права на автоматический запуск как у единственного варианта.
+      final selected = int.tryParse(
+        await _db.settingsDao.get(selectedNodeKey) ?? '',
+      );
+      if (prepared.superseded.contains(selected)) {
+        await _db.settingsDao.remove(selectedNodeKey);
       }
     }
     return result;
@@ -1663,8 +1769,11 @@ class SubscriptionRepository {
   // порядка в ответе не переключила избранное на другую маршрутизацию.
   static List<SubscriptionEntry> _matchVariants(
     List<SubscriptionEntry> entries,
-    List<ServerNodeRow> old,
-  ) {
+    List<ServerNodeRow> old, {
+    required bool android,
+    required Map<String, String> attached,
+    required Map<String, String> retainedKeys,
+  }) {
     // После удаления одного из одноимённых вариантов в БД могут
     // остаться только j1 и n1d. У них всё ещё важны полные правила JSON.
     if (!entries.any(
@@ -1683,27 +1792,68 @@ class SubscriptionRepository {
       return entries;
     }
     final previous = <String, String>{};
+    final oldProfiles = <String, XrayJsonNode>{};
     for (final row in old) {
       if (!row.rawSource.trimLeft().startsWith('{')) continue;
       final node = NodeRows.toNode(row);
       if (node is XrayJsonNode) {
         previous[StableKey.profileVariant(node)] = row.stableKey;
+        if (android) oldProfiles[row.stableKey] = node;
       }
     }
     final keys = <String, String>{};
     final otherKeys = <String, String>{};
+    final newProfiles = <String, XrayJsonNode>{};
     for (final e in entries.whereType<NodeEntry>()) {
       if (e.node case final XrayJsonNode node) {
         final key = StableKey.profileVariant(node);
         final exact = previous[key];
         if (exact != null) keys[e.stableKey] = exact;
+        if (android) newProfiles[e.stableKey] = node;
         otherKeys[e.stableKey] = key;
       }
     }
+    if (android && oldProfiles.isNotEmpty) {
+      final hybrid = <(String, int)>{
+        for (final row in old)
+          if (row.providerJson != null) (row.address.toLowerCase(), row.port),
+        if (attached.isNotEmpty)
+          for (final item in entries.whereType<NodeEntry>())
+            if (attached.containsKey(item.stableKey))
+              (item.node.summary.address.toLowerCase(), item.node.summary.port),
+      };
+      if (newProfiles.length != keys.length) {
+        _matchRemainingProfiles(
+          Map.of(oldProfiles),
+          Map.of(newProfiles),
+          keys,
+          otherKeys,
+          hybrid,
+        );
+      }
+      if (oldProfiles.length > 1) {
+        _ProfileIdentity.preserveLastVariant(
+          oldProfiles,
+          newProfiles,
+          keys,
+          otherKeys,
+          retainedKeys,
+        );
+      }
+    }
     final reserved = keys.values.toSet();
+    if (android && reserved.length != keys.length) {
+      throw const SubscriptionFailure(SubscriptionFailureCode.missingProfile);
+    }
     for (final item in otherKeys.entries) {
       if (reserved.contains(item.key) && !keys.containsKey(item.key)) {
+        if (android && reserved.contains(item.value)) {
+          throw const SubscriptionFailure(
+            SubscriptionFailureCode.missingProfile,
+          );
+        }
         keys[item.key] = item.value;
+        reserved.add(item.value);
       }
     }
     return [
@@ -1713,6 +1863,82 @@ class SubscriptionRepository {
         else
           e,
     ];
+  }
+
+  // В одной группе базовый ключ принадлежит первой строке. Забирать его
+  // по порядковому номеру после перестановки нельзя, иначе и избранное, и
+  // выбор, и назначенные маршруты начинают вести на другой выход.
+  static void _matchRemainingProfiles(
+    Map<String, XrayJsonNode> before,
+    Map<String, XrayJsonNode> after,
+    Map<String, String> matches,
+    Map<String, String> variants,
+    Set<(String, int)> hybrid,
+  ) {
+    if (before.isEmpty) return;
+    Map<String, List<String>> by(
+      Map<String, XrayJsonNode> nodes,
+      String Function(XrayJsonNode) signature,
+    ) {
+      final result = <String, List<String>>{};
+      nodes.forEach((key, node) {
+        (result[signature(node)] ??= []).add(key);
+      });
+      return result;
+    }
+
+    // У панели соседние выходы могут иметь разные имена при общем
+    // основном сервере. Переименование не снимает неоднозначность.
+    final repeated = <String>{
+      for (final source in [before, after])
+        for (final item in by(source, StableKey.of).entries)
+          if (item.value.length > 1) item.key,
+    };
+    final existing = before.keys.toSet();
+    for (final match in matches.entries) {
+      before.remove(match.value);
+      after.remove(match.key);
+    }
+    // Сначала проверяем само имя. Затем допускаем переименование только
+    // для уникального полного совпадения всех параметров маршрутизации.
+    for (final rename in [false, true]) {
+      if (before.isEmpty || after.isEmpty) return;
+      String signature(XrayJsonNode node) =>
+          StableKey.profileWithoutLog(node, ignoreName: rename);
+      final prior = by(before, signature);
+      final next = by(after, signature);
+      for (final item in next.entries) {
+        final old = prior[item.key];
+        if (old?.length == 1 && item.value.length == 1) {
+          matches[item.value.single] = old!.single;
+          before.remove(old.single);
+          after.remove(item.value.single);
+        }
+      }
+    }
+    if (before.isEmpty || after.isEmpty) return;
+    final oldGroups = by(before, StableKey.of);
+    for (final item in by(after, StableKey.of).entries) {
+      final old = oldGroups[item.key];
+      if (old == null || !repeated.contains(item.key)) continue;
+      final server = after[item.value.first]!.summary;
+      // Для смешанного набора все переместившиеся ветви сравниваются
+      // вместе в _ProfileIdentity.attached, включая прикреплённые JSON.
+      if (hybrid.contains((server.address.toLowerCase(), server.port))) {
+        continue;
+      }
+      if (old.length > 1 || item.value.length > 1) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.missingProfile);
+      }
+      // Один вариант исчез, вместо него добавился другой. Общий первый
+      // выход и одинаковое имя не доказывают, что это прежний маршрут.
+      final key = item.value.single;
+      final fresh = variants[key]!;
+      if (existing.contains(fresh)) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.missingProfile);
+      }
+      matches[key] = fresh;
+    }
   }
 
   static String _manualKey(ServerNode node) => node is XrayJsonNode

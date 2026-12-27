@@ -210,7 +210,10 @@ class _AppImportState extends ConsumerState<_AppImport>
               message: l.androidListHelp,
             ),
             Text(
-              widget.mode == 'allow' ? l.androidListAllow : l.androidListDeny,
+              widget.mode ==
+                      'allow' // i18n-ignore mode identifier
+                  ? l.androidListAllow
+                  : l.androidListDeny,
             ),
             Wrap(
               spacing: 8,

@@ -10,7 +10,13 @@ VPN-клиент на базе [Xray-core](https://github.com/XTLS/Xray-core) д
   <img src="docs/screenshots/android-109/servers.png" width="31%" alt="Выбор сервера после обновления подписки">
 </p>
 
-Снимки сделаны на Xiaomi 12 с демонстрационными данными в **1.0.9-beta.1**. Эта версия ещё не опубликована. [Настройки](docs/screenshots/android-109/settings.png) · [Подтверждение установки](docs/screenshots/android-109/update.png)
+Снимки сделаны на Xiaomi 12 с демонстрационными данными в **1.0.9-beta.1**. [Настройки](docs/screenshots/android-109/settings.png) · [Подтверждение установки](docs/screenshots/android-109/update.png)
+
+**[Тестовая версия для Android 1.0.9-beta.1](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.9-beta.1-android)** · [ARM64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.9-beta.1-android/PVPNASS-1.0.9-beta.1-android-arm64-v8a.apk) · [ARM 32-бит](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.9-beta.1-android/PVPNASS-1.0.9-beta.1-android-armeabi-v7a.apk) · [x86-64](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.9-beta.1-android/PVPNASS-1.0.9-beta.1-android-x86_64.apk) · [SHA-256](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.9-beta.1-android/SHA256SUMS.txt)
+
+В бете обновлены главный экран и настройки. «Малина» сохраняет красный акцент и новую круглую кнопку. Анимация идёт, пока приложение открыто. Предварительная версия может содержать ошибки. Если хотите остаться на стабильном канале, используйте 1.0.8.
+
+Чтобы выбирать серверы прямо на главной, найдите в настройках «Серверы на главной». Нажмите на название подписки, чтобы свернуть её список, или на флаг или название сервера, чтобы выбрать его. Молния рядом с подпиской проверит её серверы. Для одного сервера нажмите на время отклика или молнию в его строке. [Примеры на тестовых данных в «Ауре»](app/test/app/goldens/home-servers-ru-390.png) и [«Малине»](app/test/app/goldens/home-servers-berry-ru-390.png).
 
 ## Где скачать
 
@@ -45,7 +51,7 @@ VPN-клиент на базе [Xray-core](https://github.com/XTLS/Xray-core) д
 
 ## Обновление Android
 
-В 1.0.8 откройте **Настройки → О приложении → Проверить обновления** при выключенном VPN. Если установка не завершилась, скачайте подписанный APK из таблицы и откройте его на телефоне. Удалять прежний клиент и данные не нужно.
+Для перехода с официальной 1.0.8 сначала сохраните резервную копию. Когда можно прервать соединение, отключите VPN и откройте **Настройки → О приложении**. Включите **Включать бета-версии** и нажмите **Проверить обновления**. Если скачивание недоступно, откройте подходящий APK из раздела беты выше и выберите **Обновить**. Сохраняйте установленное приложение и его данные. Если Android не принимает подпись, остановите установку.
 
 В 1.0.9 откройте **Настройки → Обновления приложения**. По умолчанию доступны стабильные версии. Переключатель «Получать бета-версии» добавляет тестовые выпуски. Клиент предлагает самую новую совместимую версию. Если выключить переключатель на бете, более старая стабильная версия не заменит её.
 
@@ -172,7 +178,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Platform an
 
 ## English
 
-The latest public Android build is **1.0.8**. The beta branch contains the source of **1.0.9-beta.1**, which has not been published. The screenshots above show a test subscription on a Xiaomi 12. In the new Android client, open **Settings → App updates** to select a channel. Beta updates are optional. Wait for a compatible stable update if you turn beta updates off. Android may interrupt the VPN when it installs an update. Select “Later” to keep the current session.
+Enable **Servers on home screen** in Settings. Tap a subscription to collapse its list, a flag or name to select a server, and the lightning bolt or latency value to run a check.
+
+The stable Android release is **1.0.8**. [Android 1.0.9-beta.1](https://github.com/asseriess000-sys/PVPNASS/releases/tag/v1.0.9-beta.1-android) is an optional preview. To try it from 1.0.8, back up your data, disconnect when it is safe to do so and enable beta releases under **Settings → About**. Check for updates or install the matching APK over your existing app. The screenshots above show a test subscription on a Xiaomi 12. In the new Android client, open **Settings → App updates** to select a channel. Wait for a compatible stable update if you turn beta updates off. Android may interrupt the VPN when it installs an update. Select “Later” to keep the current session.
 
 PVPNASS is a free, open-source Xray client for Windows and Android. Use a subscription from a provider you trust. The current stable release is **1.0.8**. If the previous Android version cannot finish the upgrade, download the APK here, open it in Downloads and choose **Update**. Keep the existing app and subscription. Android may ask for confirmation. Paste a subscription link or use a QR code to get started. Settings appear after import. On Android, if the VPN is on but pages do not load, try the matching automatic JSON profile when offered. Initial requests can time out on some networks. Wait a few seconds and retry. Single-file transfer speeds can vary. Check background operation after locking the screen if your device restricts background apps. To manage or remove a subscription, open the side menu. Select **Settings → About → What’s new** to read the release notes offline.
 
@@ -201,8 +209,8 @@ Press and hold a server and choose “View JSON” to compare a provider profile
 
 ### FFmpegKit / FFmpeg
 
-[Исходники и инструкции по сборке / Sources and build instructions](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.8/PVPNASS-1.0.8-media-sources.zip) · [Android](app/assets/licenses/FFmpegKit-Android.txt) · [Windows](app/assets/licenses/FFmpegKit-Windows.txt)
+[Android 1.0.9-beta.1 · Исходники и инструкции / Sources and build instructions](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.9-beta.1-android/PVPNASS-1.0.9-beta.1-android-media-sources.zip) · [Архив 1.0.8 / 1.0.8 archive](https://github.com/asseriess000-sys/PVPNASS/releases/download/v1.0.8/PVPNASS-1.0.8-media-sources.zip) · [Android](app/assets/licenses/FFmpegKit-Android.txt) · [Windows](app/assets/licenses/FFmpegKit-Windows.txt)
 
 Для работы с видео используются библиотеки FFmpeg n9.1 и FFmpegKit 9.1 Video. Исходники и скрипты изменений доступны в отдельном архиве этого выпуска. Лицензии также доступны в разделе «О приложении».
 
-Video processing uses FFmpeg n9.1 and FFmpegKit 9.1 Video. The linked release archive includes source packages, scripts for vendor modifications, notices and build instructions. The application source and build scripts are available at [v1.0.8](https://github.com/asseriess000-sys/PVPNASS/tree/v1.0.8). Use your own signing key for a personal Android build.
+Video processing uses FFmpeg n9.1 and FFmpegKit 9.1 Video. The linked release archive includes source packages, scripts for vendor modifications, notices and build instructions. The application source and build scripts are available at [v1.0.9-beta.1-android](https://github.com/asseriess000-sys/PVPNASS/tree/v1.0.9-beta.1-android) and [v1.0.8](https://github.com/asseriess000-sys/PVPNASS/tree/v1.0.8). Use your own signing key for a personal Android build.

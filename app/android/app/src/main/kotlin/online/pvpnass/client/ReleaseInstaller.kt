@@ -41,6 +41,7 @@ internal object ReleaseInstaller {
     private val worker = ThreadPoolExecutor(1, 1, 15, TimeUnit.SECONDS,
         LinkedBlockingQueue<Runnable>()).apply { allowCoreThreadTimeOut(true) }
     @Volatile private var pending: Request? = null
+    val installing get() = pending != null
     @Volatile private var beta: Boolean? = null
 
     // Уведомления могут быть выключены. Выбор канала всё равно нужен,
@@ -71,6 +72,7 @@ internal object ReleaseInstaller {
             val request = Request(activity, args, result)
             request.changedChannel = !matchesChannel(args)
             pending = request
+            ReserveHealth.interrupt()
             VpnState.main.postDelayed(request.timeout, 5 * 60 * 1000L)
             verify(request, requestAccess = true)
             return
@@ -130,6 +132,7 @@ internal object ReleaseInstaller {
         // нужно отдельное согласие в текущем окне.
         finish(request, null, "release_stopped", details = mapOf(
             "active" to true, "node" to before.node, "stopEpoch" to before.epoch,
+            "profile" to before.profile,
             "sessionSeq" to before.sequence, "fingerprint" to request.args["fingerprint"],
             "beta" to request.args["beta"]))
     }

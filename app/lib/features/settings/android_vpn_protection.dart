@@ -126,7 +126,7 @@ class _ProtectionTileState extends State<AndroidVpnProtectionTile>
     final l = AppLocalizations.of(context);
     return OptionHelp(
       title: l.sysVpn,
-      message: '${l.sysVpnHint}\n\n${l.backgroundExcludedHelp}',
+      message: [l.sysVpnHint, l.backgroundExcludedHelp].join('\n\n'),
       child: ListTile(
         title: Text(l.sysVpn),
         subtitle: FutureBuilder<_Protection?>(

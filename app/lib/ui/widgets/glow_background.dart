@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -104,6 +105,7 @@ class _GlowBackgroundState extends ConsumerState<GlowBackground> {
           StudioBackground(
             style: style,
             animated: animated,
+            cacheIdleWaves: true,
             pointer: depth ? _pointer : null,
           ),
           if (decor.scene case final scene? when widget.decorations)
@@ -131,12 +133,17 @@ class StudioBackground extends StatefulWidget {
   const StudioBackground({
     required this.style,
     this.animated = false,
+    this.cacheIdleWaves = false,
     this.thumbnail = false,
     this.pointer,
     super.key,
   });
   final Map<String, String> style;
   final bool animated;
+
+  /// Только полноэкранный фон страницы. В редакторе может быть сразу
+  /// несколько образцов одной темы, им отдельные текстуры не нужны.
+  final bool cacheIdleWaves;
   final bool thumbnail;
   final ValueNotifier<Offset>? pointer;
   @override
@@ -169,95 +176,220 @@ class _StudioBackgroundState extends State<StudioBackground> {
       context,
       active: widget.animated && (lines || scene != null && type != 'gradient'),
     );
-    return RepaintBoundary(
-      child: ColoredBox(
-        color: theme.scaffoldBackgroundColor,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (type == 'blend')
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: studioGradient(widget.style, theme),
-                ),
-              )
-            else if (type != 'flat')
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0, -.2),
-                    radius: .96,
-                    colors: [
-                      Color.lerp(
-                        theme.colorScheme.primary,
-                        widget.style['accent'] == auraStyle['accent']
-                            ? const Color(0xff820e86)
-                            : color,
-                        .55,
-                      )!.withValues(alpha: dark ? .40 : .11),
-                      theme.colorScheme.primary.withValues(
-                        alpha: dark ? .105 : .06,
-                      ),
-                      color.withValues(alpha: 0),
-                    ],
-                  ),
-                ),
+    final wash = RadialGradient(
+      center: const Alignment(0, -.2),
+      radius: .96,
+      colors: [
+        Color.lerp(
+          theme.colorScheme.primary,
+          widget.style['accent'] == auraStyle['accent']
+              ? const Color(0xff820e86)
+              : color,
+          .55,
+        )!.withValues(alpha: dark ? .40 : .11),
+        theme.colorScheme.primary.withValues(alpha: dark ? .105 : .06),
+        color.withValues(alpha: 0),
+      ],
+    );
+    final waves = lines
+        ? _Contours(
+            color,
+            _animation,
+            amethyst: widget.style['accent'] == auraStyle['accent'],
+            dark: dark,
+            orbit: type == 'orbit',
+          )
+        : null;
+    final vector = ColoredBox(
+      color: theme.scaffoldBackgroundColor,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (type == 'blend')
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: studioGradient(widget.style, theme),
               ),
-            if (landscapeAssets.containsKey(type))
-              Landscape(
-                key: ValueKey(type),
-                id: type,
-                time: _animation,
-                dark: dark,
-                motion: widget.animated,
-                small: widget.thumbnail,
-                pointer: widget.pointer,
-              )
-            else if (scene != null)
-              CustomPaint(
-                painter: ScenePainter(type, scene, _animation, dark, color),
-              ),
-            if (lines)
-              CustomPaint(
-                painter: _Contours(
-                  color,
-                  _animation,
-                  amethyst: widget.style['accent'] == auraStyle['accent'],
-                  dark: dark,
-                  orbit: type == 'orbit',
-                ),
-              ),
-            if (widget.style['wallpaper'] case final String id
-                when type == 'photo') ...[
-              ClipRect(
-                child: Transform.scale(
-                  scale: 1 + studioPercent(widget.style, 'photoZoom', 0) / 100,
+            )
+          else if (type != 'flat')
+            DecoratedBox(decoration: BoxDecoration(gradient: wash)),
+          if (landscapeAssets.containsKey(type))
+            Landscape(
+              key: ValueKey(type),
+              id: type,
+              time: _animation,
+              dark: dark,
+              motion: widget.animated,
+              small: widget.thumbnail,
+              pointer: widget.pointer,
+            )
+          else if (scene != null)
+            CustomPaint(
+              painter: ScenePainter(type, scene, _animation, dark, color),
+            ),
+          if (waves != null) CustomPaint(painter: waves),
+          if (widget.style['wallpaper'] case final String id
+              when type == 'photo') ...[
+            ClipRect(
+              child: Transform.scale(
+                scale: 1 + studioPercent(widget.style, 'photoZoom', 0) / 100,
+                alignment: photoFocus(widget.style),
+                child: StudioPicture(
+                  id,
+                  animate:
+                      widget.animated &&
+                      !widget.thumbnail &&
+                      widget.style['photoMotion'] != 'off',
+                  fit: BoxFit.cover,
                   alignment: photoFocus(widget.style),
-                  child: StudioPicture(
-                    id,
-                    animate:
-                        widget.animated &&
-                        !widget.thumbnail &&
-                        widget.style['photoMotion'] != 'off',
-                    fit: BoxFit.cover,
-                    alignment: photoFocus(widget.style),
-                    fallback: const SizedBox.shrink(),
-                  ),
+                  fallback: const SizedBox.shrink(),
                 ),
               ),
-              ColoredBox(
-                color: theme.scaffoldBackgroundColor.withValues(
-                  alpha:
-                      (int.tryParse(widget.style['dimming'] ?? '')
-                              ?.clamp(0, 100) ??
-                          (dark ? 64 : 78)) /
-                      100,
-                ),
+            ),
+            ColoredBox(
+              color: theme.scaffoldBackgroundColor.withValues(
+                alpha:
+                    (int.tryParse(widget.style['dimming'] ?? '')
+                            ?.clamp(0, 100) ??
+                        (dark ? 64 : 78)) /
+                    100,
               ),
-            ],
+            ),
           ],
-        ),
+        ],
       ),
+    );
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final frozen =
+        waves != null &&
+        widget.cacheIdleWaves &&
+        widget.animated &&
+        !widget.thumbnail &&
+        theme.platform == TargetPlatform.android &&
+        TickerMode.valuesOf(context).enabled &&
+        ModalRoute.isCurrentOf(context) != false &&
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+        !DecorationActivity.activeOf(context);
+    return RepaintBoundary(
+      child: frozen
+          ? _RestingWaves(
+              color: theme.scaffoldBackgroundColor,
+              wash: wash,
+              waves: waves,
+              fallback: vector,
+            )
+          : vector,
+    );
+  }
+}
+
+/// После остановки декора часы и индикатор продолжают обновляться.
+/// Повторно используем один неподвижный фон без текста, фото и элементов
+/// управления. Первое же касание возвращает исходное векторное рисование.
+class _RestingWaves extends StatefulWidget {
+  const _RestingWaves({
+    required this.color,
+    required this.wash,
+    required this.waves,
+    required this.fallback,
+  });
+  final Color color;
+  final RadialGradient wash;
+  final _Contours waves;
+  final Widget fallback;
+
+  @override
+  State<_RestingWaves> createState() => _RestingWavesState();
+}
+
+class _RestingWavesState extends State<_RestingWaves>
+    with WidgetsBindingObserver {
+  ui.Image? _frame;
+  Record? _key;
+  bool _limited = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void _clear() {
+    _frame?.dispose();
+    _frame = null;
+    _key = null;
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    _clear();
+    if (mounted) setState(() => _limited = true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) didHaveMemoryPressure();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    if (_limited) return widget.fallback;
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (!box.hasBoundedWidth || !box.hasBoundedHeight) {
+          _clear();
+          return widget.fallback;
+        }
+        final size = box.biggest;
+        final width = (size.width * ratio).ceil();
+        final height = (size.height * ratio).ceil();
+        // Не более 12 МиБ при RGBA8. Для планшетов оставляем вектор.
+        if (width < 1 ||
+            height < 1 ||
+            width > 4096 ||
+            height > 4096 ||
+            width * height > 3145728) {
+          _clear();
+          return widget.fallback;
+        }
+        final waves = widget.waves;
+        final key = (
+          size,
+          ratio,
+          widget.color,
+          widget.wash,
+          waves.color,
+          waves.dark,
+          waves.orbit,
+          waves.amethyst,
+          waves.animation.value,
+        );
+        if (key != _key) {
+          _clear();
+          final rect = Offset.zero & size;
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder)
+            ..scale(width / size.width, height / size.height)
+            ..drawRect(rect, Paint()..color = widget.color)
+            ..drawRect(rect, Paint()..shader = widget.wash.createShader(rect));
+          waves.paint(canvas, size);
+          final picture = recorder.endRecording();
+          try {
+            _frame = picture.toImageSync(width, height);
+            _key = key;
+          } finally {
+            picture.dispose();
+          }
+        }
+        return RawImage(image: _frame, fit: BoxFit.fill);
+      },
     );
   }
 }

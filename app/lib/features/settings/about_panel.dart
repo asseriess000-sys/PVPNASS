@@ -10,8 +10,10 @@ import 'package:pvpnass/data/updates/download.dart';
 import 'package:pvpnass/data/updates/installer.dart';
 import 'package:pvpnass/data/updates/recovery.dart';
 import 'package:pvpnass/data/updates/releases.dart';
+import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
+import 'package:pvpnass/features/common/connection_target.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
@@ -220,6 +222,7 @@ Future<void> showReleaseRecovery(
   final engine = scope.read(vpnEngineProvider);
   final node = recovery.node;
   final epoch = recovery.stopEpoch;
+  final shownEpoch = engine is AndroidVpnEngine ? engine.stopEpoch : null;
   if (epoch != null &&
       (engine is! ManagedSwitchEngine || engine.stopEpoch != epoch)) {
     return;
@@ -249,7 +252,18 @@ Future<void> showReleaseRecovery(
         recovery.installed ? Icons.verified_outlined : Icons.info_outline,
       ),
       title: Text(l.releaseTag(scope.read(displayVersionProvider))),
-      content: Text([message, l.releaseStopped].join('\n\n')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text([message, l.releaseStopped].join('\n\n')),
+          if (Theme.of(prompt).platform == TargetPlatform.android &&
+              recovery.label != null) ...[
+            const SizedBox(height: 12),
+            ConnectionTarget(recovery.label!),
+          ],
+        ],
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(prompt, false),
@@ -264,15 +278,23 @@ Future<void> showReleaseRecovery(
   );
   if (retry != true || !context.mounted) return;
   try {
-    final valid = await recovery.stillSelected(scope.read(appDatabaseProvider));
+    final db = scope.read(appDatabaseProvider);
+    final valid = await recovery.stillSelected(db);
     if (!context.mounted) return;
+    if (engine is AndroidVpnEngine && engine.stopEpoch != shownEpoch) return;
     if (!valid) {
       notice(context, l.releaseChanged, kind: NoticeKind.error);
     } else if (engine.current.phase == VpnPhase.disconnected ||
         engine.current.phase == VpnPhase.error &&
             engine.current.error != VpnError.cleanupFailed &&
             engine.current.error != VpnError.trafficBlocked) {
-      if (epoch == null) {
+      if (engine is AndroidVpnEngine) {
+        await engine.resumeConfirmed(
+          node,
+          stopEpoch: epoch,
+          stillSelected: () => recovery.stillSelected(db),
+        );
+      } else if (epoch == null) {
         engine.connect(node);
       } else if (engine is ManagedSwitchEngine &&
           engine.stopEpoch == epoch &&

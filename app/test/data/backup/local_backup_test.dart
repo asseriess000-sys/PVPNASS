@@ -236,6 +236,49 @@ void main() {
       () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = original,
     );
   });
+  test('Android HTTP estimates survive remapping without overriding other settings', () async {
+    final source = _Device();
+    await source.seed(name: 'estimate-source');
+    final old = (await source.db.subscriptionsDao.all()).single.id;
+    await source.db.settingsDao.put('ping.method', 'httpEstimate');
+    await source.db.settingsDao.put('ping.samples', '5');
+    final before = ProviderOptions.decode(
+      await source.db.settingsDao.get(ProviderOptions.key(old)),
+    );
+    await source.db.settingsDao.put(
+      ProviderOptions.key(old),
+      jsonEncode({
+        ...before,
+        'ping.method': 'httpEstimate',
+        'ping.service': 'cloudflare',
+        'ping.display': 'dot',
+      }),
+    );
+    final bytes = await (await source.backup.capture()).encrypt(_pass);
+    final target = _Device();
+    await target.seed(name: 'estimate-target');
+    final preview = await target.backup.preview(bytes, _pass);
+    await target.backup.restore(
+      preview,
+      idle: () => true,
+      invalidateProfile: () async {},
+    );
+    final id = (await target.db.subscriptionsDao.all()).single.id;
+    expect(id, isNot(old));
+    expect(await target.db.settingsDao.get('ping.method'), 'httpEstimate');
+    expect(await target.db.settingsDao.get('ping.samples'), '5');
+    final own = ProviderOptions.decode(
+      await target.db.settingsDao.get(ProviderOptions.key(id)),
+    );
+    expect(own['ping.method'], 'httpEstimate');
+    expect(own['ping.service'], 'cloudflare');
+    expect(own['ping.display'], 'dot');
+    expect(own['subs.notify'], before['subs.notify']);
+    expect(
+      (await target.db.serverNodesDao.bySubscription(id)).single.lastDelayMs,
+      isNull,
+    );
+  });
   test('Restore preserves profile variants, folders and rule bindings across devices', () async {
     final source = _Device();
     final selected = await source.seed(name: 'source', pictures: true);

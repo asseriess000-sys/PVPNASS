@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
+import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/automatic_choice.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
@@ -9,14 +11,42 @@ import 'package:pvpnass/ui/tokens/tokens.dart';
 
 enum LatencyStatus { empty, checking, reachable, failed, stale }
 
+bool isEstimatedSample(WidgetRef ref, ServerNodeRow row) {
+  if (row.lastDelayAt == null || (row.lastDelayMs ?? 0) <= 0) return false;
+  final engine = ref.read(vpnEngineProvider);
+  // Важен способ, которым измерена эта строка. Текущее значение
+  // переключателя само по себе не подтверждает происхождение числа.
+  return engine is AndroidVpnEngine && engine.isHttpEstimate(row);
+}
+
 /// Положительный ответ даже с большой задержкой означает доступность.
 /// У неудачной пробы есть дата, у непроверенной строки её нет.
 class LatencySample {
-  const LatencySample(this.ms, this.at, {this.testing = false});
+  const LatencySample(
+    this.ms,
+    this.at, {
+    this.testing = false,
+    this.estimated = false,
+  });
 
   final int? ms;
   final DateTime? at;
   final bool testing;
+  final bool estimated;
+
+  /// Оценка относится только к видимым цифрам свежего ответа. Нулевое
+  /// время не показываем даже при округлении самой короткой пробы.
+  int? estimateFor(LatencyStatus state) {
+    final raw = ms;
+    if (!estimated ||
+        state != LatencyStatus.reachable ||
+        at == null ||
+        raw == null ||
+        raw <= 0) {
+      return null;
+    }
+    return (raw / 3.3).round().clamp(1, raw);
+  }
 
   LatencyStatus status(DateTime now) {
     if (testing) return LatencyStatus.checking;
@@ -41,11 +71,18 @@ class LatencySample {
     final l = AppLocalizations.of(context);
     if (state == LatencyStatus.empty) return l.pingV2Unmeasured;
     if (state == LatencyStatus.checking) return l.pingRunning;
+    final estimate = estimateFor(state);
     return [
       if (state == LatencyStatus.stale) l.pingV2Stale,
       if ((ms ?? 0) > 0) ...[
         if (state == LatencyStatus.reachable) l.pingV2Reachable,
-        l.delayValue(ms!),
+        if (estimate == null)
+          l.delayValue(ms!)
+        else
+          l.pingEstimateDetails(
+            l.pingEstimateValue(estimate),
+            l.delayValue(ms!),
+          ),
       ] else
         l.pingV2Unreachable,
       if (at != null)
@@ -110,6 +147,7 @@ class LatencyIndicator extends ConsumerWidget {
     this.ms, {
     this.lastDelayAt,
     this.testing = false,
+    this.estimated = false,
     this.longPress = false,
     this.label,
     this.style,
@@ -121,6 +159,7 @@ class LatencyIndicator extends ConsumerWidget {
   final int? ms;
   final DateTime? lastDelayAt;
   final bool testing;
+  final bool estimated;
   final bool longPress;
   final String? label;
   final TextStyle? style;
@@ -131,7 +170,12 @@ class LatencyIndicator extends ConsumerWidget {
     final theme = Theme.of(context);
     final mode =
         preview ?? homeOption(ref, ProbeSettings.display, subscriptionId);
-    final sample = LatencySample(ms, lastDelayAt, testing: testing);
+    final sample = LatencySample(
+      ms,
+      lastDelayAt,
+      testing: testing,
+      estimated: estimated,
+    );
     final state = sample.status(DateTime.now());
     final measured = !testing && lastDelayAt != null;
     final showTime =
@@ -143,7 +187,13 @@ class LatencyIndicator extends ConsumerWidget {
     if (mode == 'check' || state != LatencyStatus.reachable) {
       body = _icon(theme, state);
     } else {
-      body = _positive(theme, mode, value, l.delayValue(value));
+      final estimate = sample.estimateFor(state);
+      body = _positive(
+        theme,
+        mode,
+        value,
+        estimate == null ? l.delayValue(value) : l.pingEstimateValue(estimate),
+      );
     }
     final description = sample.describe(context, state);
     final content = Semantics(

@@ -3,14 +3,19 @@ package bridge
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
+	"slices"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/common/session"
 	"github.com/xtls/xray-core/core"
+	"github.com/xtls/xray-core/features/stats"
 	"online.pvpnass.client/windows-helper/probe"
 )
 
@@ -51,6 +56,30 @@ func activeInput(inputs []*core.InboundHandlerConfig) string {
 
 type activeRoute struct{}
 
+// ReserveBytes читает только реальный TUN без изменения статистики и
+// состояния адаптивного выбора. Отсутствие счётчика не равно молчанию.
+func ReserveBytes(up bool) int64 {
+	mu.Lock()
+	defer mu.Unlock()
+	if running == nil || !running.IsRunning() || currentLimits == nil ||
+		currentLimits.checkTag != "tun-in" || mobile != nil {
+		return -1
+	}
+	m, ok := running.GetFeature(stats.ManagerType()).(stats.Manager)
+	if !ok {
+		return -1
+	}
+	direction := "downlink"
+	if up {
+		direction = "uplink"
+	}
+	c := m.GetCounter("inbound>>>tun-in>>>traffic>>>" + direction)
+	if c == nil {
+		return -1
+	}
+	return c.Value()
+}
+
 // ActiveCheck живёт только до завершения одного запроса. У него нет
 // ссылки на профиль, нового экземпляра Xray или общей очереди замеров.
 type ActiveCheck struct {
@@ -60,6 +89,39 @@ type ActiveCheck struct {
 	options probe.Options
 	used    atomic.Bool
 	route   atomic.Int64
+	failed  atomic.Int64
+}
+
+// Сопоставляем лишь номер фактического проксируемого выхода в пределах
+// одного экземпляра ядра. Не раскрываем его адрес, имя, ключ или тег.
+func (p *ActiveCheck) selectRoute(counter *atomic.Int64) {
+	if p.owner == nil || counter == nil {
+		return
+	}
+	if index := slices.Index(p.owner.outputs, counter); index >= 0 {
+		p.route.CompareAndSwap(0, int64(index+1))
+	}
+}
+
+func (p *ActiveCheck) noteFailure(err error, connected bool) {
+	route := p.route.Load()
+	if route <= 0 || connected || p.ctx == nil || p.ctx.Err() == context.Canceled {
+		return
+	}
+	// Не считаем отказом сервера ошибки сертификата, HTTP-статус,
+	// перенаправление и молчание сайта после установления TLS.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) {
+		p.failed.Store(route)
+	}
+}
+
+// FailedRoute возвращает ноль, если причина отказа неоднозначна.
+func (p *ActiveCheck) FailedRoute() int64 {
+	if p == nil {
+		return 0
+	}
+	return p.failed.Load()
 }
 
 func PrepareActive(service string, seconds int) *ActiveCheck {
@@ -168,7 +230,13 @@ func (p *ActiveCheck) Run() (result int64) {
 	}()
 	transport := p.transport()
 	defer transport.CloseIdleConnections()
-	ms, err := probe.Measure(p.ctx, transport, p.options, time.Now)
+	var connected atomic.Bool
+	ctx := httptrace.WithClientTrace(p.ctx, &httptrace.ClientTrace{
+		GotConn:              func(httptrace.GotConnInfo) { connected.Store(true) },
+		GotFirstResponseByte: func() { connected.Store(true) },
+	})
+	ms, err := probe.Measure(ctx, transport, p.options, time.Now)
+	p.noteFailure(err, connected.Load())
 	return p.outcome(ms, err)
 }
 

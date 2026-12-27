@@ -79,10 +79,17 @@ void main() {
           of: find.byType(PowerEffect),
           matching: find.byType(TweenAnimationBuilder<double>),
         );
-        expect(
-          t.widget<TweenAnimationBuilder<double>>(switcher).duration,
-          Duration.zero,
+        // The rim and its waiting reflection have independent transitions.
+        // Automatic low quality must stop both, including the inner painter.
+        final transitions = t.widgetList<TweenAnimationBuilder<double>>(
+          switcher,
         );
+        expect(transitions, hasLength(2));
+        expect(
+          transitions.map((animation) => animation.duration),
+          everyElement(Duration.zero),
+        );
+        expect(t.binding.transientCallbackCount, 0);
         expect(await db.settingsDao.get('ui.glass'), 'auto');
       } finally {
         await end(t);

@@ -33,11 +33,11 @@ def main():
         PairNetworkPolicy StickerSharePolicy LocalDocumentPolicy PermissionRequest
         AndroidWindows ActiveCheckRequest BackgroundPolicy GeoDigest GeoUpdatePolicy
         SubscriptionPlan SubscriptionHttp AndroidSwitchPlan VpnAdmissionPolicy
-        ExpiryPolicy RoutingHttp""".split()
+        ExpiryPolicy RoutingHttp ReserveCheckPolicy TelevisionPolicy""".split()
     sources = [SRC / f'{name}.kt' for name in names]
     tests = sorted((ROOT / 'tools/test').glob('*Test.kt')) + sorted(
         (ROOT / 'app/test/platform').glob('*Test.kt'))
-    if len(tests) < 19:
+    if len(tests) < 21:
         raise SystemExit('Test sources missing')
     with tempfile.TemporaryDirectory(prefix='pvpnass-jvm-') as out:
         run('-cp', str(lib / '*'), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',

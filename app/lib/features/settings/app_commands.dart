@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
+import 'package:pvpnass/data/vpn/connection_label.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
+import 'package:pvpnass/features/common/connection_target.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/vpn_error_text.dart';
@@ -241,6 +243,7 @@ Future<void> confirmCommand(
     await db.settingsDao.get(SubscriptionRepository.selectedNodeKey) ?? '',
   );
   final current = engine.current;
+  final stopEpoch = engine is AndroidVpnEngine ? engine.stopEpoch : null;
   final stop =
       current.phase == VpnPhase.connected ||
       current.phase == VpnPhase.connecting;
@@ -279,6 +282,11 @@ Future<void> confirmCommand(
     notice(context, l.commandsNeedServer);
     return;
   }
+  final label = !stop && row != null && engine is AndroidVpnEngine
+      ? ConnectionLabel.from(row, await db.settingsDao.all())
+      : null;
+  if (!context.mounted) return;
+  if (engine is AndroidVpnEngine && engine.stopEpoch != stopEpoch) return;
   final command = pause
       ? l.commandsPause
       : stop
@@ -296,6 +304,8 @@ Future<void> confirmCommand(
           const SizedBox(height: 10),
           if (pause)
             Text(l.commandsOffNote)
+          else if (label != null)
+            ConnectionTarget(label)
           else if (row != null)
             Text(row.name, maxLines: 4, overflow: TextOverflow.ellipsis),
         ],
@@ -326,15 +336,19 @@ Future<void> confirmCommand(
       db.serverNodesDao.byId(row.id),
       selected(),
     ).wait;
+    final sameSource = label == null || await label.sameSource(db, row);
     if (!context.mounted) return;
-    if (fresh?.rawSource != row.rawSource ||
+    if (!sameSource ||
+        fresh?.rawSource != row.rawSource ||
         fresh?.providerJson != row.providerJson ||
+        fresh?.name != row.name ||
         now != row.id) {
       notice(context, l.commandsInUse);
       return;
     }
   }
-  if (engine.current.phase != current.phase ||
+  if ((engine is AndroidVpnEngine && engine.stopEpoch != stopEpoch) ||
+      engine.current.phase != current.phase ||
       engine.current.nodeId != current.nodeId ||
       engine.current.error != current.error) {
     notice(context, l.commandsInUse);
@@ -348,6 +362,13 @@ Future<void> confirmCommand(
     }
     engine.disconnect();
   } else if (row != null) {
-    engine.connect(row.id);
+    if (engine is AndroidVpnEngine) {
+      engine.connectSelected(
+        row,
+        stillConfirmed: label == null ? null : () => label.sameSource(db, row),
+      );
+    } else {
+      engine.connect(row.id);
+    }
   }
 }

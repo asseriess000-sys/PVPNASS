@@ -104,6 +104,95 @@ class AppLocalizationsEn extends AppLocalizations {
       'Anyone who sees the code can copy the settings. It disappears after two minutes or when you leave the app.';
 
   @override
+  String get televisionAction => 'Send to INCY TV';
+
+  @override
+  String get televisionHint =>
+      'Use the code on your TV via a third-party service. Requires a PVPNASS connection.';
+
+  @override
+  String get televisionCodeInfo =>
+      'Connect PVPNASS on your phone. Enter the 8 characters shown in INCY on your TV. Use capital letters A–Z except I and O, and digits 2–9.';
+
+  @override
+  String get televisionPrivacy =>
+      'The third-party service check.incytv.com will see the code and your exit IP address. This step requests transfer details only. The link stays on your phone.';
+
+  @override
+  String get televisionCode => 'TV code';
+
+  @override
+  String get televisionOpen => 'Get transfer details';
+
+  @override
+  String get televisionOpening => 'Requesting transfer details…';
+
+  @override
+  String get televisionReview =>
+      'The TV displaying the code will get access to this subscription and can save the link. Your provider may count the TV as a new device.';
+
+  @override
+  String get televisionPayload =>
+      'Your encrypted primary link goes through check.incytv.com. Send it only if you trust this service. Never use someone else’s code.';
+
+  @override
+  String get televisionConfirm =>
+      'This is my TV. It still shows the code I entered.';
+
+  @override
+  String get televisionSend => 'Send subscription';
+
+  @override
+  String get televisionSending =>
+      'Sending the link. If you cancel now, the link may still arrive.';
+
+  @override
+  String get televisionAccepted =>
+      'The service accepted the transfer. Check whether the subscription appeared in INCY on your TV.';
+
+  @override
+  String get televisionInvalid =>
+      'Check the code on the TV screen and the subscription link format.';
+
+  @override
+  String get televisionExpired =>
+      'The transfer expired. Get a new code on your TV.';
+
+  @override
+  String get televisionUsed =>
+      'This code was already used. Check the subscription on your TV.';
+
+  @override
+  String get televisionLimited =>
+      'Too many attempts. Wait and get a new code on your TV.';
+
+  @override
+  String get televisionChanged =>
+      'An active PVPNASS connection on your phone is required. Check the connection and start again.';
+
+  @override
+  String get televisionCancelled => 'Transfer cancelled.';
+
+  @override
+  String get televisionUnknown =>
+      'The transfer status is unknown. Check the subscription on your TV before sending again.';
+
+  @override
+  String get televisionFailed => 'Could not complete the transfer.';
+
+  @override
+  String get televisionSourceChanged =>
+      'The subscription changed or its link is hidden. Reopen the subscription.';
+
+  @override
+  String get televisionInvalidLink =>
+      'Use a primary HTTPS link with a public host, up to 8 KiB, without a username or password before the host.';
+
+  @override
+  String get televisionAlternative =>
+      'To transfer without this service, choose QR code in the subscription menu.';
+
+  @override
   String get pairReceive => 'From another device';
 
   @override
@@ -256,6 +345,33 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get activeCheckNoReply =>
       'The site did not give the expected response through the profile. Try another latency target.';
+
+  @override
+  String get activeCheckDirectShort => 'Direct route';
+
+  @override
+  String get activeCheckBlockedShort => 'Blocked by profile';
+
+  @override
+  String get activeCheckTimeoutShort => 'Timed out';
+
+  @override
+  String get activeCheckInactiveShort => 'Session changed';
+
+  @override
+  String get activeCheckInvalidShort => 'Invalid settings';
+
+  @override
+  String get activeCheckLimitShort => 'TCP limit reached';
+
+  @override
+  String get activeCheckNoReplyShort => 'No matching reply';
+
+  @override
+  String get activeCheckCollapse => 'Show less';
+
+  @override
+  String get activeCheckFailedShort => 'Check failed';
 
   @override
   String get replaceCleanup =>
@@ -2803,7 +2919,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tipInline =>
-      'Show the server list below the power button. This saves a step if you switch servers often.';
+      'Tap a subscription to collapse its list or tap a flag or server name to select a server. Tap the lightning bolt or response time on the right to measure latency.';
 
   @override
   String get tipGlass =>
@@ -2880,6 +2996,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get tipPingMethod =>
       'GET and HEAD check a site through the server. TCP and ICMP test the server itself and cannot tell whether sites will load.';
+
+  @override
+  String get tipAndroidPingMethod =>
+      'GET and HEAD check a site through the server, while TCP and ICMP test the server itself. An HTTP estimate (≈) shows the GET time divided by 3.3.';
 
   @override
   String get tipPingService =>
@@ -4228,6 +4348,50 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reservePending => 'Automatic switch is pending';
 
   @override
+  String get reserveCheckAction => 'Check for failure now';
+
+  @override
+  String get reserveCheckHelp =>
+      'Allow one switch if VPN traffic gets no replies and two checks fail. Keep this screen open on Wi-Fi.';
+
+  @override
+  String get reserveCheckTitle => 'Allow a check and a switch?';
+
+  @override
+  String get reserveCheckConsent =>
+      'If the VPN sends data repeatedly without a reply on working Wi-Fi, the app checks two sites over HTTPS through the VPN. If both checks fail on the same route, it automatically tries the selected server once.';
+
+  @override
+  String get reserveCheckLimits =>
+      'This applies only to the current session. A reply, a network change or leaving the screen cancels the check.';
+
+  @override
+  String get reserveCheckConfirm => 'Allow once';
+
+  @override
+  String get reserveCheckWaiting =>
+      'Keep this screen open. The app watches VPN traffic for up to 12 seconds, then checks two sites if needed.';
+
+  @override
+  String get reserveCheckReply => 'Received a reply. Kept the current server.';
+
+  @override
+  String get reserveCheckNoTraffic =>
+      'Too little outgoing traffic to check. Kept the current server.';
+
+  @override
+  String get reserveCheckUnknown =>
+      'Could not confirm a failure. Both checks need working Wi-Fi and the same VPN route.';
+
+  @override
+  String get reserveCheckCancelled =>
+      'Check cancelled. Kept the current server.';
+
+  @override
+  String get reserveCheckSwitched =>
+      'VPN switched to the reserve server for this session.';
+
+  @override
   String get backgroundExcludedHelp =>
       'Excluded apps connect directly and may go offline while Android blocks connections without a VPN.';
 
@@ -4822,6 +4986,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Motion plays while you interact with the app. Artwork stays still when idle or when animations are disabled.';
 
   @override
+  String get appearanceAnimationHelpAndroid =>
+      'Animations keep playing while the app is open, even without touch. They pause when you leave the app or lock the screen.';
+
+  @override
   String get appearancePowerHelp =>
       'Choose a style and size for the power button. Tapping the preview never starts a VPN.';
 
@@ -5187,6 +5355,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get androidExcept => 'All except selected';
 
   @override
+  String get androidAppsOutsideSelected =>
+      'On the next connection, selected apps may access the internet directly. If Android blocks connections without VPN, they may lose internet access.';
+
+  @override
+  String get androidAppsOutsideOthers =>
+      'On the next connection, unselected apps may access the internet directly. If Android blocks connections without VPN, they may lose internet access.';
+
+  @override
+  String get androidAppsProtection => 'Check Android protection';
+
+  @override
+  String get androidAppsActive => 'When the current VPN started';
+
+  @override
+  String get androidAppsChanged =>
+      'Your current selection is different. Save and reconnect to apply it.';
+
+  @override
+  String get androidAppsMatched =>
+      'The mode and app list match your current selection.';
+
+  @override
+  String get androidAppsNoSession =>
+      'The active app list is unavailable. Connect in VPN mode and check again.';
+
+  @override
+  String get androidAppsLockHint =>
+      'In Always-on VPN settings, you can turn on “Block connections without VPN” for the whole Android profile. Turning it off may let excluded apps connect directly again.';
+
+  @override
+  String get androidAppsShared =>
+      'Apps that share a system user ID may use the same route. Reconnect the VPN after reinstalling an app.';
+
+  @override
   String get androidSearch => 'Name or package';
 
   @override
@@ -5461,6 +5663,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get methodGet => 'GET';
+
+  @override
+  String get methodHttpEstimate => 'HTTP estimate';
+
+  @override
+  String get pingEstimateHint =>
+      'GET time through the selected server is divided by 3.3. The ≈ symbol marks an estimate. Sorting, automatic selection and statistics use the full response time. After a restart, the full time is shown until the next check.';
+
+  @override
+  String pingEstimateValue(int ms) {
+    return '≈$ms ms';
+  }
+
+  @override
+  String pingEstimateDetails(String estimate, String measured) {
+    return 'HTTP estimate $estimate. Full GET time $measured';
+  }
 
   @override
   String get methodHead => 'HEAD';
@@ -5782,6 +6001,59 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wizardSource => 'Edit source';
+
+  @override
+  String get manualTransport => 'Transport settings';
+
+  @override
+  String get manualTransportIntro =>
+      'Choose an outbound by its position in the JSON. Only existing transport options are shown. Changes stay in the draft until you review and save.';
+
+  @override
+  String manualTransportTcp(int index) {
+    return 'Outbound $index · TCP fragmentation';
+  }
+
+  @override
+  String manualTransportUdp(int index) {
+    return 'Outbound $index · UDP noise';
+  }
+
+  @override
+  String get manualTransportRange =>
+      'Enter a number or a range separated by a hyphen. Leave an unset field empty to keep it unchanged.';
+
+  @override
+  String get manualSplitLimit => 'Maximum parts (1–256)';
+
+  @override
+  String get manualNoiseDelay => 'Delay in ms (0–1000)';
+
+  @override
+  String get manualNoiseReset => 'Reset interval in seconds (1–86400)';
+
+  @override
+  String get manualNoiseHint =>
+      'Only timing can be changed. Packet contents and the number of entries stay as configured.';
+
+  @override
+  String get manualTransportOther =>
+      'Only single TCP fragment settings for TLS and timing for a single numeric UDP noise entry in FinalMask can be edited here. Other entries stay unchanged.';
+
+  @override
+  String get manualTransportUnchanged =>
+      'No changes yet. Edit a value or cancel.';
+
+  @override
+  String get manualTransportInvalid =>
+      'Check the limits. Enter whole numbers in ascending order without spaces.';
+
+  @override
+  String get manualTransportUnset => 'Not set';
+
+  @override
+  String get manualTransportBound =>
+      'The routing rules may use this server. Check the linked routing profiles before editing. Nothing was saved.';
 
   @override
   String get wizardSourceHint =>

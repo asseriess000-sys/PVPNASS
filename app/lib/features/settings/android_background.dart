@@ -378,7 +378,7 @@ class _Readings extends StatelessWidget {
         card([
           if (sampled != null)
             Text(
-              '${l.backgroundSampled} $sampled',
+              [l.backgroundSampled, sampled].join(' '),
               key: const Key('background-sampled'),
               style: muted,
             ),

@@ -76,7 +76,7 @@ Future<void> exportNode(
     builder: (ctx) => ExpiringNodeView(
       child: SurfaceAlert(
         title: Text(title),
-        content: Text('${l.linkPrivate}\n\n$warning'),
+        content: Text([l.linkPrivate, warning].join('\n\n')),
         actions: [
           TextButton(
             key: const Key('node-export-cancel'),

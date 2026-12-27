@@ -8,14 +8,40 @@ import 'package:pvpnass/domain/settings/app_preferences.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/theme_studio.dart';
+import 'package:pvpnass/features/settings/android_settings_group.dart';
+import 'package:pvpnass/features/settings/android_theme_picker.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/choice_strip.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
+Map<LanguagePreference, String> _languages(AppLocalizations l) => {
+  LanguagePreference.system: l.languageSystem,
+  LanguagePreference.russian: l.languageRussian,
+  LanguagePreference.english: l.languageEnglish,
+};
+
+Map<ThemePreference, String> _themes(AppLocalizations l) => {
+  ThemePreference.dark: l.themeDark,
+  ThemePreference.light: l.themeLight,
+  ThemePreference.system: l.themeSystem,
+  ThemePreference.scheduled: l.themeDayCycle,
+};
+
+String appearanceSummary(AppLocalizations l, AppPreferences prefs) {
+  final language = prefs.language == LanguagePreference.system
+      ? l.localeName.startsWith('ru')
+            ? l.languageRussian
+            : l.languageEnglish
+      : _languages(l)[prefs.language];
+  return [_themes(l)[prefs.theme], language].join(' · ');
+}
+
 class AppearanceSettings extends ConsumerWidget {
-  const AppearanceSettings({super.key});
+  const AppearanceSettings({this.grouped = false, super.key});
+
+  final bool grouped;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -32,90 +58,142 @@ class AppearanceSettings extends ConsumerWidget {
         child: Text(label, style: theme.textTheme.titleMedium),
       ),
     );
+    final language = ChoiceStrip<LanguagePreference>(
+      key: const Key('language-selector'),
+      selected: prefs.language,
+      options: _languages(l),
+      onChanged: controller.setLanguage,
+    );
+    Future<void> setTransparency(bool v) async {
+      try {
+        await ref
+            .read(appDatabaseProvider)
+            .settingsDao
+            .put('ui.reduceTransparency', v ? 'on' : 'off');
+      } on Object {
+        if (context.mounted) {
+          notice(context, l.storageFailed, kind: NoticeKind.error);
+        }
+      }
+    }
+
+    final transparency = OptionHelp(
+      title: l.reduceTransparency,
+      message: l.opaqueSurfaceHelp,
+      child: grouped
+          ? AndroidSettingsSwitch(
+              key: const Key('reduce-transparency'),
+              title: l.reduceTransparency,
+              value: reduced,
+              onChanged: setTransparency,
+            )
+          : SwitchListTile(
+              key: const Key('reduce-transparency'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l.reduceTransparency),
+              value: reduced,
+              onChanged: setTransparency,
+            ),
+    );
+    void openStudio() {
+      Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const ThemeStudio()));
+    }
+
+    final studio = OptionHelp(
+      title: l.themeStudio,
+      message: l.appearanceStudioHelp,
+      child: grouped
+          ? ListTile(
+              key: const Key('open-studio'),
+              leading: Icon(
+                Icons.palette_outlined,
+                color: theme.colorScheme.secondary,
+              ),
+              minLeadingWidth: 24,
+              title: Text(l.themeStudio),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: openStudio,
+            )
+          : FilledButton.icon(
+              key: const Key('open-studio'),
+              style: FilledButton.styleFrom(
+                shape: const StadiumBorder(),
+                minimumSize: const Size(0, 48),
+              ),
+              onPressed: openStudio,
+              icon: const Icon(Icons.palette_outlined),
+              label: Text(l.themeStudio, textAlign: TextAlign.center),
+            ),
+    );
+    if (grouped) {
+      Widget choices(String title, String help, Widget control) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 16),
+            child: heading(title, help),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: control,
+          ),
+        ],
+      );
+      return AndroidSettingsRows(
+        children: [
+          choices(
+            l.settingsTheme,
+            l.appearanceBrightnessHelp,
+            AndroidThemePicker(
+              key: const Key('theme-selector'),
+              options: _themes(l),
+              selected: prefs.theme,
+              onChanged: controller.setTheme,
+            ),
+          ),
+          if (prefs.theme == ThemePreference.scheduled)
+            const _DayTimes(grouped: true),
+          studio,
+          choices(l.settingsLanguage, l.appearanceLanguageHelp, language),
+          transparency,
+        ],
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           heading(l.settingsLanguage, l.appearanceLanguageHelp),
-          ChoiceStrip<LanguagePreference>(
-            key: const Key('language-selector'),
-            selected: prefs.language,
-            options: {
-              LanguagePreference.system: l.languageSystem,
-              LanguagePreference.russian: l.languageRussian,
-              LanguagePreference.english: l.languageEnglish,
-            },
-            onChanged: controller.setLanguage,
-          ),
+          language,
           const SizedBox(height: PvSpace.sm),
           heading(l.settingsTheme, l.appearanceBrightnessHelp),
           ChoiceStrip<ThemePreference>(
             key: const Key('theme-selector'),
             selected: prefs.theme,
-            options: {
-              ThemePreference.dark: l.themeDark,
-              ThemePreference.light: l.themeLight,
-              ThemePreference.system: l.themeSystem,
-              ThemePreference.scheduled: l.themeDayCycle,
-            },
+            options: _themes(l),
             onChanged: controller.setTheme,
           ),
           if (prefs.theme == ThemePreference.scheduled) const _DayTimes(),
           const SizedBox(height: PvSpace.md),
-          OptionHelp(
-            title: l.themeStudio,
-            message: l.appearanceStudioHelp,
-            child: FilledButton.icon(
-              key: const Key('open-studio'),
-              style: FilledButton.styleFrom(
-                shape: const StadiumBorder(),
-                minimumSize: const Size(0, 48),
-              ),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ThemeStudio()),
-              ),
-              icon: const Icon(Icons.palette_outlined),
-              label: Text(l.themeStudio, textAlign: TextAlign.center),
-            ),
-          ),
+          studio,
           const SizedBox(height: PvSpace.sm),
-          OptionHelp(
-            title: l.reduceTransparency,
-            message: l.opaqueSurfaceHelp,
-            child: SwitchListTile(
-              key: const Key('reduce-transparency'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(l.reduceTransparency),
-              value: reduced,
-              onChanged: (v) async {
-                try {
-                  await ref
-                      .read(appDatabaseProvider)
-                      .settingsDao
-                      .put('ui.reduceTransparency', v ? 'on' : 'off');
-                } on Object {
-                  if (context.mounted) {
-                    notice(context, l.storageFailed, kind: NoticeKind.error);
-                  }
-                }
-              },
-            ),
-          ),
-          const _ResetAppearance(),
+          transparency,
+          const ResetAppearance(),
         ],
       ),
     );
   }
 }
 
-class _ResetAppearance extends ConsumerStatefulWidget {
-  const _ResetAppearance();
+class ResetAppearance extends ConsumerStatefulWidget {
+  const ResetAppearance({super.key});
   @override
-  ConsumerState<_ResetAppearance> createState() => _ResetAppearanceState();
+  ConsumerState<ResetAppearance> createState() => _ResetAppearanceState();
 }
 
-class _ResetAppearanceState extends ConsumerState<_ResetAppearance> {
+class _ResetAppearanceState extends ConsumerState<ResetAppearance> {
   bool _busy = false;
 
   Future<void> _confirm() async {
@@ -173,7 +251,9 @@ class _ResetAppearanceState extends ConsumerState<_ResetAppearance> {
 }
 
 class _DayTimes extends ConsumerWidget {
-  const _DayTimes();
+  const _DayTimes({this.grouped = false});
+
+  final bool grouped;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
@@ -186,7 +266,7 @@ class _DayTimes extends ConsumerWidget {
         title: day ? l.dayStartAt : l.nightStartAt,
         message: l.appearanceScheduleHelp,
         child: ListTile(
-          contentPadding: EdgeInsets.zero,
+          contentPadding: grouped ? null : EdgeInsets.zero,
           title: Text(day ? l.dayStartAt : l.nightStartAt),
           subtitle: Text(
             time.format(context),
@@ -259,9 +339,15 @@ class _DayTimes extends ConsumerWidget {
 }
 
 class FontScale extends StatefulWidget {
-  const FontScale({required this.value, required this.save, super.key});
+  const FontScale({
+    required this.value,
+    required this.save,
+    this.grouped = false,
+    super.key,
+  });
   final int value;
   final ValueChanged<int> save;
+  final bool grouped;
   @override
   State<FontScale> createState() => _FontScaleState();
 }
@@ -278,7 +364,9 @@ class _FontScaleState extends State<FontScale> {
     }
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+      padding: widget.grouped
+          ? const EdgeInsets.fromLTRB(16, 4, 0, 12)
+          : const EdgeInsets.fromLTRB(14, 12, 14, 10),
       child: Column(
         children: [
           OptionHelp(
@@ -289,35 +377,41 @@ class _FontScaleState extends State<FontScale> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
-          Row(
-            children: [
-              IconButton(
-                tooltip: l.smallerText,
-                onPressed: current <= 85 ? null : () => commit(current - 5),
-                icon: const Icon(Icons.remove_rounded),
-              ),
-              Expanded(
-                child: Slider(
-                  min: 85,
-                  max: 130,
-                  divisions: 9,
-                  value: current.toDouble(),
-                  semanticFormatterCallback: (v) => l.scalePercent(v.round()),
-                  onChanged: (v) => setState(() => preview = v.round()),
-                  onChangeEnd: (v) => commit(v.round()),
+          Padding(
+            padding: EdgeInsetsDirectional.only(end: widget.grouped ? 16 : 0),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: l.smallerText,
+                  onPressed: current <= 85 ? null : () => commit(current - 5),
+                  icon: const Icon(Icons.remove_rounded),
                 ),
-              ),
-              IconButton(
-                tooltip: l.largerText,
-                onPressed: current >= 130 ? null : () => commit(current + 5),
-                icon: const Icon(Icons.add_rounded),
-              ),
-            ],
+                Expanded(
+                  child: Slider(
+                    min: 85,
+                    max: 130,
+                    divisions: 9,
+                    value: current.toDouble(),
+                    semanticFormatterCallback: (v) => l.scalePercent(v.round()),
+                    onChanged: (v) => setState(() => preview = v.round()),
+                    onChangeEnd: (v) => commit(v.round()),
+                  ),
+                ),
+                IconButton(
+                  tooltip: l.largerText,
+                  onPressed: current >= 130 ? null : () => commit(current + 5),
+                  icon: const Icon(Icons.add_rounded),
+                ),
+              ],
+            ),
           ),
-          Text(
-            l.sampleScale,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 16 * current / widget.value),
+          Padding(
+            padding: EdgeInsetsDirectional.only(end: widget.grouped ? 16 : 0),
+            child: Text(
+              l.sampleScale,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16 * current / widget.value),
+            ),
           ),
         ],
       ),

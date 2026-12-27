@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,9 +20,11 @@ import 'package:pvpnass/ui/widgets/glow_background.dart';
 
 class _Android implements AndroidVpnEngine {
   @override
-  VpnSession get current => const VpnSession(VpnPhase.disconnected);
+  VpnSession current = const VpnSession(VpnPhase.disconnected);
   @override
-  Stream<VpnSession> get changes => const Stream.empty();
+  Stream<VpnSession> changes = const Stream.empty();
+  @override
+  String sessionMode = 'android';
   @override
   Map<String, String> get device => const {'sdk': '35'};
   @override
@@ -53,7 +57,12 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<void> start(WidgetTester t, {bool compact = false}) async {
+  Future<void> start(
+    WidgetTester t, {
+    bool compact = false,
+    _Android? engine,
+    Future<Object?> Function(MethodCall)? protection,
+  }) async {
     t.view
       ..devicePixelRatio = 1
       ..physicalSize = compact ? const Size(320, 568) : const Size(410, 840);
@@ -65,6 +74,8 @@ void main() {
     final messenger = t.binding.defaultBinaryMessenger
       ..setMockMethodCallHandler(AndroidVpnEngine.channel, (call) async {
         calls.add(call.method);
+        if (call.method == 'appProtection') return await protection!(call);
+        if (call.method == 'vpnSettings') return true;
         if (call.method == 'clearProfile') {
           if (failSave) throw PlatformException(code: 'save');
           return null;
@@ -91,6 +102,7 @@ void main() {
       ProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
+          if (engine != null) vpnEngineProvider.overrideWithValue(engine),
           routingOnlineProvider.overrideWithValue(true),
           routingRequestProvider.overrideWithValue(() => download),
         ],
@@ -120,6 +132,196 @@ void main() {
       }
     });
   }
+
+  const active = VpnSession(VpnPhase.connected, nodeId: 7);
+  const checkProtection = Key('android-app-protection');
+  const report = <String, Object>{
+    'mode': 'deny',
+    'count': 1,
+    'sameSelection': false,
+    'alwaysOn': true,
+    'lockdown': true,
+  };
+
+  testPicker('a draft never substitutes for the active Android policy', (
+    t,
+  ) async {
+    await db.settingsDao.put('android.mode', 'deny');
+    await db.settingsDao.put('android.apps', 'test.first');
+    final requests = <Object?>[];
+    await start(
+      t,
+      engine: _Android()..current = active,
+      protection: (call) async {
+        requests.add(call.arguments);
+        return report;
+      },
+    );
+    expect(find.text(l.androidAppsOutsideSelected), findsOneWidget);
+    await tap(t, find.text('First'));
+    await tap(t, find.text('Second'));
+    await tap(t, find.byKey(checkProtection));
+    expect(requests, [
+      {
+        'mode': 'deny',
+        'packages': ['test.second'],
+        'node': 7,
+      },
+    ]);
+    expect(find.text('${l.androidExcept} · 1'), findsOneWidget);
+    expect(find.byKey(const Key('app-policy-changed')), findsOneWidget);
+    expect(find.text(l.androidProtectionLocked), findsOneWidget);
+    expect(find.text(l.androidProtectionWarning), findsOneWidget);
+    expect(await db.settingsDao.get('android.apps'), 'test.first');
+    expect(calls, ['apps', 'appProtection']);
+  });
+
+  testPicker(
+    'refresh after Android settings discards old lockdown and a late reply',
+    (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final events = StreamController<VpnSession>.broadcast();
+      addTearDown(events.close);
+      final engine = _Android()
+        ..current = active
+        ..changes = events.stream;
+      final pending = Completer<Object?>();
+      var reads = 0;
+      await start(
+        t,
+        engine: engine,
+        protection: (call) async {
+          expect(call.arguments, {
+            'mode': 'all',
+            'packages': <String>[],
+            'node': 7,
+          });
+          return switch (++reads) {
+            1 => report,
+            2 => {...report, 'lockdown': false},
+            _ => pending.future,
+          };
+        },
+      );
+      await tap(t, find.byKey(checkProtection));
+      expect(find.text(l.androidProtectionLocked), findsOneWidget);
+      await tap(t, find.text(l.sysVpn));
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.text(l.androidProtectionAlways), findsOneWidget);
+      expect(find.text(l.androidProtectionLocked), findsNothing);
+      await t.tap(find.text(l.refreshAction));
+      await t.pump();
+      expect(find.text(l.androidProtectionAlways), findsNothing);
+      engine.current = const VpnSession(VpnPhase.disconnecting);
+      events.add(engine.current);
+      await t.pump();
+      pending.complete(report);
+      await t.pumpAndSettle();
+      expect(find.text(l.androidProtectionUnknown), findsOneWidget);
+      expect(find.text(l.androidProtectionLocked), findsNothing);
+      expect(calls, [
+        'appProtection',
+        'vpnSettings',
+        'appProtection',
+        'appProtection',
+      ]);
+    },
+  );
+
+  testPicker('proxy-only mode leaves protection unknown in a compact dialog', (
+    t,
+  ) async {
+    await db.settingsDao.put('android.mode', 'allow');
+    await start(
+      t,
+      compact: true,
+      engine: _Android()
+        ..current = active
+        ..sessionMode = 'proxyOnly',
+    );
+    expect(find.text(l.androidAppsOutsideOthers), findsOneWidget);
+    await tap(t, find.byKey(checkProtection));
+    expect(find.text(l.androidProtectionUnknown), findsOneWidget);
+    await tap(t, find.text(l.sysVpn));
+    expect(calls, ['apps', 'vpnSettings']);
+    expect(t.takeException(), isNull);
+  });
+
+  testPicker(
+    'a disconnected picker allows system settings without reading the service',
+    (t) async {
+      await start(t, engine: _Android());
+      await tap(t, find.byKey(checkProtection));
+      expect(find.text(l.androidAppsNoSession), findsOneWidget);
+      expect(find.text(l.androidAppsLockHint), findsOneWidget);
+      await tap(t, find.text(l.refreshAction));
+      await tap(t, find.text(l.sysVpn));
+      expect(calls, ['vpnSettings']);
+    },
+  );
+
+  testPicker(
+    'all ignores saved exclusions and old Android never inherits system protection',
+    (t) async {
+      await db.settingsDao.put('android.mode', 'all');
+      await db.settingsDao.put('android.apps', 'test.first');
+      await start(
+        t,
+        engine: _Android()..current = active,
+        protection: (call) async {
+          expect(call.arguments, {
+            'mode': 'all',
+            'packages': <String>[],
+            'node': 7,
+          });
+          return {
+            'mode': 'all',
+            'count': 0,
+            'sameSelection': true,
+            'alwaysOn': null,
+            'lockdown': null,
+          };
+        },
+      );
+      await tap(t, find.byKey(checkProtection));
+      expect(find.text(l.androidAppsActive), findsOneWidget);
+      expect(find.text(l.androidAppsMatched), findsOneWidget);
+      expect(find.text(l.androidAppsShared), findsOneWidget);
+      expect(find.text(l.androidProtectionUnknown), findsOneWidget);
+      expect(find.text(l.androidProtectionWarning), findsNothing);
+      expect(calls, ['appProtection']);
+      expect(await db.settingsDao.get('android.apps'), 'test.first');
+    },
+  );
+
+  testPicker('missing, corrupt or inconsistent policy cannot imply lockdown', (
+    t,
+  ) async {
+    final replies = <Object?>[
+      null,
+      {...report, 'mode': 'proxy'},
+      {...report, 'mode': 'allow', 'count': 0},
+      {...report, 'count': '1'},
+      {...report, 'sameSelection': true},
+      {...report, 'alwaysOn': false},
+      {...report, 'lockdown': null},
+      {...report, 'alwaysOn': false, 'lockdown': false},
+    ];
+    await start(
+      t,
+      engine: _Android()..current = active,
+      protection: (_) async => replies.removeAt(0),
+    );
+    await tap(t, find.byKey(checkProtection));
+    while (replies.isNotEmpty) {
+      expect(find.text(l.androidProtectionUnknown), findsOneWidget);
+      expect(find.text(l.androidProtectionLocked), findsNothing);
+      await tap(t, find.text(l.refreshAction));
+    }
+    expect(find.text(l.androidProtectionOff), findsOneWidget);
+  });
 
   testPicker(
     'import starts with a draft, respects the current VPN mode and confirms changes',

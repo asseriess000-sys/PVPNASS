@@ -83,6 +83,62 @@ final class AndroidReserveProfiles {
   }
 }
 
+/// Существует лишь с момента отдельного согласия до закрытия страницы.
+/// Во время проверки через канал передаются номера сеанса и встроенного
+/// сервиса. Внешний адрес, профиль и данные подписки туда не попадают.
+final class AndroidReserveCheck {
+  AndroidReserveCheck({required this.options, required this.allowed});
+
+  final ProbeOptions options;
+  final Future<bool> Function() allowed;
+  static int _next = 0;
+  final int _id = ++_next;
+  bool _cancelled = false;
+  bool _started = false;
+  String outcome = 'unknown';
+
+  Future<bool> _inspect(AndroidReserveAnchor anchor, int target) async {
+    if (_started ||
+        _cancelled ||
+        !ProbeSettings.services.contains(options.service)) {
+      return false;
+    }
+    _started = true;
+    final verdict = await AndroidVpnEngine.channel
+        .invokeMethod<String>('reserveCheck', {
+          'id': _id,
+          'source': anchor.source,
+          'target': target,
+          'session': anchor.session,
+          'epoch': anchor.epoch,
+          'revision': anchor.revision,
+          'service': options.service,
+          'timeout': options.timeout,
+          'confirmed': true,
+        })
+        .timeout(Duration(seconds: 20 + 2 * options.timeout));
+    if (_cancelled) {
+      outcome = 'cancelled';
+      return false;
+    }
+    outcome = verdict ?? 'unknown';
+    return outcome == 'verified';
+  }
+
+  Future<void> cancel() async {
+    if (_cancelled) return;
+    _cancelled = true;
+    if (!_started) return;
+    try {
+      await AndroidVpnEngine.channel
+          .invokeMethod<void>('cancelReserveCheck', _id)
+          .timeout(const Duration(seconds: 2));
+    } on Object {
+      // Даже при потере канала не отправляем команду на переключение.
+    }
+  }
+}
+
 extension AndroidSessionSwitch on AndroidVpnEngine {
   Future<VpnError?> armSessionSwitch({
     required AndroidReserveAnchor anchor,
@@ -91,6 +147,7 @@ extension AndroidSessionSwitch on AndroidVpnEngine {
     required AndroidReserveProfiles profiles,
     required int wifiMinutes,
     required bool recover,
+    AndroidReserveCheck? check,
   }) async {
     final sub = source.subscriptionId;
     final serial = _serial;
@@ -112,12 +169,14 @@ extension AndroidSessionSwitch on AndroidVpnEngine {
         anchor.revision < 0 ||
         wifiMinutes < 0 ||
         wifiMinutes > 20 ||
-        (!recover && wifiMinutes == 0)) {
+        (check == null
+            ? !recover && wifiMinutes == 0
+            : recover || wifiMinutes != 0)) {
       return VpnError.selectionChanged;
     }
     try {
       int? expiration;
-      final request = await _request(
+      Future<Map<String, Object?>> prepare() => _request(
         target.id,
         stillSelected: () async {
           // Эта сверка происходит внутри транзакции сборки конфигурации, после
@@ -145,10 +204,30 @@ extension AndroidSessionSwitch on AndroidVpnEngine {
               .any((r) => r.id == target.id && _source(r) == _source(target));
         },
       );
+      final request = await prepare();
       if (!active() || request['profile'] != profiles.usesJson(target)) {
         return VpnError.selectionChanged;
       }
       if (request['mode'] == 'proxy') return VpnError.networkConflict;
+      if (check != null) {
+        if (!await check.allowed() || check._cancelled || !active()) {
+          return VpnError.selectionChanged;
+        }
+        if (!await check._inspect(anchor, target.id)) return null;
+        // За время проверки могли поменяться настройки, срок, группа
+        // выходов или сам JSON под тем же названием. Повторяем сборку.
+        final expires = expiration;
+        final latest = await prepare();
+        String identity(Map<String, Object?> value) =>
+            jsonEncode({...value}..remove('delay'));
+        if (expires != expiration ||
+            identity(latest) != identity(request) ||
+            !await check.allowed() ||
+            check._cancelled ||
+            !active()) {
+          return VpnError.selectionChanged;
+        }
+      }
       final error = await AndroidVpnEngine.channel
           .invokeMethod<String>('armSessionSwitch', {
             ...request,
@@ -159,6 +238,7 @@ extension AndroidSessionSwitch on AndroidVpnEngine {
             'wifiMinutes': wifiMinutes,
             'recover': recover,
             'planExpires': expiration ?? 0,
+            if (check != null) 'reserveProof': check._id,
           })
           .timeout(const Duration(seconds: 20));
       if (error == null) return null;
@@ -170,6 +250,8 @@ extension AndroidSessionSwitch on AndroidVpnEngine {
       return VpnError.unsupportedProfile;
     } on Object {
       return VpnError.switchUnconfirmed;
+    } finally {
+      await check?.cancel();
     }
   }
 

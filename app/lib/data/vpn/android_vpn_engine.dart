@@ -18,6 +18,7 @@ import 'package:pvpnass/data/vpn/android_dns_plan.dart';
 import 'package:pvpnass/data/vpn/android_proxy.dart';
 import 'package:pvpnass/data/vpn/android_runtime.dart';
 import 'package:pvpnass/data/vpn/endpoint_probe.dart';
+import 'package:pvpnass/data/vpn/server_switch.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/data/xray/xray_config_builder.dart';
 import 'package:pvpnass/domain/config/site_selector.dart';
@@ -362,7 +363,7 @@ class _ProfileFailure implements Exception {
   final VpnError error;
 }
 
-class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
+class AndroidVpnEngine implements SessionEngine, GuardedServerSwitch {
   AndroidVpnEngine._(this.db, this.device, this.onTransition);
   final void Function(VpnSession)? onTransition;
   static const channel = MethodChannel('pvpnass/vpn');
@@ -395,7 +396,13 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
     final profiles = AndroidProfileWatch();
     engine._rows = db.serverNodesDao.watchAll().listen((rows) {
       final ids = profiles.retain(rows);
-      if (ids != null) unawaited(channel.invokeMethod<void>('retain', ids));
+      if (ids != null) {
+        if (engine._estimates.isNotEmpty) {
+          final retained = ids.toSet();
+          engine._estimates.removeWhere((id, _) => !retained.contains(id));
+        }
+        unawaited(channel.invokeMethod<void>('retain', ids));
+      }
     });
     return engine;
   }
@@ -426,6 +433,7 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
     }
     if (event['pathChanged'] == true) {
       _firstReply.reset();
+      _estimates.clear();
       _invalidateProbes();
       _paths.add(_probe);
       unawaited(db.serverNodesDao.clearDelays().catchError((Object _) {}));
@@ -515,9 +523,85 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
   @override
   void connect(int nodeId) => unawaited(_connect(nodeId, null));
 
+  /// Команда относится к тому серверу, который пользователь видел на
+  /// экране. Подписка могла уже заменить ссылку на JSON до нового кадра.
+  void connectSelected(
+    ServerNodeRow shown, {
+    Future<bool> Function()? stillConfirmed,
+  }) {
+    unawaited(
+      _connect(
+        shown.id,
+        null,
+        stillSelected: () async {
+          final selected = await db.settingsDao.get(
+            SubscriptionRepository.selectedNodeKey,
+          );
+          if (selected != shown.id.toString()) return false;
+          final current = await db.serverNodesDao.byId(shown.id);
+          return current != null &&
+              _source(current) == _source(shown) &&
+              (stillConfirmed == null || await stillConfirmed());
+        },
+      ),
+    );
+  }
+
+  /// После подтверждения восстановления и до ответа Android о MTU
+  /// снимок установки тоже может устареть.
+  Future<void> resumeConfirmed(
+    int nodeId, {
+    required int? stopEpoch,
+    required Future<bool> Function() stillSelected,
+  }) async {
+    if (stopEpoch != null &&
+        (stopEpoch != _stopEpoch || current.phase != VpnPhase.disconnected)) {
+      return;
+    }
+    await _connect(nodeId, null, stillSelected: stillSelected);
+  }
+
   @override
-  void connectForSwitch(int nodeId, int stopEpoch) {
-    if (stopEpoch == _stopEpoch) unawaited(_connect(nodeId, stopEpoch));
+  Future<Map<int, SwitchGuard>> proxyGuards(Set<int> nodes) => db.transaction(
+    () async {
+      // Снимок нужен до validate и закрытия портов. Повторный запуск и
+      // возврат сравнивают ту же строку даже после замены подписки под её id.
+      final rows = await (db.select(
+        db.serverNodes,
+      )..where((row) => row.id.isIn(nodes))).get();
+      final prefs = await db.settingsDao.all();
+      final guards = <int, SwitchGuard>{};
+      for (final row in rows) {
+        if (row.kind != NodeRows.kindServer || row.address == 'demo.invalid') {
+          continue;
+        }
+        final expected = _source(row);
+        final policy = _policy(
+          ProviderOptions.effective(prefs, row.subscriptionId),
+        );
+        guards[row.id] = () async {
+          final latest = await db.serverNodesDao.byId(row.id);
+          if (latest == null || _source(latest) != expected) return false;
+          final options = ProviderOptions.effective(
+            await db.settingsDao.all(),
+            latest.subscriptionId,
+          );
+          return mapEquals(policy, _policy(options));
+        };
+      }
+      return guards;
+    },
+  );
+
+  @override
+  void connectForSwitch(
+    int nodeId,
+    int stopEpoch, {
+    SwitchGuard? stillSelected,
+  }) {
+    if (stopEpoch == _stopEpoch) {
+      unawaited(_connect(nodeId, stopEpoch, stillSelected: stillSelected));
+    }
   }
 
   /// Запуск приложения не отменяет ручную остановку, пока читалась база.
@@ -542,6 +626,9 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
       }
       final row = await db.serverNodesDao.byId(nodeId);
       return row != null &&
+          row.kind == NodeRows.kindServer &&
+          row.address != 'demo.invalid' &&
+          NodeRows.toNode(row)?.isSupported == true &&
           ProviderOptions.effective(
                 settings,
                 row.subscriptionId,
@@ -764,6 +851,7 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
     int id,
     int epoch, {
     required bool restore,
+    SwitchGuard? stillSelected,
   }) async {
     final previous = current.nodeId;
     final session = _sessionSeq;
@@ -788,7 +876,10 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
     // stop/connect даже при ошибке канала или неясном результате.
     final Map<String, Object?> request;
     try {
-      request = await _request(id).timeout(const Duration(seconds: 4));
+      request = await _request(
+        id,
+        stillSelected: stillSelected,
+      ).timeout(const Duration(seconds: 4));
     } on _ProfileFailure catch (failure) {
       return failure.error;
     } on TimeoutException {
@@ -801,6 +892,7 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
     bool confirmed() =>
         current.phase == VpnPhase.connected &&
         current.nodeId == id &&
+        (profileRules == null || profileRules == request['profile']) &&
         (_sessionSeq ?? 0) > session;
     try {
       final reply = await channel
@@ -847,14 +939,22 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
     int epoch,
     Future<bool> Function()? stillSelected,
   ) async {
+    // Пока читались настройки и MTU, Android мог сам начать подключение
+    // того же узла. Это уже другая команда, даже если id и фаза совпали.
+    final event = _eventSeq;
+    bool pending() =>
+        serial == _serial &&
+        epoch == _stopEpoch &&
+        !_stream.isClosed &&
+        event == _eventSeq &&
+        current.phase == VpnPhase.connecting &&
+        current.nodeId == id;
     var failure = VpnError.unsupportedProfile;
+    var prepared = false;
     try {
       final request = await _request(id, stillSelected: stillSelected);
-      if (serial != _serial || epoch != _stopEpoch || _stream.isClosed) return;
-      if (stillSelected != null &&
-          (current.phase != VpnPhase.connecting || current.nodeId != id)) {
-        return;
-      }
+      prepared = true;
+      if (!pending()) return;
       if (_switchingProxy && request['mode'] != 'proxy') {
         throw const _ProfileFailure(VpnError.networkConflict);
       }
@@ -863,16 +963,30 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
       await channel.invokeMethod<void>('connect', request);
     } on Object catch (e) {
       if (e is _ProfileFailure) failure = e.error;
-      // Нативный ответ о подключении мог обогнать ошибку канала команд.
-      if (serial == _serial &&
-          current.phase == VpnPhase.connecting &&
-          current.nodeId == id) {
-        if (stillSelected != null && failure == VpnError.selectionChanged) {
-          _emit(const VpnSession(VpnPhase.disconnected));
+      if (!pending()) return;
+      if (!prepared && stillSelected != null) {
+        // Удалённая или уже изменённая строка может не пройти даже разбор.
+        // В этом случае до финальной сверки внутри _request дело не дошло.
+        var stale = failure == VpnError.selectionChanged;
+        if (!stale) {
+          try {
+            stale = !await stillSelected();
+          } on Object {
+            stale = true;
+          }
+          if (!pending()) return;
+        }
+        if (stale) {
+          _emit(
+            _switchingProxy
+                ? UnsentProxyStart(id)
+                : const VpnSession(VpnPhase.disconnected),
+          );
           return;
         }
-        _emit(VpnSession(VpnPhase.error, nodeId: id, error: failure));
       }
+      // После отправки команды приоритет всегда у свежего ответа Android.
+      _emit(VpnSession(VpnPhase.error, nodeId: id, error: failure));
     }
   }
 
@@ -915,6 +1029,22 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
   }
 
   final _direct = <EndpointProbe>{};
+  // В БД остаётся полное время ответа. Короткая метка нужна только до
+  // перезапуска, чтобы чужой или старый замер не стал оценкой задним числом.
+  // Drift хранит дату замера с точностью до секунды.
+  final _estimates =
+      <int, ({int? source, int generation, int second, int ms})>{};
+
+  bool isHttpEstimate(ServerNodeRow row) {
+    final mark = _estimates[row.id];
+    return mark != null &&
+        row.subscriptionId == mark.source &&
+        row.lastDelayMs == mark.ms &&
+        row.lastDelayAt != null &&
+        row.lastDelayAt!.millisecondsSinceEpoch ~/ 1000 == mark.second &&
+        db.serverNodesDao.generation(mark.source) == mark.generation;
+  }
+
   void _invalidateProbes() {
     for (final probe in _direct) {
       probe.cancel();
@@ -940,10 +1070,11 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
     if (node == null || !node.isSupported || row.address == 'demo.invalid') {
       return null;
     }
-    final options = await ProbeSettings.read(
+    final selected = await ProbeSettings.selection(
       db,
       subscriptionId: row.subscriptionId,
     );
+    final options = selected.request;
     if (expired()) return null;
     int? ms;
     try {
@@ -992,23 +1123,36 @@ class AndroidVpnEngine implements SessionEngine, LiveSwitchEngine {
       ms = null;
     }
     if (expired()) return null;
-    return await db.transaction(() async {
-      if (await ProbeSettings.read(db, subscriptionId: row.subscriptionId) !=
-              options ||
+    final savedAt = await db.transaction(() async {
+      if (await ProbeSettings.selection(
+                db,
+                subscriptionId: row.subscriptionId,
+              ) !=
+              selected ||
           expired()) {
         return null;
       }
-      final saved = await db.serverNodesDao.saveMeasuredDelay(
-        row,
-        ms,
-        DateTime.now(),
-      );
-      return saved == 1 ? ms : null;
+      final at = DateTime.now();
+      final saved = await db.serverNodesDao.saveMeasuredDelay(row, ms, at);
+      return saved == 1 ? at : null;
     });
+    if (savedAt == null || expired()) return null;
+    if (selected.estimate && ms != null) {
+      _estimates[row.id] = (
+        source: row.subscriptionId,
+        generation: generation,
+        second: savedAt.millisecondsSinceEpoch ~/ 1000,
+        ms: ms,
+      );
+    } else {
+      _estimates.remove(row.id);
+    }
+    return ms;
   }
 
   Future<void> dispose() async {
     ++_serial;
+    _estimates.clear();
     cancelMeasurements();
     await _eventsSub.cancel();
     await _paths.close();

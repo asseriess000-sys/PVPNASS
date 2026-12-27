@@ -43,6 +43,7 @@ class ConnectionCard extends ConsumerWidget {
     required this.node,
     required this.actions,
     this.quickBar,
+    this.homeList = false,
     this.hasPendingAction = false,
     this.subscription,
     this.openServers,
@@ -56,6 +57,7 @@ class ConnectionCard extends ConsumerWidget {
   });
   final Widget actions;
   final Widget? quickBar;
+  final bool homeList;
   final bool hasPendingAction;
   final VoidCallback? openServers;
   final VoidCallback? pingCurrent;
@@ -84,6 +86,7 @@ class ConnectionCard extends ConsumerWidget {
           session.phase != VpnPhase.error,
       canPing: pingCurrent != null && !testingCurrent,
       testing: testingCurrent,
+      estimated: isEstimatedSample(ref, row),
       overview: true,
       onAction: (action) {
         if (action == NodeAction.ping) {
@@ -195,7 +198,11 @@ class ConnectionCard extends ConsumerWidget {
         notice(context, hint, kind: NoticeKind.error);
         return;
       }
-      engine.connect(row.id);
+      if (engine is AndroidVpnEngine) {
+        engine.connectSelected(row);
+      } else {
+        engine.connect(row.id);
+      }
     }
 
     final repair =
@@ -277,7 +284,8 @@ class ConnectionCard extends ConsumerWidget {
         : compact
         ? (small ? 116.0 : 156.0)
         : 158.0;
-    if (ref.watch(auraProvider) && (!compact || openServers != null)) {
+    if (homeList ||
+        ref.watch(auraProvider) && (!compact || openServers != null)) {
       return _AuraConnection(
         card: this,
         managed: managed,
@@ -590,7 +598,9 @@ class _LiveRatesState extends ConsumerState<_LiveRates> {
 }
 
 class _SessionClock extends ConsumerWidget {
-  const _SessionClock();
+  const _SessionClock({this.size = 32});
+
+  final double size;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.read(vpnEngineProvider).current;
@@ -612,7 +622,7 @@ class _SessionClock extends ConsumerWidget {
       style: clockStyle(
         ref.watch(studioProvider),
         Theme.of(context).textTheme.headlineMedium!,
-        32,
+        size,
       ),
     );
   }
@@ -766,6 +776,7 @@ class _CurrentServer extends ConsumerWidget {
                     child: LatencyIndicator(
                       delay,
                       lastDelayAt: current.lastDelayAt,
+                      estimated: isEstimatedSample(ref, current),
                       subscriptionId: current.subscriptionId,
                       testing: testing,
                       longPress: true,

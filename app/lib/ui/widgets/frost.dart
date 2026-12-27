@@ -434,10 +434,23 @@ class TabEdge extends StatelessWidget {
 }
 
 class PressFeedback extends ConsumerStatefulWidget {
-  const PressFeedback({required this.child, super.key});
+  const PressFeedback({required this.child, this.recessed = false, super.key});
   final Widget child;
+  final bool recessed;
+
+  static double depthOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PressDepth>()?.depth ?? 0;
+
   @override
   ConsumerState<PressFeedback> createState() => _PressFeedbackState();
+}
+
+class _PressDepth extends InheritedWidget {
+  const _PressDepth({required this.depth, required super.child});
+  final double depth;
+
+  @override
+  bool updateShouldNotify(_PressDepth oldWidget) => oldWidget.depth != depth;
 }
 
 class _PressFeedbackState extends ConsumerState<PressFeedback> {
@@ -452,16 +465,29 @@ class _PressFeedbackState extends ConsumerState<PressFeedback> {
         MediaQuery.disableAnimationsOf(context)) {
       return widget.child;
     }
+    final duration = pressing ? PvDurations.press : PvDurations.fast;
+    final curve = pressing ? Curves.easeOutQuad : Curves.easeOutCubic;
     return Listener(
       onPointerDown: (_) => change(true),
       onPointerCancel: (_) => change(false),
       onPointerUp: (_) => change(false),
-      child: AnimatedScale(
-        scale: pressing ? .96 : 1,
-        duration: pressing ? PvDurations.press : PvDurations.fast,
-        curve: pressing ? Curves.easeOutQuad : Curves.easeOutCubic,
-        child: widget.child,
-      ),
+      // На объёмной кнопке движется только клавиша. Её обод и область
+      // попадания остаются неподвижными, даже при отмене жеста.
+      child: widget.recessed
+          ? TweenAnimationBuilder<double>(
+              tween: Tween(end: pressing ? 1 : 0),
+              duration: duration,
+              curve: curve,
+              child: widget.child,
+              builder: (context, depth, child) =>
+                  _PressDepth(depth: depth, child: child!),
+            )
+          : AnimatedScale(
+              scale: pressing ? .96 : 1,
+              duration: duration,
+              curve: curve,
+              child: widget.child,
+            ),
     );
   }
 }

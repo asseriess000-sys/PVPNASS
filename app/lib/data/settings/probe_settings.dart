@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/provider_options.dart';
 
@@ -14,7 +16,13 @@ typedef ProbeOptions = ({
 abstract final class ProbeSettings {
   static const method = 'ping.method';
   static const service = 'ping.service';
+  // Пятый пункт Android меняет только представление полученного GET.
+  // В канал измерений это значение передавать нельзя.
+  static const httpEstimate = 'httpEstimate';
   static const methods = ['GET', 'HEAD', 'TCP', 'ICMP'];
+  static bool validMethod(String value) =>
+      methods.contains(value) ||
+      value == httpEstimate && defaultTargetPlatform == TargetPlatform.android;
   static const services = ['google', 'cloudflare', 'apple'];
   static const modes = ['keepAlive', 'fresh', 'double'];
   static const mode = 'ping.mode';
@@ -52,6 +60,13 @@ abstract final class ProbeSettings {
   static Future<ProbeOptions> read(
     AppDatabase db, {
     int? subscriptionId,
+  }) async => (await selection(db, subscriptionId: subscriptionId)).request;
+
+  /// Снимок для проверки отмены. Переключение между GET и оценкой
+  /// инвалидирует результат даже при одинаковых параметрах запроса.
+  static Future<({ProbeOptions request, bool estimate})> selection(
+    AppDatabase db, {
+    int? subscriptionId,
   }) async {
     // У каждой пробы два чтения. Не загружаем многомегабайтные наборы
     // маршрутов, оформление и параметры соседних подписок.
@@ -72,10 +87,12 @@ abstract final class ProbeSettings {
 
     final target = values[service] ?? '';
     final budget = int.tryParse(values[timeout] ?? '') ?? 10;
-    return (
-      method:
-          methods.where((s) => s == values[method]).firstOrNull ??
-          methods.first,
+    final chosen = values[method];
+    final estimate = chosen == httpEstimate && validMethod(httpEstimate);
+    final request = (
+      method: estimate
+          ? 'GET'
+          : methods.where((s) => s == chosen).firstOrNull ?? methods.first,
       service: services.contains(target) || validTarget(target)
           ? target
           : services.first,
@@ -83,6 +100,7 @@ abstract final class ProbeSettings {
       samples: pick(samples, counts),
       timeout: budget >= 1 && budget <= 20 ? budget : 10,
     );
+    return (request: request, estimate: estimate);
   }
 
   static Future<void> save(AppDatabase db, String key, String value) =>

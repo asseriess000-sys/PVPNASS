@@ -40,6 +40,7 @@ class MainActivity : FlutterActivity() {
     private var initialShare: Intent? = null
     private var networkType: NetworkTypeChannel? = null
     private var geoData: GeoDataChannel? = null
+    private var television: TelevisionChannel? = null
     private var jobs: MethodChannel? = null
     private var paths: ConnectivityManager.NetworkCallback? = null
 
@@ -95,6 +96,21 @@ class MainActivity : FlutterActivity() {
         VpnState.refreshStats?.invoke()
     }
 
+    private var reserveVisible = false
+
+    override fun onResume() {
+        super.onResume()
+        reserveVisible = true
+        television?.onVisible(true)
+    }
+
+    override fun onPause() {
+        reserveVisible = false
+        television?.onVisible(false)
+        ReserveHealth.interrupt()
+        super.onPause()
+    }
+
     override fun onStop() {
         VpnState.windows.stop(windowToken)
         activeCheck.onVisible(false)
@@ -146,6 +162,7 @@ class MainActivity : FlutterActivity() {
         initialShare = null
         networkType = NetworkTypeChannel(this, engine.dartExecutor.binaryMessenger)
         geoData = GeoDataChannel(this, engine.dartExecutor.binaryMessenger)
+        television = TelevisionChannel(engine.dartExecutor.binaryMessenger)
         jobs = SubscriptionJob.attach(applicationContext, engine.dartExecutor.binaryMessenger,
             intent.getBooleanExtra("manual", false))
         // Проверка загрузки JNI без запуска ядра, разрешений или сетевых запросов.
@@ -217,7 +234,18 @@ class MainActivity : FlutterActivity() {
                     val mtu = AndroidPolicy.autoMtu(applicationContext)
                     VpnState.main.post { result.success(mtu) }
                 }
-                "checkActive" -> activeCheck.start(call.arguments, result)
+                "reserveCheck" -> {
+                    if (reserveVisible) ReserveHealth.start(this, call.arguments, result)
+                    else result.success("cancelled")
+                }
+                "cancelReserveCheck" -> {
+                    ReserveHealth.cancel(this, call.arguments)
+                    result.success(null)
+                }
+                "checkActive" -> {
+                    ReserveHealth.interrupt()
+                    activeCheck.start(call.arguments, result)
+                }
                 "cancelActiveCheck" -> {
                     activeCheck.cancel()
                     result.success(null)
@@ -270,6 +298,7 @@ class MainActivity : FlutterActivity() {
                 "proxyAccess" -> result.success(
                     if (VpnState.snapshot["phase"] == "connected") VpnState.proxyAccess else null)
                 "proxyShare", "proxyShareInfo" -> ProxyShare.handle(this, call, result)
+                "appProtection" -> VpnState.readAppPolicy(call.arguments) { result.success(it) }
                 "vpnProtection" -> VpnState.worker.execute {
                     // При недоступной службе или отказе ОС статус неизвестен.
                     val status = runCatching { VpnState.protectionStatus?.invoke() }.getOrNull()
@@ -305,6 +334,7 @@ class MainActivity : FlutterActivity() {
                     val switch = VpnState.switchVpn
                     val deadline = SystemClock.elapsedRealtime() + 15_000
                     if (!validate) {
+                        ReserveHealth.interrupt()
                         VpnState.plans.clear()
                         activeCheck.cancel()
                     }
@@ -361,6 +391,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "stop" -> {
+                    ReserveHealth.interrupt()
                     activeCheck.cancel()
                     val managed = call.argument<Boolean>("managed") == true
                     if (waiting != null || !VpnState.active) {
@@ -373,6 +404,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "clearProfile" -> {
+                    ReserveHealth.interrupt()
                     VpnState.plans.clear()
                     VpnState.worker.execute {
                         LastSession.clear(this)
@@ -401,6 +433,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "retain" -> {
+                    ReserveHealth.interrupt()
                     val ids = (call.arguments as List<*>).map { (it as Number).toLong() }
                     VpnState.plans.retain(ids.toSet())
                     VpnState.worker.execute {
@@ -437,6 +470,7 @@ class MainActivity : FlutterActivity() {
         events = null
     }
     override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        ReserveHealth.cancel(this)
         activeCheck.onVisible(false)
         VpnState.windows.stop(windowToken)
         subscriptionChannel?.detach()
@@ -449,6 +483,8 @@ class MainActivity : FlutterActivity() {
         networkType = null
         geoData?.detach()
         geoData = null
+        television?.detach()
+        television = null
         SubscriptionJob.detach(jobs)
         jobs = null
         ReleaseHttp.detach(this)

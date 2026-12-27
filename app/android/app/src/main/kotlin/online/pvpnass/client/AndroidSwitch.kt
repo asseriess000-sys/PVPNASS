@@ -32,6 +32,31 @@ internal data class TunnelSettings(
         copy(routes = next.routes) == next &&
             routes.includes.toSet() == next.routes.includes.toSet() &&
             routes.excludes.toSet() == next.routes.excludes.toSet()
+
+    // Сравниваем именно список, переданный Builder при открытии VPN.
+    // В ответе нет имён пакетов, UID, адресов или настроек сервера.
+    fun appReport(draft: Map<*, *>, flags: Map<String, Boolean>?): Map<String, Any?>? {
+        val choice = draft["mode"] as? String ?: return null
+        if (choice != "allow" && choice != "deny" && choice != "all") return null
+        val list = draft["packages"] as? List<*> ?: return null
+        if (choice == "all" && list.isNotEmpty()) return null
+        val names = mutableSetOf<String>()
+        for (id in list) if (id !is String || id.isBlank() || !names.add(id)) return null
+        return mapOf(
+            "mode" to mode, "count" to apps.size,
+            "sameSelection" to (choice == mode && names == apps.keys),
+            // Системные параметры могли измениться после открытия VPN.
+            "alwaysOn" to flags?.get("alwaysOn"), "lockdown" to flags?.get("lockdown"),
+        )
+    }
+}
+
+// Статистику Android обновляет часто. В отличие от eventSeq номер сеанса
+// остаётся прежним при обычном изменении счётчиков.
+internal fun appSession(state: Map<String, Any?>, node: Long, epoch: Long, busy: Boolean): Long? {
+    if (busy || node <= 0L || state["node"] != node || state["stopEpoch"] != epoch ||
+        state["phase"] != "connected" || state["error"] != null || state["proxyOnly"] != false) return null
+    return (state["sessionSeq"] as? Long)?.takeIf { it > 0L }
 }
 
 // Выполняется только в очереди службы. Ни смена цели, ни откат не владеют

@@ -463,7 +463,8 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
 
     final method =
         own[ProbeSettings.method] ?? global[ProbeSettings.method] ?? 'GET';
-    final http = method == 'GET' || method == 'HEAD';
+    final estimate = android && method == ProbeSettings.httpEstimate;
+    final http = method == 'GET' || method == 'HEAD' || estimate;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 38),
       children: [
@@ -584,12 +585,20 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
             ],
           ),
           section('ping', Icons.speed_rounded, l.pingSettings, [
-            choice(ProbeSettings.method, l.pingMethod, l.tipPingMethod, {
-              'GET': l.methodGet,
-              'HEAD': l.methodHead,
-              'TCP': l.methodTcp,
-              'ICMP': l.methodIcmp,
-            }, 'GET'),
+            choice(
+              ProbeSettings.method,
+              l.pingMethod,
+              android ? l.tipAndroidPingMethod : l.tipPingMethod,
+              {
+                'GET': l.methodGet,
+                'HEAD': l.methodHead,
+                'TCP': l.methodTcp,
+                'ICMP': l.methodIcmp,
+                if (android) ProbeSettings.httpEstimate: l.methodHttpEstimate,
+              },
+              'GET',
+            ),
+            if (estimate) hint(l.pingEstimateHint),
             if (http) ...[
               choice(
                 ProbeSettings.service,

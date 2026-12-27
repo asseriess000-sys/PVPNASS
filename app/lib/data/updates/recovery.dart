@@ -7,6 +7,7 @@ import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/provider_options.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
+import 'package:pvpnass/data/vpn/connection_label.dart';
 
 /// Сверяем локальные данные до и после обновления. В журнал установки
 /// уходит один отпечаток, без ссылок, имён и содержимого профилей.
@@ -116,6 +117,7 @@ class ReleaseRecovery {
     this.automatic = false,
     this.waiting = false,
     this.node,
+    this.label,
     this.version,
     this.stopEpoch,
     this._sessionSeq,
@@ -127,6 +129,7 @@ class ReleaseRecovery {
   final bool automatic;
   final bool waiting;
   final int? node;
+  final ConnectionLabel? label;
   final String? version;
   final int? stopEpoch;
   final int? _sessionSeq;
@@ -184,12 +187,14 @@ class ReleaseRecovery {
       final previous = await verify(db, {
         'active': true,
         'node': details['node'],
+        if (details.containsKey('profile')) 'profile': details['profile'],
         'beta': details['beta'],
         'fingerprint': details['fingerprint'],
       });
       if (!previous.intact || previous.node == null) return null;
       final offer = ReleaseRecovery._(
         node: previous.node,
+        label: previous.label,
         intact: true,
         fingerprint: previous._fingerprint,
         stopEpoch: epoch,
@@ -227,10 +232,21 @@ class ReleaseRecovery {
             selected == previous
         ? await db.serverNodesDao.byId(previous)
         : null;
+    final model = row == null ? null : NodeRows.toNode(row);
+    // Во время подключения можно сохранить настройки для следующего
+    // запуска. Даже неизменённая с установки база тогда описывает другой
+    // режим маршрутов, чем сессия, которую пользователь разрешил вернуть.
+    final label = row == null || model == null
+        ? null
+        : ConnectionLabel.from(row, settings, parsed: model);
     final eligible =
         row != null &&
         row.address != 'demo.invalid' &&
-        NodeRows.toNode(row)?.isSupported == true;
+        model != null &&
+        model.isSupported &&
+        label != null &&
+        (!receipt.containsKey('profile') ||
+            receipt['profile'] == (label.source == ConnectionSource.profile));
     final restore =
         eligible &&
         installed &&
@@ -245,6 +261,7 @@ class ReleaseRecovery {
       installed: installed,
       intact: intact,
       node: eligible ? row.id : null,
+      label: eligible ? label : null,
       automatic: restore,
       fingerprint: legacy && eligible
           ? await releaseFingerprint(db)

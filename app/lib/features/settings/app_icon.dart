@@ -51,7 +51,7 @@ class _LauncherIconPickerState extends State<LauncherIconPicker> {
     final l = AppLocalizations.of(context);
     final labels = [l.styleIconBase, l.styleIconAurora, l.styleIconMint];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 4, 4, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -60,28 +60,36 @@ class _LauncherIconPickerState extends State<LauncherIconPicker> {
             message: l.styleIconNote,
             style: Theme.of(context).textTheme.titleMedium,
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              for (final (index, label) in labels.indexed)
-                ChoiceChip(
-                  selected: selected == index,
-                  showCheckmark: false,
-                  avatar: index == 0
-                      ? Image.asset('assets/images/logo.png', cacheWidth: 72)
-                      : CustomPaint(
-                          painter: _LauncherBadge(mint: index == 2),
-                          size: const Size.square(24),
-                        ),
-                  label: Text(label),
-                  onSelected: pending ? null : (_) => _read(index),
-                ),
-            ],
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final (index, label) in labels.indexed)
+                  ChoiceChip(
+                    selected: selected == index,
+                    showCheckmark: false,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    avatar: index == 0
+                        ? Image.asset('assets/images/logo.png', cacheWidth: 72)
+                        : CustomPaint(
+                            painter: _LauncherBadge(mint: index == 2),
+                            size: const Size.square(24),
+                          ),
+                    label: Text(label),
+                    onSelected: pending ? null : (_) => _read(index),
+                  ),
+              ],
+            ),
           ),
-          const SizedBox(height: 6),
-          Text(l.styleIconNote, style: Theme.of(context).textTheme.bodySmall),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(top: 8, end: 12),
+            child: Text(
+              l.styleIconNote,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         ],
       ),
     );

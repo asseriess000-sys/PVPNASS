@@ -34,6 +34,7 @@ internal object VpnState {
     // Состояние Android может измениться вне приложения. Плитка при нажатии
     // сверяется с системой ещё раз. После остановки службы результат неизвестен.
     @Volatile var protectionStatus: (() -> Map<String, Boolean>?)? = null
+    @Volatile var appPolicy: (() -> TunnelSettings?)? = null
     @Volatile var background: (() -> Map<String, Boolean?>)? = null
     var reviewNotifications: ((String?) -> Unit)? = null
     @Volatile var alwaysOn: Boolean? = null
@@ -65,6 +66,26 @@ internal object VpnState {
     val active get() = isActivePhase(snapshot["phase"])
     val proxyOnly get() = snapshot.let { it["proxyOnly"] == true && isActivePhase(it["phase"]) }
     @Volatile private var traffic = SessionTraffic()
+
+    // Читаем политику только для открытого пользователем окна. Если VPN
+    // успел смениться или началась остановка, скрываем старый результат.
+    fun readAppPolicy(arguments: Any?, reply: (Map<String, Any?>?) -> Unit) {
+        val draft = arguments as? Map<*, *> ?: return reply(null)
+        val node = (draft["node"] as? Number)?.toLong() ?: return reply(null)
+        val reader = appPolicy ?: return reply(null)
+        fun current() = appSession(snapshot, node, stops.current,
+            pending != null || cleanup.failed || appPolicy !== reader)
+        val session = current() ?: return reply(null)
+        worker.execute {
+            val report = runCatching {
+                if (current() != session) return@runCatching null
+                val policy = reader() ?: return@runCatching null
+                val flags = runCatching { protectionStatus?.invoke() }.getOrNull()
+                policy.appReport(draft, flags)
+            }.getOrNull()
+            main.post { reply(report.takeIf { current() == session }) }
+        }
+    }
 
     fun stop(managed: Boolean) {
         // Либо публикация connected завершилась до остановки, либо служба

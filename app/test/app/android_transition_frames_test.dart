@@ -56,6 +56,7 @@ void main() {
     final engine = RecordingAndroidVpnEngine()..events = events.stream;
     final repository = RejectedRefreshRepository();
     final messenger = tester.binding.defaultBinaryMessenger;
+    var checks = 0;
     for (final channel in [
       AndroidVpnEngine.channel,
       const MethodChannel('pvpnass/preferences'),
@@ -64,6 +65,7 @@ void main() {
       messenger.setMockMethodCallHandler(
         channel,
         (call) async => switch (call.method) {
+          'checkActive' => ++checks == 1 ? -8 : 47,
           'icon' => 0,
           'protect' => true,
           _ => null,
@@ -258,6 +260,43 @@ void main() {
           find.text(l.statusOn),
           phase == VpnPhase.connected ? findsOneWidget : findsNothing,
         );
+        if (phase == VpnPhase.connected) {
+          // Первый ответ не сдвигает кнопку и выбор сервера. Полная
+          // причина раскрывается отдельно по явному нажатию.
+          final initial = tester.view.physicalSize;
+          tester.view.physicalSize = const Size(320, 640);
+          await tester.pumpAndSettle();
+          final check = find.byKey(const Key('check-active'));
+          final details = find.byKey(const Key('active-check-details'));
+          final picker = find.byKey(const Key('server-picker'));
+          final centerY = tester.getCenter(power).dy;
+          final nameY = tester.getCenter(picker).dy;
+          await tester.tap(check);
+          await tester.pumpAndSettle();
+          await snap('03a_failure');
+          expect(details.hitTestable(), findsOneWidget);
+          expect(checks, 1);
+          expect(tester.getCenter(power).dy, closeTo(centerY, 1));
+          expect(tester.getCenter(picker).dy, closeTo(nameY, 1));
+          await tester.tap(details);
+          await tester.pumpAndSettle();
+          await snap('03b_details');
+          expect(
+            tester.widget<Text>(find.text(l.activeCheckNoReply)).maxLines,
+            isNull,
+          );
+          expect(checks, 1);
+          await tester.tap(details);
+          await tester.pumpAndSettle();
+          await tester.tap(check);
+          await tester.pumpAndSettle();
+          await snap('03c_success');
+          expect(checks, 2);
+          expect(details, findsNothing);
+          expect(find.text(l.activeChecked(47)), findsOneWidget);
+          tester.view.physicalSize = initial;
+          await tester.pumpAndSettle();
+        }
       }
       await step(find.byKey(const Key('server-picker')), '06_picker');
       await step(find.byKey(const Key('focus-server-search')), '07_search');

@@ -52,6 +52,11 @@ Future<void> bootstrap({
       ('PVPNASS', 'GPL.txt'),
       ('Xray-core', 'LICENSE-Xray-core.txt'),
       if (Platform.isAndroid) ('libXray', 'LICENSE-libXray.txt'),
+      if (Platform.isAndroid) ...[
+        ('github.com/gtank/ristretto255', 'LICENSE-ristretto255.txt'),
+        ('filippo.io/edwards25519', 'LICENSE-edwards25519.txt'),
+        ('golang.org/x/crypto', 'LICENSE-Go.txt'),
+      ],
       if (Platform.isAndroid) ('FFmpegKit / FFmpeg', 'FFmpegKit-Android.txt'),
       if (Platform.isWindows) ('FFmpegKit / FFmpeg', 'FFmpegKit-Windows.txt'),
       if (Platform.isWindows) ('Wintun', 'LICENSE-Wintun.txt'),

@@ -530,6 +530,82 @@ void main() {
     );
   }
 
+  for (final jsonFirst in [false, true]) {
+    test('same name and two JSON profiles, JSON first=$jsonFirst', () async {
+      Future<int> profile(String tag) => insert(
+        'West',
+        raw: jsonEncode({
+          'outbounds': [
+            {
+              'protocol': 'socks',
+              'tag': tag,
+              'settings': {'address': '$tag.invalid', 'port': 1080},
+            },
+          ],
+          'routing': {
+            'balancers': [
+              {
+                'tag': 'all',
+                'selector': [tag],
+              },
+            ],
+            'rules': [
+              {'network': 'tcp,udp', 'balancerTag': 'all'},
+            ],
+          },
+        }),
+      );
+      final a = jsonFirst ? await profile('a') : null;
+      final id = await insert('West');
+      final expected = a ?? await profile('a');
+      await profile('b');
+      final rows = await db.serverNodesDao.bySubscription(sub);
+      final group = ServerGroup.collect(rows);
+      expect(group, hasLength(3));
+      expect(group.every((g) => g.balancer == null), isTrue);
+      final plain = rows.firstWhere((r) => r.id == id);
+      const android = AutomaticChoice(
+        current: null,
+        preferJson: true,
+        protectPairs: true,
+      );
+      List<ServerNodeRow> candidates(AutomaticChoice choice) => [
+        for (final g in group) ?choice.candidate(g, g.variants.toList()),
+      ];
+      expect(candidates(android).map((r) => r.id), isNot(contains(id)));
+      expect(
+        android.best(candidates(android), (r) => r.id == id ? 1 : 50)?.id,
+        expected,
+      );
+      expect(ServerGroup.firstUsable(rows, protectPairs: true), expected);
+      expect(ServerGroup.firstUsable(rows), rows.first.id);
+      final otherSource = plain.copyWith(subscriptionId: Value(sub + 1));
+      expect(
+        ServerGroup.firstUsable([
+          otherSource,
+          ...rows.where((r) => r.id != id),
+        ], protectPairs: true),
+        id,
+      );
+      expect(
+        candidates(
+          AutomaticChoice(current: plain, preferJson: true, protectPairs: true),
+        ),
+        contains(plain),
+      );
+      expect(
+        candidates(
+          const AutomaticChoice(
+            current: null,
+            preferJson: false,
+            protectPairs: true,
+          ),
+        ),
+        contains(plain),
+      );
+    });
+  }
+
   test('paired variants, routing source, ties and future dates', () async {
     final id = await insert('West');
     final json = jsonEncode({

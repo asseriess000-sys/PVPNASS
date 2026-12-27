@@ -27,6 +27,7 @@ import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/latency_indicator.dart';
 import 'package:pvpnass/features/home/node_details.dart';
 import 'package:pvpnass/features/home/server_tile.dart';
+import 'package:pvpnass/features/home/studio_carousel.dart';
 import 'package:pvpnass/features/home/studio_catalog.dart';
 import 'package:pvpnass/features/home/theme_studio.dart';
 import 'package:pvpnass/features/settings/app_commands.dart';
@@ -35,11 +36,37 @@ import 'package:pvpnass/features/settings/settings_view.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/app_theme.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
+import 'package:pvpnass/ui/widgets/ambient_clock.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
 import 'package:pvpnass/ui/widgets/power_effect.dart';
 
 import '../data/xray/config_builder_golden_test.dart' as fixtures;
 import '../support/android_ui_fakes.dart';
+
+class _InlineSwitchEngine extends RecordingAndroidVpnEngine {
+  final updates = StreamController<VpnSession>.broadcast();
+  final switched = <int>[];
+
+  @override
+  Stream<VpnSession> get changes => updates.stream;
+  @override
+  Future<VpnError?> validateSwitch(int nodeId) async => null;
+  @override
+  Future<VpnError?> switchWhileConnected(
+    int id,
+    int epoch, {
+    required bool restore,
+    Future<bool> Function()? stillSelected,
+  }) async {
+    if (stillSelected == null || !await stillSelected()) {
+      return VpnError.selectionChanged;
+    }
+    switched.add(id);
+    current = VpnSession(VpnPhase.connected, nodeId: id);
+    updates.add(current);
+    return null;
+  }
+}
 
 void main() {
   late AppDatabase db;
@@ -171,6 +198,263 @@ void main() {
     );
     await t.pumpAndSettle();
   }
+
+  const oldBerry = {
+    'accent': 'CF123F',
+    'background': 'waves',
+    'power': 'classic',
+    'layout': 'panels',
+  };
+  const berry = {
+    'accent': 'CF123F',
+    'background': 'waves',
+    'black': 'on',
+    'layout': 'aura',
+    'power': 'aura',
+  };
+
+  mobileTest('Android Berry uses the same home as Aura after upgrade', (
+    t,
+  ) async {
+    final old = jsonEncode(oldBerry);
+    await db.settingsDao.put(studioKey, old);
+    await start(t);
+    final power = find.byKey(const Key('power-surface'));
+    final picker = find.byKey(const Key('server-picker'));
+    final context = t.element(find.byType(PowerEffect));
+    final scope = ProviderScope.containerOf(context, listen: false);
+    final l = AppLocalizations.of(context);
+    final preset = StudioCatalog(l).presets['preset-0']!;
+    expect(preset.$1, l.themeRed);
+    expect(preset.$2, berry);
+    expect(scope.read(studioProvider), berry);
+    expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+    expect(power, findsOneWidget);
+    expect(picker, findsOneWidget);
+    final layout = (t.getRect(power), t.getRect(picker));
+    expect(await db.settingsDao.get(studioKey), old);
+    await db.settingsDao.put(studioKey, jsonEncode(auraStyle));
+    await t.pumpAndSettle();
+    expect((t.getRect(power), t.getRect(picker)), layout);
+    await db.settingsDao.put(studioKey, jsonEncode(preset.$2));
+    await t.pumpAndSettle();
+    expect((t.getRect(power), t.getRect(picker)), layout);
+    for (final custom in [
+      {...oldBerry, 'card': 'matte'},
+      {...oldBerry, 'background': 'orbit'},
+      {...berry, 'layout': 'panels'},
+    ]) {
+      await db.settingsDao.put(studioKey, jsonEncode(custom));
+      await t.pumpAndSettle();
+      expect(scope.read(studioProvider), custom);
+      expect(scope.read(auraProvider), isFalse);
+    }
+    expect(engine.opens, isEmpty);
+    expect(engine.stops, 0);
+  });
+
+  mobileTest('Android Berry preserves day and night, including a custom half', (
+    t,
+  ) async {
+    final cycle = jsonEncode({
+      'day': jsonEncode({...oldBerry, 'scheme': 'day'}),
+      'night': jsonEncode({...oldBerry, 'scheme': 'night', 'card': 'matte'}),
+    });
+    await db.settingsDao.put('ui.themeCycle', cycle);
+    await start(t, theme: ThemePreference.light);
+    final scope = ProviderScope.containerOf(
+      t.element(find.byType(PowerEffect)),
+      listen: false,
+    );
+    expect(scope.read(studioProvider), {...berry, 'scheme': 'day'});
+    await scope
+        .read(appPreferencesProvider.notifier)
+        .setTheme(ThemePreference.dark);
+    await t.pumpAndSettle();
+    expect(scope.read(studioProvider), {
+      ...oldBerry,
+      'scheme': 'night',
+      'card': 'matte',
+    });
+    expect(await db.settingsDao.get('ui.themeCycle'), cycle);
+  });
+
+  Future<void> tapStudio(WidgetTester t, Finder item) async {
+    if (item.evaluate().isEmpty) {
+      await t.scrollUntilVisible(
+        item,
+        120,
+        scrollable: find
+            .byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            )
+            .first,
+        maxScrolls: 60,
+      );
+    }
+    await t.ensureVisible(item);
+    await t.pumpAndSettle();
+    await t.tap(item);
+    await t.pumpAndSettle();
+  }
+
+  for (final language in [
+    LanguagePreference.russian,
+    LanguagePreference.english,
+  ]) {
+    for (final paired in [false, true]) {
+      mobileTest(
+        'Android Berry rebuilt manually stays custom / ${language.name} paired=$paired',
+        (t) async {
+          if (paired) {
+            await db.settingsDao.put(
+              'ui.themeCycle',
+              jsonEncode({
+                'day': jsonEncode({...auraStyle, 'scheme': 'day'}),
+                'night': jsonEncode({...auraStyle, 'scheme': 'night'}),
+              }),
+            );
+          }
+          await start(t, language: language);
+          final context = t.element(find.byType(PowerEffect));
+          final scope = ProviderScope.containerOf(context, listen: false);
+          final l = AppLocalizations.of(context);
+          Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(builder: (_) => const ThemeStudio()),
+          );
+          await t.pumpAndSettle();
+          await tapStudio(t, find.byKey(const Key('preset-3')));
+          await tapStudio(t, find.byKey(const Key('theme-tab-1')));
+          await tapStudio(
+            t,
+            find
+                .byWidgetPredicate(
+                  (w) => w is Icon && w.semanticLabel == l.themeRed,
+                )
+                .first,
+          );
+          await tapStudio(t, find.byKey(const Key('theme-tab-4')));
+          await tapStudio(t, find.text(l.flatLayout));
+          final draft = t
+              .widget<PowerEffect>(find.byType(PowerEffect).first)
+              .preview!;
+          for (final entry in oldBerry.entries) {
+            expect(draft, containsPair(entry.key, entry.value));
+          }
+          await tapStudio(t, find.text(l.saveAction).first);
+          final saved = scope.read(studioProvider);
+          for (final entry in oldBerry.entries) {
+            expect(saved, containsPair(entry.key, entry.value));
+          }
+          expect(studioValues(await db.settingsDao.get(studioKey)), saved);
+          if (paired) {
+            final pair = studioValues(
+              await db.settingsDao.get('ui.themeCycle'),
+            );
+            expect(studioValues(pair['night']), saved);
+            expect(studioValues(pair['day']), {...auraStyle, 'scheme': 'day'});
+          }
+          expect(scope.read(auraProvider), isFalse);
+          expect(engine.opens, isEmpty);
+          expect(engine.stops, 0);
+        },
+      );
+    }
+    mobileTest('Android Berry distinguishes manual panels / ${language.name}', (
+      t,
+    ) async {
+      await db.settingsDao.put(studioKey, jsonEncode(berry));
+      await start(t, language: language);
+      final context = t.element(find.byType(PowerEffect));
+      final scope = ProviderScope.containerOf(context, listen: false);
+      final l = AppLocalizations.of(context);
+      final navigator = Navigator.of(context);
+      Future<void> open() async {
+        navigator.push<void>(
+          MaterialPageRoute<void>(builder: (_) => const ThemeStudio()),
+        );
+        await t.pumpAndSettle();
+      }
+
+      Future<void> tap(Finder item) => tapStudio(t, item);
+
+      String title() =>
+          t.widget<StudioCarousel>(find.byType(StudioCarousel)).name;
+      await open();
+      expect(title(), l.themeRed);
+      await tap(find.byKey(const Key('theme-tab-4')));
+      await tap(find.text(l.flatLayout));
+      await tap(find.text(l.saveAction).first);
+      expect(scope.read(studioProvider), {...berry, 'layout': 'panels'});
+      await open();
+      expect(title(), l.appearanceThemeDraft);
+      await tap(find.byKey(const Key('preset-0')));
+      expect(title(), l.themeRed);
+      await tap(find.text(l.saveAction).first);
+      expect(studioValues(await db.settingsDao.get(studioKey)), berry);
+      expect(scope.read(auraProvider), isTrue);
+      expect(engine.opens, isEmpty);
+      expect(engine.stops, 0);
+    });
+  }
+
+  mobileTest('Android motion continues without touch until backgrounded', (
+    t,
+  ) async {
+    await db.settingsDao.put('ui.motion', 'on');
+    await db.settingsDao.put('ui.glass', 'balanced');
+    await db.settingsDao.put(studioKey, jsonEncode(berry));
+    await start(t);
+    final scene = find.byType(StudioBackground).first;
+    bool playing() => DecorationActivity.activeOf(t.element(scene));
+    final paint = find.descendant(
+      of: scene,
+      matching: find.byType(CustomPaint),
+    );
+    CustomPainter waves() => t
+        .widgetList<CustomPaint>(paint)
+        .map((item) => item.painter)
+        .whereType<CustomPainter>()
+        .first;
+    var ticks = 0;
+    void countFrame() => ticks++;
+    final contour = waves()..addListener(countFrame);
+    try {
+      await t.pump(const Duration(seconds: 6));
+      await t.pump();
+      expect(playing(), isTrue);
+      final start = ticks;
+      await t.pump(const Duration(seconds: 30));
+      await t.pump();
+      expect(ticks, greaterThan(start));
+      expect(playing(), isTrue);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await t.pump();
+      final paused = ticks;
+      await t.pump(const Duration(seconds: 12));
+      expect(ticks, paused);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+      await t.pump(const Duration(seconds: 8));
+      await t.pump(const Duration(milliseconds: 150));
+      expect(playing(), isTrue);
+      expect(ticks, greaterThan(paused));
+      await db.settingsDao.put('ui.motion', 'off');
+      await t.pumpAndSettle();
+      expect(playing(), isFalse);
+      final stopped = ticks;
+      await t.pump(const Duration(seconds: 7));
+      expect(ticks, stopped);
+      expect(engine.opens, isEmpty);
+    } finally {
+      contour.removeListener(countFrame);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+  });
 
   for (final (language, theme) in [
     (LanguagePreference.russian, ThemePreference.dark),
@@ -957,6 +1241,278 @@ void main() {
     expect(engine.measured, isEmpty);
   });
   mobileTest(
+    'inline Android shows eight full rows and choosing a flag selects directly',
+    (t) async {
+      await db.settingsDao.put('ui.inlineServers', 'on');
+      await start(t);
+      final list = find.byKey(const PageStorageKey('server-list'));
+      final view = t.getRect(list);
+      final whole = find.byType(ServerTile).evaluate().where((item) {
+        final rect = t.getRect(find.byElementPredicate((e) => e == item));
+        return rect.top >= view.top && rect.bottom <= view.bottom;
+      });
+      expect(whole.length, greaterThanOrEqualTo(8));
+      final row = find.widgetWithText(ServerTile, 'Amsterdam 6');
+      await t.tapAt(t.getTopLeft(row) + Offset(24, t.getSize(row).height / 2));
+      await t.pumpAndSettle();
+      expect(t.widget<ServerTile>(row).selected, isTrue);
+      expect(
+        await db.settingsDao.get(SubscriptionRepository.selectedNodeKey),
+        '${first + 5}',
+      );
+      expect(find.byKey(const Key('inline-current')), findsOneWidget);
+      expect(find.byKey(const Key('back-home')), findsNothing);
+      expect(engine.opens, isEmpty);
+      expect(engine.measured, isEmpty);
+    },
+  );
+  mobileTest(
+    'inline Android folds sources independently and search reveals collapsed matches',
+    (t) async {
+      final other = await db.subscriptionsDao.insert(
+        SubscriptionsCompanion.insert(
+          name: 'Second',
+          urlSecretKey: 'fixture-2',
+        ),
+      );
+      final otherId = await db.serverNodesDao.insert(
+        ServerNodesCompanion.insert(
+          subscriptionId: Value(other),
+          stableKey: 'second-server',
+          name: 'Berlin',
+          protocol: 'socks',
+          address: 'berlin.invalid',
+          port: 1080,
+          rawSource: 'socks://berlin.invalid:1080',
+        ),
+      );
+      await db.settingsDao.put('ui.inlineServers', 'on');
+      await start(t);
+      final head = find.byKey(ValueKey('inline-source-$sub'));
+      await t.tap(head);
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(ServerTile, 'Amsterdam 1'), findsNothing);
+      expect(find.widgetWithText(ServerTile, 'Berlin'), findsOneWidget);
+      await t.tap(find.text('Berlin'));
+      await t.pumpAndSettle();
+      expect(
+        await db.settingsDao.get(SubscriptionRepository.selectedNodeKey),
+        '$otherId',
+      );
+      await t.tap(find.byKey(const Key('inline-search')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const Key('server-search')), 'Amsterdam 23');
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(ServerTile, 'Amsterdam 23'), findsOneWidget);
+      await t.tap(find.byKey(const Key('clear-server-search')));
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(ServerTile, 'Amsterdam 1'), findsNothing);
+      await t.tap(head);
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(ServerTile, 'Amsterdam 1'), findsOneWidget);
+      expect(engine.measured, isEmpty);
+      expect(engine.opens, isEmpty);
+    },
+  );
+  mobileTest(
+    'inline Android opens the JSON variant from search without losing the list',
+    (t) async {
+      await db.settingsDao.put('ui.inlineServers', 'on');
+      final paired = await db.serverNodesDao.insert(
+        ServerNodesCompanion.insert(
+          subscriptionId: Value(sub),
+          stableKey: 'auto-json',
+          name: 'Amsterdam 3',
+          protocol: 'socks',
+          address: 'example.invalid',
+          port: 1080,
+          rawSource: '{"routing":{"balancers":[{"tag":"auto"}]}}',
+        ),
+      );
+      await start(t);
+      await t.tap(find.byKey(const Key('inline-search')));
+      await t.pumpAndSettle();
+      final search = find.byKey(const Key('server-search'));
+      await t.enterText(search, 'JSON');
+      await t.pumpAndSettle();
+      final tile = find.byType(ServerTile);
+      expect(tile, findsOneWidget);
+      expect(t.widget<ServerTile>(tile).row.id, paired);
+      await t.tap(tile);
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(search).focusNode!.hasFocus, isFalse);
+      expect(find.byKey(ValueKey('inline-selected-$paired')), findsOneWidget);
+      await t.tap(find.byKey(const Key('inline-search')));
+      await t.pumpAndSettle();
+      expect(find.byKey(ValueKey('inline-selected-$paired')), findsOneWidget);
+      expect(
+        await db.settingsDao.get(SubscriptionRepository.selectedNodeKey),
+        '$paired',
+      );
+      expect(engine.opens, isEmpty);
+      expect(engine.measured, isEmpty);
+    },
+  );
+  mobileTest(
+    'inline Android with active VPN keeps the selected server on cancelled switch',
+    (t) async {
+      await db.settingsDao.put('ui.inlineServers', 'on');
+      await db.settingsDao.put('vpn.confirmSwitch', 'on');
+      final live = _InlineSwitchEngine();
+      addTearDown(live.updates.close);
+      engine = live..current = VpnSession(VpnPhase.connected, nodeId: first);
+      await start(t);
+      final l = AppLocalizations.of(t.element(find.byType(PowerEffect)));
+      final power = t.getCenter(find.byType(PowerEffect));
+      final source = find.byKey(ValueKey('inline-source-$sub'));
+      final anchor = t.getTopLeft(source);
+      final list = find.byKey(const PageStorageKey('server-list'));
+      await t.drag(list, const Offset(0, -340));
+      await t.pumpAndSettle();
+      expect(t.getTopLeft(source), anchor);
+      expect(t.getCenter(find.byType(PowerEffect)), power);
+      final row = find.widgetWithText(ServerTile, 'Amsterdam 10');
+      expect(row.hitTestable(), findsOneWidget);
+      await t.tap(row);
+      await t.pumpAndSettle();
+      expect(find.text(l.swapNow), findsWidgets);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(
+        await db.settingsDao.get(SubscriptionRepository.selectedNodeKey),
+        '$first',
+      );
+      expect(engine.current.nodeId, first);
+      expect(engine.opens, isEmpty);
+      expect(engine.measured, isEmpty);
+      expect(engine.stops, 0);
+      await t.tap(source);
+      await t.pumpAndSettle();
+      expect(find.byType(ServerTile), findsNothing);
+      await t.tap(source);
+      await t.pumpAndSettle();
+      expect(find.byKey(ValueKey('inline-selected-$first')), findsOneWidget);
+      expect(live.switched, isEmpty);
+      await db.settingsDao.put('vpn.confirmSwitch', 'off');
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(ServerTile, 'Amsterdam 3'));
+      await t.pumpAndSettle();
+      expect(live.switched, [first + 2]);
+      expect(live.stops, 0);
+      expect(live.opens, isEmpty);
+      expect(
+        await db.settingsDao.get(SubscriptionRepository.selectedNodeKey),
+        '${first + 2}',
+      );
+      expect(
+        find.byKey(ValueKey('inline-selected-${first + 2}')),
+        findsOneWidget,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+  mobileTest('inline Android actions only target the displayed subscription', (
+    t,
+  ) async {
+    final repo = RejectedRefreshRepository();
+    final other = await db.subscriptionsDao.insert(
+      SubscriptionsCompanion.insert(
+        name: 'Short',
+        urlSecretKey: 'fixture-other',
+      ),
+    );
+    final otherId = await db.serverNodesDao.insert(
+      ServerNodesCompanion.insert(
+        subscriptionId: Value(other),
+        stableKey: 'short',
+        name: 'Berlin',
+        protocol: 'socks',
+        address: 'berlin.invalid',
+        port: 1080,
+        rawSource: 'socks://berlin.invalid:1080',
+      ),
+    );
+    await db.settingsDao.put('ui.inlineServers', 'on');
+    await start(t, subscriptions: repo);
+    await t.tap(find.byKey(ValueKey('inline-source-$sub')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(ValueKey('inline-details-$other')));
+    await t.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('subscription-details')),
+        matching: find.textContaining('Short'),
+      ),
+      findsWidgets,
+    );
+    await t.tap(find.byKey(const Key('close-subscription')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(ValueKey('inline-ping-$other')));
+    await t.pumpAndSettle();
+    expect(engine.measured, [otherId]);
+    await t.tap(find.byKey(ValueKey('inline-refresh-$other')));
+    await t.pumpAndSettle();
+    expect(repo.attempts, [other]);
+    expect(engine.current.nodeId, isNull);
+    expect(
+      await db.settingsDao.get(SubscriptionRepository.selectedNodeKey),
+      '$first',
+    );
+    expect(engine.opens, isEmpty);
+    expect(engine.stops, 0);
+    expect(t.takeException(), isNull);
+  });
+  mobileTest(
+    'inline Android keeps very long names and announcements scrollable at double scale',
+    (t) async {
+      await db.settingsDao.put('ui.inlineServers', 'on');
+      await db.settingsDao.put('ui.listDensity', 'large');
+      await db.subscriptionsDao.patch(
+        sub,
+        SubscriptionsCompanion(
+          name: Value('Провайдер с длинным названием ' * 6),
+          announce: Value('Важное объявление от провайдера ' * 36),
+          downloadBytes: const Value(9876543210),
+          totalBytes: const Value(12345678912),
+          expiresAt: Value(DateTime(2099, 1, 15)),
+        ),
+      );
+      await db.serverNodesDao.replaceForSubscription(sub, [
+        ServerNodesCompanion.insert(
+          subscriptionId: Value(sub),
+          stableKey: 'tall',
+          name: '🇵🇱 Длинное название профиля с резервным выходом ' * 2,
+          protocol: 'vless',
+          network: const Value('xhttp'),
+          security: const Value('reality'),
+          providerJson: const Value('{}'),
+          address: 'example.invalid',
+          port: 443,
+          rawSource: '{}',
+        ),
+      ]);
+      await start(
+        t,
+        large: true,
+        size: const Size(320, 568),
+        theme: ThemePreference.light,
+      );
+      final list = find.byKey(const PageStorageKey('server-list'));
+      final line = find.textContaining('Важное объявление');
+      await t.ensureVisible(line);
+      await t.pumpAndSettle();
+      await t.tap(line);
+      await t.pumpAndSettle();
+      expect(t.getSize(line).height, greaterThan(568));
+      await t.drag(list, const Offset(0, -520));
+      await t.pumpAndSettle();
+      expect(find.byType(PowerEffect), findsOneWidget);
+      expect(t.takeException(), isNull);
+      expect(engine.opens, isEmpty);
+      expect(engine.measured, isEmpty);
+    },
+  );
+  mobileTest(
     'inline power stays reachable in short Android split screen windows',
     (t) async {
       await db.settingsDao.put('ui.inlineServers', 'on');
@@ -1238,25 +1794,35 @@ void main() {
       expect(engine.opens, isEmpty);
     },
   );
-  for (final result in [-2, -3, -4, -5, -6, -7, -8, -1]) {
-    mobileTest(
-      'Active check explains native failure $result and never retries on its own',
-      (t) async {
-        final l = await AppLocalizations.delegate.load(const Locale('ru'));
-        engine.current = VpnSession(
-          VpnPhase.connected,
-          nodeId: first,
-          seconds: 10,
-        );
-        await start(t, checkResult: result);
-        final button = find.byKey(const Key('check-active'));
-        await t.ensureVisible(button);
-        await t.pumpAndSettle();
-        await t.tap(button);
-        await t.pumpAndSettle();
-        expect(find.text(l.activeCheckAgain), findsOneWidget);
-        expect(
-          find.text(switch (result) {
+  for (final (language, large) in [
+    (LanguagePreference.russian, false),
+    (LanguagePreference.russian, true),
+    (LanguagePreference.english, true),
+  ]) {
+    for (final result in [-2, -3, -4, -5, -6, -7, -8, -1]) {
+      mobileTest(
+        'Active check explains native failure $result and never retries on its own / ${language.name} large=$large',
+        (t) async {
+          engine.current = VpnSession(
+            VpnPhase.connected,
+            nodeId: first,
+            seconds: 10,
+          );
+          await start(
+            t,
+            checkResult: result,
+            language: language,
+            large: large,
+            size: const Size(320, 640),
+          );
+          final button = find.byKey(const Key('check-active'));
+          final details = find.byKey(const Key('active-check-details'));
+          final l = AppLocalizations.of(t.element(button));
+          await t.ensureVisible(button);
+          await t.pumpAndSettle();
+          await t.tap(button);
+          await t.pumpAndSettle();
+          final message = switch (result) {
             -2 => l.activeCheckDirect,
             -3 => l.activeCheckBlocked,
             -4 => l.activeCheckTimeout,
@@ -1265,15 +1831,62 @@ void main() {
             -7 => l.activeCheckLimit,
             -8 => l.activeCheckNoReply,
             _ => l.activeCheckFailed,
-          }),
-          findsOneWidget,
-        );
-        await t.pump(const Duration(seconds: 11));
-        expect(requests.where((c) => c.method == 'checkActive'), hasLength(1));
-        expect(engine.opens, isEmpty);
-        expect(engine.measured, isEmpty);
-      },
-    );
+          };
+          expect(details.hitTestable(), findsOneWidget);
+          expect(button.hitTestable(), findsOneWidget);
+          expect(t.getSemantics(button).label, contains(l.activeCheckAgain));
+          expect(t.getSemantics(details).label, contains(message));
+          expect(find.text(message), findsNothing);
+          final caption = t.widget<Text>(
+            find.descendant(of: details, matching: find.byType(Text)),
+          );
+          final summary = caption.data ?? '';
+          expect(summary, isNotEmpty);
+          expect(summary.length, lessThan(message.length));
+          expect(caption.maxLines, isNull);
+          expect(caption.overflow, isNot(TextOverflow.ellipsis));
+          expect(summary, isNot(contains('…')));
+          await t.tap(details);
+          await t.pumpAndSettle();
+          expect(find.text(message), findsOneWidget);
+          expect(find.text(l.activeCheckCollapse), findsOneWidget);
+          expect(t.getSemantics(details).label, contains(message));
+          expect(button.hitTestable(), findsOneWidget);
+          final explanation = find.text(message);
+          final viewport = Scrollable.of(
+            t.element(details),
+            axis: Axis.vertical,
+          ).position.viewportDimension;
+          final cardHeight =
+              t.getSize(explanation).height + t.getSize(details).height;
+          if (cardHeight > viewport) {
+            // С тестовым шрифтом Ahem самый длинный ответ в масштабе
+            // 200% выше всей области прокрутки. Проверяем оба края.
+            expect(t.getTopLeft(details).dy, greaterThanOrEqualTo(0));
+            await t.drag(explanation, const Offset(0, -180));
+            await t.pumpAndSettle();
+          }
+          expect(
+            t.getBottomRight(explanation).dy,
+            lessThanOrEqualTo(t.view.physicalSize.height),
+            reason: 'The last line of the explanation must be reachable',
+          );
+          await t.ensureVisible(details);
+          await t.pumpAndSettle();
+          expect(button.hitTestable(), findsOneWidget);
+          await t.tap(details);
+          await t.pumpAndSettle();
+          expect(find.text(message), findsNothing);
+          await t.pump(const Duration(seconds: 11));
+          expect(
+            requests.where((c) => c.method == 'checkActive'),
+            hasLength(1),
+          );
+          expect(engine.opens, isEmpty);
+          expect(engine.measured, isEmpty);
+        },
+      );
+    }
   }
   for (final panels in [true, false]) {
     mobileTest(

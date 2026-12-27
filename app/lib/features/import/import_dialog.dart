@@ -395,7 +395,10 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                 final rows = await db.serverNodesDao.bySubscription(
                   imported.subscriptionId,
                 );
-                final id = ServerGroup.firstUsable(rows);
+                final id = ServerGroup.firstUsable(
+                  rows,
+                  protectPairs: Platform.isAndroid,
+                );
                 if (id != null) await db.settingsDao.put(key, id.toString());
               });
             }

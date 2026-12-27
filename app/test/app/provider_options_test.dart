@@ -256,6 +256,30 @@ void main() {
 
   for (final matte in [false, true]) {
     testWidgets(
+      'Android provider can opt into HTTP estimates or keep the global choice, matte=$matte',
+      (t) async {
+        final l = await mount(t, matte: matte);
+        try {
+          await tap(t, find.text(l.pingSettings));
+          await key(t, 'provider-option-ping.method');
+          await key(t, 'provider-ping.method-httpEstimate');
+          expect((await saved())['ping.method'], 'httpEstimate');
+          expect(await db.settingsDao.get('ping.method'), isNull);
+          expect(find.text(l.pingEstimateHint), findsOneWidget);
+          expect(
+            find.byKey(const Key('provider-option-ping.service')),
+            findsOneWidget,
+          );
+          await key(t, 'provider-option-ping.method');
+          await key(t, 'provider-ping.method-');
+          expect((await saved()).containsKey('ping.method'), isFalse);
+        } finally {
+          await close(t);
+        }
+      },
+    );
+
+    testWidgets(
       'contact review hides private parts, rejects stale and background actions, matte=$matte',
       (t) async {
         const contact = 'http://help.invalid:8080/hidden?example=opaque';

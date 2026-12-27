@@ -104,6 +104,95 @@ class AppLocalizationsRu extends AppLocalizations {
       'Любой, кто увидит код, сможет скопировать настройки. Код скроется через две минуты или при сворачивании приложения.';
 
   @override
+  String get televisionAction => 'На ТВ с INCY';
+
+  @override
+  String get televisionHint =>
+      'По коду с экрана ТВ через сторонний сервис. Нужно подключение PVPNASS.';
+
+  @override
+  String get televisionCodeInfo =>
+      'Подключите PVPNASS на телефоне. Введите 8 символов с экрана своего ТВ в INCY. Подходят заглавные латинские буквы, кроме I и O, и цифры от 2 до 9.';
+
+  @override
+  String get televisionPrivacy =>
+      'Сторонний сервис check.incytv.com увидит код и IP-адрес выхода. Сначала мы запросим параметры передачи. На этом шаге ссылка останется на телефоне.';
+
+  @override
+  String get televisionCode => 'Код с ТВ';
+
+  @override
+  String get televisionOpen => 'Запросить параметры';
+
+  @override
+  String get televisionOpening => 'Запрашиваем параметры передачи…';
+
+  @override
+  String get televisionReview =>
+      'ТВ, на котором показан код, получит доступ к подписке и сможет сохранить ссылку. Провайдер может засчитать ТВ как новое устройство.';
+
+  @override
+  String get televisionPayload =>
+      'Через check.incytv.com пройдёт зашифрованная основная ссылка. Отправляйте её, только если доверяете сервису. Не используйте чужой код.';
+
+  @override
+  String get televisionConfirm =>
+      'Это мой ТВ. Введённый код всё ещё на его экране.';
+
+  @override
+  String get televisionSend => 'Передать подписку';
+
+  @override
+  String get televisionSending =>
+      'Передаём ссылку. Если прервать отправку, ссылка всё равно может дойти.';
+
+  @override
+  String get televisionAccepted =>
+      'Сервис принял передачу. Проверьте в INCY на ТВ, появилась ли подписка.';
+
+  @override
+  String get televisionInvalid =>
+      'Проверьте код на экране ТВ и формат ссылки подписки.';
+
+  @override
+  String get televisionExpired =>
+      'Срок передачи истёк. Получите новый код на ТВ.';
+
+  @override
+  String get televisionUsed =>
+      'Этот код уже использован. Проверьте подписку на ТВ.';
+
+  @override
+  String get televisionLimited =>
+      'Слишком много попыток. Подождите и получите новый код на ТВ.';
+
+  @override
+  String get televisionChanged =>
+      'Для передачи нужно действующее подключение PVPNASS на телефоне. Проверьте его и начните заново.';
+
+  @override
+  String get televisionCancelled => 'Передача отменена.';
+
+  @override
+  String get televisionUnknown =>
+      'Неизвестно, дошла ли ссылка. Проверьте подписку на ТВ, прежде чем отправлять ещё раз.';
+
+  @override
+  String get televisionFailed => 'Не удалось завершить передачу.';
+
+  @override
+  String get televisionSourceChanged =>
+      'Подписка изменилась или ссылка скрыта. Снова откройте нужную подписку.';
+
+  @override
+  String get televisionInvalidLink =>
+      'Нужна основная HTTPS-ссылка с публичным адресом до 8 КиБ без имени пользователя и пароля перед адресом.';
+
+  @override
+  String get televisionAlternative =>
+      'Без стороннего сервиса доступна передача по QR-коду в меню подписки.';
+
+  @override
   String get pairReceive => 'С другого устройства';
 
   @override
@@ -256,6 +345,33 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get activeCheckNoReply =>
       'Нет ожидаемого ответа от сайта через профиль. Попробуйте другой адрес пинга.';
+
+  @override
+  String get activeCheckDirectShort => 'Прямой маршрут';
+
+  @override
+  String get activeCheckBlockedShort => 'Запрет в профиле';
+
+  @override
+  String get activeCheckTimeoutShort => 'Время истекло';
+
+  @override
+  String get activeCheckInactiveShort => 'Смена соединения';
+
+  @override
+  String get activeCheckInvalidShort => 'Ошибка настроек';
+
+  @override
+  String get activeCheckLimitShort => 'Лимит соединений';
+
+  @override
+  String get activeCheckNoReplyShort => 'Нет нужного ответа';
+
+  @override
+  String get activeCheckCollapse => 'Свернуть';
+
+  @override
+  String get activeCheckFailedShort => 'Сбой проверки';
 
   @override
   String get replaceCleanup =>
@@ -2807,7 +2923,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get tipInline =>
-      'Список серверов появится под кнопкой подключения. Эта настройка удобна, если вы часто меняете сервер.';
+      'Нажатие на подписку сворачивает список, а на флаг или название выбирает сервер. Для замера нажмите на молнию или время отклика справа.';
 
   @override
   String get tipGlass =>
@@ -2884,6 +3000,10 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get tipPingMethod =>
       'GET и HEAD проверяют ответ сайта через сервер. TCP и ICMP проверяют доступность самого сервера и не гарантируют работу сайтов.';
+
+  @override
+  String get tipAndroidPingMethod =>
+      'GET и HEAD проверяют сайт через сервер, а TCP и ICMP — сам сервер. Оценка по HTTP (≈) показывает время GET, делённое на 3,3.';
 
   @override
   String get tipPingService =>
@@ -4230,6 +4350,48 @@ class AppLocalizationsRu extends AppLocalizations {
   String get reservePending => 'Смена сервера уже запланирована';
 
   @override
+  String get reserveCheckAction => 'Проверить отказ сейчас';
+
+  @override
+  String get reserveCheckHelp =>
+      'Можно разово разрешить переход на резерв, если через VPN долго нет ответов и две проверки не прошли. Проверка доступна на Wi-Fi при открытом экране.';
+
+  @override
+  String get reserveCheckTitle => 'Разрешить проверку и переход?';
+
+  @override
+  String get reserveCheckConsent =>
+      'Если на рабочем Wi-Fi VPN несколько раз отправит данные без ответа, приложение проверит два сайта по HTTPS через VPN. При двух сбоях на одном маршруте оно автоматически попробует перейти на выбранный сервер один раз.';
+
+  @override
+  String get reserveCheckLimits =>
+      'Действует только в этом сеансе. Ответ, смена сети или уход с экрана отменяют проверку.';
+
+  @override
+  String get reserveCheckConfirm => 'Разрешить один раз';
+
+  @override
+  String get reserveCheckWaiting =>
+      'Оставьте экран открытым. До 12 секунд наблюдаем за трафиком VPN, затем при необходимости проверим два сайта.';
+
+  @override
+  String get reserveCheckReply => 'Есть ответ. Оставили текущий сервер.';
+
+  @override
+  String get reserveCheckNoTraffic =>
+      'Мало исходящего трафика для проверки. Сервер не изменился.';
+
+  @override
+  String get reserveCheckUnknown =>
+      'Сбой не подтверждён. Нужен рабочий Wi-Fi и один маршрут VPN для обеих проверок.';
+
+  @override
+  String get reserveCheckCancelled => 'Проверка отменена. Сервер не изменился.';
+
+  @override
+  String get reserveCheckSwitched => 'VPN перешёл на резерв до конца сеанса.';
+
+  @override
   String get backgroundExcludedHelp =>
       'Исключённое приложение выходит в интернет напрямую и может потерять доступ к сети при системной блокировке.';
 
@@ -4827,6 +4989,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Движение видно при работе с приложением. В покое и при отключённых анимациях рисунок остаётся неподвижным.';
 
   @override
+  String get appearanceAnimationHelpAndroid =>
+      'Анимация продолжается без касаний, пока приложение открыто. При сворачивании или блокировке экрана она приостанавливается.';
+
+  @override
   String get appearancePowerHelp =>
       'Выберите вид и размер кнопки подключения. В предпросмотре её можно нажать без запуска VPN.';
 
@@ -5193,6 +5359,40 @@ class AppLocalizationsRu extends AppLocalizations {
   String get androidExcept => 'Все, кроме выбранных';
 
   @override
+  String get androidAppsOutsideSelected =>
+      'При следующем подключении для отмеченных приложений возможен прямой доступ в сеть. Если Android блокирует соединения без VPN, они могут остаться без интернета.';
+
+  @override
+  String get androidAppsOutsideOthers =>
+      'При следующем подключении приложения без отметки могут выйти в сеть напрямую. Если Android блокирует соединения без VPN, они могут остаться без интернета.';
+
+  @override
+  String get androidAppsProtection => 'Проверить защиту Android';
+
+  @override
+  String get androidAppsActive => 'При запуске текущего VPN';
+
+  @override
+  String get androidAppsChanged =>
+      'Сейчас на экране другой выбор. Чтобы применить его, сохраните изменения и переподключитесь.';
+
+  @override
+  String get androidAppsMatched =>
+      'Режим и список приложений совпадают с выбором на экране.';
+
+  @override
+  String get androidAppsNoSession =>
+      'Список действующего VPN недоступен. Подключитесь в режиме VPN и повторите проверку.';
+
+  @override
+  String get androidAppsLockHint =>
+      'В настройках постоянного VPN можно включить «Блокировать соединения без VPN» для всего профиля Android. Если снять блокировку, у исключённых приложений снова возможен прямой доступ в сеть.';
+
+  @override
+  String get androidAppsShared =>
+      'У приложений с общим системным идентификатором может быть один маршрут. После переустановки приложения переподключите VPN.';
+
+  @override
   String get androidSearch => 'Название или пакет';
 
   @override
@@ -5466,6 +5666,23 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get methodGet => 'GET';
+
+  @override
+  String get methodHttpEstimate => 'Оценка по HTTP';
+
+  @override
+  String get pingEstimateHint =>
+      'Время GET через выбранный сервер делится на 3,3. Знак ≈ означает оценку. Сортировка, автовыбор и статистика используют полное время ответа. После перезапуска до следующей проверки показывается полное время.';
+
+  @override
+  String pingEstimateValue(int ms) {
+    return '≈$ms мс';
+  }
+
+  @override
+  String pingEstimateDetails(String estimate, String measured) {
+    return 'Оценка по HTTP $estimate. Полное время GET $measured';
+  }
 
   @override
   String get methodHead => 'HEAD';
@@ -5787,6 +6004,59 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get wizardSource => 'Изменить исходник';
+
+  @override
+  String get manualTransport => 'Параметры транспорта';
+
+  @override
+  String get manualTransportIntro =>
+      'Выберите выход по его номеру в JSON. Здесь видны уже настроенные параметры транспорта. Изменения останутся в черновике до проверки и сохранения.';
+
+  @override
+  String manualTransportTcp(int index) {
+    return 'Выход $index · фрагментация TCP';
+  }
+
+  @override
+  String manualTransportUdp(int index) {
+    return 'Выход $index · шумовые пакеты UDP';
+  }
+
+  @override
+  String get manualTransportRange =>
+      'Введите число или диапазон через дефис. Чтобы не добавлять отсутствующий параметр, оставьте поле пустым.';
+
+  @override
+  String get manualSplitLimit => 'Число частей, максимум (1–256)';
+
+  @override
+  String get manualNoiseDelay => 'Пауза в мс (0–1000)';
+
+  @override
+  String get manualNoiseReset => 'Интервал сброса в секундах (1–86400)';
+
+  @override
+  String get manualNoiseHint =>
+      'Здесь можно изменить только время. Содержимое пакетов и число записей останутся прежними.';
+
+  @override
+  String get manualTransportOther =>
+      'В форме доступны одиночные параметры фрагментации TCP для TLS и время для одной числовой записи шума UDP в FinalMask. Остальные записи останутся прежними.';
+
+  @override
+  String get manualTransportUnchanged =>
+      'Пока нет изменений. Измените значение или отмените правку.';
+
+  @override
+  String get manualTransportInvalid =>
+      'Проверьте границы. Введите целые числа по возрастанию без пробелов.';
+
+  @override
+  String get manualTransportUnset => 'Не задано';
+
+  @override
+  String get manualTransportBound =>
+      'Сервер может использоваться в правилах маршрутизации. Проверьте привязанные профили перед правкой. Изменения не сохранены.';
 
   @override
   String get wizardSourceHint =>

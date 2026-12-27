@@ -13,6 +13,41 @@ private fun settings() {
         routes = RoutePlan.build(listOf("203.0.113.0/24", "192.0.2.0/24"), false, 35, false),
     )
     check(policy.compatible(reordered))
+    val state = mapOf<String, Any?>(
+        "phase" to "connected", "node" to 7L, "sessionSeq" to 19L,
+        "stopEpoch" to 5L, "error" to null, "proxyOnly" to false,
+    )
+    check(appSession(state, 7L, 5L, false) == 19L)
+    check(appSession(state, 7L, 6L, false) == null)
+    check(appSession(state, 9L, 5L, false) == null)
+    check(appSession(state, 7L, 5L, true) == null)
+    for (change in listOf(
+        "phase" to "connecting", "phase" to "disconnected", "phase" to "disconnecting",
+        "error" to "trafficBlocked", "error" to "cleanupFailed", "proxyOnly" to true,
+        "sessionSeq" to 0L, "sessionSeq" to null, "node" to null,
+    )) check(appSession(state + change, 7L, 5L, false) == null)
+    check(appSession(state + ("sessionSeq" to 21L), 7L, 5L, false) != 19L)
+    val draft = mapOf("mode" to "allow", "packages" to listOf("b", "a"))
+    val flags = mapOf("alwaysOn" to true, "lockdown" to true)
+    // У ОС уже изменена блокировка, у открытого интерфейса прежний список.
+    // Наружу не должны попасть сами имена, UID и прочие параметры.
+    check(policy.appReport(draft, flags) == mapOf(
+        "mode" to "allow", "count" to 2, "sameSelection" to true,
+        "alwaysOn" to true, "lockdown" to true,
+    ))
+    check(policy.appReport(draft + ("packages" to listOf("b", "c")), flags)
+        ?.get("sameSelection") == false)
+    check(policy.appReport(draft + ("mode" to "deny"), flags)?.get("sameSelection") == false)
+    check(policy.appReport(draft + ("packages" to listOf("a", "a")), flags) == null)
+    check(policy.appReport(draft + ("packages" to listOf(10, 20)), flags) == null)
+    check(policy.appReport(draft + ("mode" to "proxy"), flags) == null)
+    check(policy.appReport(draft, null) == mapOf(
+        "mode" to "allow", "count" to 2, "sameSelection" to true,
+        "alwaysOn" to null, "lockdown" to null,
+    ))
+    val all = policy.copy(mode = "all", apps = emptyMap())
+    check(all.appReport(mapOf("mode" to "all", "packages" to emptyList<String>()), flags)
+        ?.get("sameSelection") == true)
     for (change in listOf(
         policy.copy(mode = "deny"), policy.copy(mode = "proxy"),
         policy.copy(apps = mapOf("a" to 10)), policy.copy(apps = mapOf("a" to 10, "b" to 21)),

@@ -22,13 +22,13 @@ class StudioCatalog {
     for (final (i, color) in studioColors.indexed)
       'preset-$i': (
         labels[i],
-        {
+        currentStudioPreset({
           'accent': colorCode(color),
           'background': ['waves', 'orbit', 'glow'][i % 3],
           'power': ['classic', 'shield', 'bolt'][i % 3],
           if (i == 4) ...auraStyle,
           if (i == 0) 'layout': 'panels',
-        },
+        }),
       ),
     for (final (id, name, bg, hex, power, light) in [
       ('glass', _l.scGlass, 'mesh', '56A7FE', 'glass', false),

@@ -29,6 +29,7 @@ internal object ReleaseHttp {
         "retry-after", "x-ratelimit-remaining", "x-ratelimit-reset")
     private val epoch = AtomicLong()
     private val transfers = ConcurrentHashMap.newKeySet<Transfer>()
+    val transferring get() = transfers.isNotEmpty()
     private data class Key(val owner: MainActivity, val id: Int)
     private val streams = ConcurrentHashMap<Key, Transfer>()
     private fun pool(size: Int) = ThreadPoolExecutor(size, size, 15, TimeUnit.SECONDS,
@@ -51,7 +52,9 @@ internal object ReleaseHttp {
     // открытия сокетов и вызовов Go. Новый запрос получает новое поколение.
     fun sessionChanged() {
         val generation = epoch.incrementAndGet()
+        ReserveHealth.sessionChanged()
         SubscriptionChannel.sessionChanged(generation)
+        TelevisionChannel.sessionChanged(generation)
         if (transfers.isNotEmpty()) cancel.execute {
             transfers.filter { it.generation < generation }.forEach { it.close() }
         }
@@ -82,7 +85,10 @@ internal object ReleaseHttp {
         private var page = 0
         private var redirect: String? = null
 
-        init { transfers.add(this) }
+        init {
+            transfers.add(this)
+            ReserveHealth.interrupt()
+        }
 
         private fun valid() {
             check(!closed.get() && generation == epoch.get() &&

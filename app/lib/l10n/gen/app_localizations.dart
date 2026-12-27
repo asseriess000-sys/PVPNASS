@@ -248,6 +248,150 @@ abstract class AppLocalizations {
   /// **'Anyone who sees the code can copy the settings. It disappears after two minutes or when you leave the app.'**
   String get nodeExportQr;
 
+  /// Android option for the separate INCY online service.
+  ///
+  /// In en, this message translates to:
+  /// **'Send to INCY TV'**
+  String get televisionAction;
+
+  /// Entry point for the online TV transfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the code on your TV via a third-party service. Requires a PVPNASS connection.'**
+  String get televisionHint;
+
+  /// Where to obtain a temporary pairing code.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect PVPNASS on your phone. Enter the 8 characters shown in INCY on your TV. Use capital letters A–Z except I and O, and digits 2–9.'**
+  String get televisionCodeInfo;
+
+  /// Information visible to the relay when opening a session.
+  ///
+  /// In en, this message translates to:
+  /// **'The third-party service check.incytv.com will see the code and your exit IP address. This step requests transfer details only. The link stays on your phone.'**
+  String get televisionPrivacy;
+
+  /// Code field, entered by the user.
+  ///
+  /// In en, this message translates to:
+  /// **'TV code'**
+  String get televisionCode;
+
+  /// Manually request pairing details without the subscription link.
+  ///
+  /// In en, this message translates to:
+  /// **'Get transfer details'**
+  String get televisionOpen;
+
+  /// Waiting for a reply to the first step.
+  ///
+  /// In en, this message translates to:
+  /// **'Requesting transfer details…'**
+  String get televisionOpening;
+
+  /// Risk of sharing access and consuming an extra device slot.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV displaying the code will get access to this subscription and can save the link. Your provider may count the TV as a new device.'**
+  String get televisionReview;
+
+  /// Reminds the user of the relay trust boundary at confirmation.
+  ///
+  /// In en, this message translates to:
+  /// **'Your encrypted primary link goes through check.incytv.com. Send it only if you trust this service. Never use someone else’s code.'**
+  String get televisionPayload;
+
+  /// One-session owner confirmation required before access to secure storage.
+  ///
+  /// In en, this message translates to:
+  /// **'This is my TV. It still shows the code I entered.'**
+  String get televisionConfirm;
+
+  /// Explicit second action that reads and submits the primary URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Send subscription'**
+  String get televisionSend;
+
+  /// In-flight transfer cannot be recalled after submission.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending the link. If you cancel now, the link may still arrive.'**
+  String get televisionSending;
+
+  /// Relay accepted the request. This is not a delivery receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'The service accepted the transfer. Check whether the subscription appeared in INCY on your TV.'**
+  String get televisionAccepted;
+
+  /// The code or the link was rejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the code on the TV screen and the subscription link format.'**
+  String get televisionInvalid;
+
+  /// Session or pairing code expired.
+  ///
+  /// In en, this message translates to:
+  /// **'The transfer expired. Get a new code on your TV.'**
+  String get televisionExpired;
+
+  /// The code was already redeemed.
+  ///
+  /// In en, this message translates to:
+  /// **'This code was already used. Check the subscription on your TV.'**
+  String get televisionUsed;
+
+  /// Relay rate limit.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many attempts. Wait and get a new code on your TV.'**
+  String get televisionLimited;
+
+  /// The route is unavailable or changed.
+  ///
+  /// In en, this message translates to:
+  /// **'An active PVPNASS connection on your phone is required. Check the connection and start again.'**
+  String get televisionChanged;
+
+  /// The relay session was cancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer cancelled.'**
+  String get televisionCancelled;
+
+  /// A lost response must not trigger an automatic retry.
+  ///
+  /// In en, this message translates to:
+  /// **'The transfer status is unknown. Check the subscription on your TV before sending again.'**
+  String get televisionUnknown;
+
+  /// Generic relay error that never displays details from native code.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not complete the transfer.'**
+  String get televisionFailed;
+
+  /// Source row, private URL flag or credential reference changed.
+  ///
+  /// In en, this message translates to:
+  /// **'The subscription changed or its link is hidden. Reopen the subscription.'**
+  String get televisionSourceChanged;
+
+  /// Validation rules for the link sent to INCY.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a primary HTTPS link with a public host, up to 8 KiB, without a username or password before the host.'**
+  String get televisionInvalidLink;
+
+  /// Explicit alternative to the relay, never selected automatically.
+  ///
+  /// In en, this message translates to:
+  /// **'To transfer without this service, choose QR code in the subscription menu.'**
+  String get televisionAlternative;
+
   /// Local transfer · pair receive
   ///
   /// In en, this message translates to:
@@ -499,6 +643,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The site did not give the expected response through the profile. Try another latency target.'**
   String get activeCheckNoReply;
+
+  /// Brief connection check result on Android. The full explanation is available on tap and to screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct route'**
+  String get activeCheckDirectShort;
+
+  /// Brief connection check result on Android. The full explanation is available on tap and to screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocked by profile'**
+  String get activeCheckBlockedShort;
+
+  /// Brief connection check result on Android. The full explanation is available on tap and to screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Timed out'**
+  String get activeCheckTimeoutShort;
+
+  /// Brief connection check result on Android. The full explanation is available on tap and to screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Session changed'**
+  String get activeCheckInactiveShort;
+
+  /// Brief connection check result on Android. The full explanation is available on tap and to screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid settings'**
+  String get activeCheckInvalidShort;
+
+  /// Brief connection check result on Android. The full explanation is available on tap and to screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'TCP limit reached'**
+  String get activeCheckLimitShort;
+
+  /// Brief connection check result on Android. The full explanation is available on tap and to screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching reply'**
+  String get activeCheckNoReplyShort;
+
+  /// Collapse the detailed connection check result without sending another request.
+  ///
+  /// In en, this message translates to:
+  /// **'Show less'**
+  String get activeCheckCollapse;
+
+  /// Brief connection check result on Android. The full explanation is available on tap and to screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Check failed'**
+  String get activeCheckFailedShort;
 
   /// Replace subscription address · incomplete cleanup after cancellation
   ///
@@ -4805,7 +5003,7 @@ abstract class AppLocalizations {
   /// Setting help for inline.
   ///
   /// In en, this message translates to:
-  /// **'Show the server list below the power button. This saves a step if you switch servers often.'**
+  /// **'Tap a subscription to collapse its list or tap a flag or server name to select a server. Tap the lightning bolt or response time on the right to measure latency.'**
   String get tipInline;
 
   /// Setting help for glass.
@@ -4921,6 +5119,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'GET and HEAD check a site through the server. TCP and ICMP test the server itself and cannot tell whether sites will load.'**
   String get tipPingMethod;
+
+  /// Brief explanation of the latency methods available on Android, including the display-only estimate.
+  ///
+  /// In en, this message translates to:
+  /// **'GET and HEAD check a site through the server, while TCP and ICMP test the server itself. An HTTP estimate (≈) shows the GET time divided by 3.3.'**
+  String get tipAndroidPingMethod;
 
   /// Setting help for ping service.
   ///
@@ -7292,6 +7496,78 @@ abstract class AppLocalizations {
   /// **'Automatic switch is pending'**
   String get reservePending;
 
+  /// Open separate consent for a one-time reserve check
+  ///
+  /// In en, this message translates to:
+  /// **'Check for failure now'**
+  String get reserveCheckAction;
+
+  /// Conditions for a user-initiated reserve check
+  ///
+  /// In en, this message translates to:
+  /// **'Allow one switch if VPN traffic gets no replies and two checks fail. Keep this screen open on Wi-Fi.'**
+  String get reserveCheckHelp;
+
+  /// Confirm one foreground check and possible switch
+  ///
+  /// In en, this message translates to:
+  /// **'Allow a check and a switch?'**
+  String get reserveCheckTitle;
+
+  /// Describe the two independent signals and automatic action
+  ///
+  /// In en, this message translates to:
+  /// **'If the VPN sends data repeatedly without a reply on working Wi-Fi, the app checks two sites over HTTPS through the VPN. If both checks fail on the same route, it automatically tries the selected server once.'**
+  String get reserveCheckConsent;
+
+  /// Conditions cancelling this one-time permission
+  ///
+  /// In en, this message translates to:
+  /// **'This applies only to the current session. A reply, a network change or leaving the screen cancels the check.'**
+  String get reserveCheckLimits;
+
+  /// Confirm this reserve check only
+  ///
+  /// In en, this message translates to:
+  /// **'Allow once'**
+  String get reserveCheckConfirm;
+
+  /// Foreground reserve check in progress
+  ///
+  /// In en, this message translates to:
+  /// **'Keep this screen open. The app watches VPN traffic for up to 12 seconds, then checks two sites if needed.'**
+  String get reserveCheckWaiting;
+
+  /// Traffic or a successful check prevented the switch
+  ///
+  /// In en, this message translates to:
+  /// **'Received a reply. Kept the current server.'**
+  String get reserveCheckReply;
+
+  /// Not enough passive evidence to run checks
+  ///
+  /// In en, this message translates to:
+  /// **'Too little outgoing traffic to check. Kept the current server.'**
+  String get reserveCheckNoTraffic;
+
+  /// Unavailable or inconclusive check
+  ///
+  /// In en, this message translates to:
+  /// **'Could not confirm a failure. Both checks need working Wi-Fi and the same VPN route.'**
+  String get reserveCheckUnknown;
+
+  /// Check cancelled without a reserve switch
+  ///
+  /// In en, this message translates to:
+  /// **'Check cancelled. Kept the current server.'**
+  String get reserveCheckCancelled;
+
+  /// Confirmed switch for this session only
+  ///
+  /// In en, this message translates to:
+  /// **'VPN switched to the reserve server for this session.'**
+  String get reserveCheckSwitched;
+
   /// Android per-app exclusions and lockdown limitations
   ///
   /// In en, this message translates to:
@@ -8360,6 +8636,12 @@ abstract class AppLocalizations {
   /// **'Motion plays while you interact with the app. Artwork stays still when idle or when animations are disabled.'**
   String get appearanceAnimationHelp;
 
+  /// Android appearance · foreground motion
+  ///
+  /// In en, this message translates to:
+  /// **'Animations keep playing while the app is open, even without touch. They pause when you leave the app or lock the screen.'**
+  String get appearanceAnimationHelpAndroid;
+
   /// Appearance · power help
   ///
   /// In en, this message translates to:
@@ -8984,6 +9266,60 @@ abstract class AppLocalizations {
   /// **'All except selected'**
   String get androidExcept;
 
+  /// Direct access warning for excluded apps
+  ///
+  /// In en, this message translates to:
+  /// **'On the next connection, selected apps may access the internet directly. If Android blocks connections without VPN, they may lose internet access.'**
+  String get androidAppsOutsideSelected;
+
+  /// Direct access warning for apps outside the VPN allowlist
+  ///
+  /// In en, this message translates to:
+  /// **'On the next connection, unselected apps may access the internet directly. If Android blocks connections without VPN, they may lose internet access.'**
+  String get androidAppsOutsideOthers;
+
+  /// Inspect active Android VPN app rules and system settings
+  ///
+  /// In en, this message translates to:
+  /// **'Check Android protection'**
+  String get androidAppsProtection;
+
+  /// Heading above app rules used to establish the current VPN
+  ///
+  /// In en, this message translates to:
+  /// **'When the current VPN started'**
+  String get androidAppsActive;
+
+  /// Draft differs from the active VPN app selection
+  ///
+  /// In en, this message translates to:
+  /// **'Your current selection is different. Save and reconnect to apply it.'**
+  String get androidAppsChanged;
+
+  /// Draft matches the original VPN package list
+  ///
+  /// In en, this message translates to:
+  /// **'The mode and app list match your current selection.'**
+  String get androidAppsMatched;
+
+  /// No usable VPN service snapshot
+  ///
+  /// In en, this message translates to:
+  /// **'The active app list is unavailable. Connect in VPN mode and check again.'**
+  String get androidAppsNoSession;
+
+  /// Scope of the Android system option and effect of disabling it
+  ///
+  /// In en, this message translates to:
+  /// **'In Always-on VPN settings, you can turn on “Block connections without VPN” for the whole Android profile. Turning it off may let excluded apps connect directly again.'**
+  String get androidAppsLockHint;
+
+  /// Shared UID and reinstallation caveats for Android app routing
+  ///
+  /// In en, this message translates to:
+  /// **'Apps that share a system user ID may use the same route. Reconnect the VPN after reinstalling an app.'**
+  String get androidAppsShared;
+
   /// Name or package
   ///
   /// In en, this message translates to:
@@ -9457,6 +9793,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'GET'**
   String get methodGet;
+
+  /// Optional display of the measured HTTP GET duration divided by 3.3 on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTP estimate'**
+  String get methodHttpEstimate;
+
+  /// Explanation of the estimate and the unchanged source measurement.
+  ///
+  /// In en, this message translates to:
+  /// **'GET time through the selected server is divided by 3.3. The ≈ symbol marks an estimate. Sorting, automatic selection and statistics use the full response time. After a restart, the full time is shown until the next check.'**
+  String get pingEstimateHint;
+
+  /// Approximate latency, distinct from a measured duration.
+  ///
+  /// In en, this message translates to:
+  /// **'≈{ms} ms'**
+  String pingEstimateValue(int ms);
+
+  /// Both durations for screen readers and server details.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTP estimate {estimate}. Full GET time {measured}'**
+  String pingEstimateDetails(String estimate, String measured);
 
   /// HEAD
   ///
@@ -10039,6 +10399,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Edit source'**
   String get wizardSource;
+
+  /// Edit existing numeric transport fields in a local Xray JSON
+  ///
+  /// In en, this message translates to:
+  /// **'Transport settings'**
+  String get manualTransport;
+
+  /// Scope of the local transport editor
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an outbound by its position in the JSON. Only existing transport options are shown. Changes stay in the draft until you review and save.'**
+  String get manualTransportIntro;
+
+  /// Existing fragment mask
+  ///
+  /// In en, this message translates to:
+  /// **'Outbound {index} · TCP fragmentation'**
+  String manualTransportTcp(int index);
+
+  /// Timing for an existing noise entry
+  ///
+  /// In en, this message translates to:
+  /// **'Outbound {index} · UDP noise'**
+  String manualTransportUdp(int index);
+
+  /// Accepted input in the transport editor
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a number or a range separated by a hyphen. Leave an unset field empty to keep it unchanged.'**
+  String get manualTransportRange;
+
+  /// Limit on splitting in a local JSON
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum parts (1–256)'**
+  String get manualSplitLimit;
+
+  /// Existing UDP noise timing
+  ///
+  /// In en, this message translates to:
+  /// **'Delay in ms (0–1000)'**
+  String get manualNoiseDelay;
+
+  /// Existing positive reset interval
+  ///
+  /// In en, this message translates to:
+  /// **'Reset interval in seconds (1–86400)'**
+  String get manualNoiseReset;
+
+  /// UDP editor scope
+  ///
+  /// In en, this message translates to:
+  /// **'Only timing can be changed. Packet contents and the number of entries stay as configured.'**
+  String get manualNoiseHint;
+
+  /// Unsupported and missing settings in the local transport editor
+  ///
+  /// In en, this message translates to:
+  /// **'Only single TCP fragment settings for TLS and timing for a single numeric UDP noise entry in FinalMask can be edited here. Other entries stay unchanged.'**
+  String get manualTransportOther;
+
+  /// Attempt to submit an unchanged local draft
+  ///
+  /// In en, this message translates to:
+  /// **'No changes yet. Edit a value or cancel.'**
+  String get manualTransportUnchanged;
+
+  /// Inline validation message for numeric fields
+  ///
+  /// In en, this message translates to:
+  /// **'Check the limits. Enter whole numbers in ascending order without spaces.'**
+  String get manualTransportInvalid;
+
+  /// An omitted field in the source JSON
+  ///
+  /// In en, this message translates to:
+  /// **'Not set'**
+  String get manualTransportUnset;
+
+  /// Reject a conflicting local change without unlinking routing
+  ///
+  /// In en, this message translates to:
+  /// **'The routing rules may use this server. Check the linked routing profiles before editing. Nothing was saved.'**
+  String get manualTransportBound;
 
   /// Manual server setup. The source may contain passwords and keys. Open it when only you can see your screen.
   ///

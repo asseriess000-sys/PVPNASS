@@ -5,17 +5,23 @@ import 'package:pvpnass/data/subscription/node_rows.dart';
 /// Панель может дополнить ссылку одноимённым набором выходов. Это два
 /// разных подключения. Объединяем только их представление в списке.
 class ServerGroup {
-  const ServerGroup(this.first, [this.balancer]) : balancedOnly = false;
-  const ServerGroup._visible(this.first, this.balancedOnly) : balancer = null;
+  const ServerGroup(this.first, [this.balancer])
+    : balancedOnly = false,
+      deferredLink = false;
+  const ServerGroup._visible(this.first, this.balancedOnly, this.deferredLink)
+    : balancer = null;
 
   final ServerNodeRow first;
   final ServerNodeRow? balancer;
   final bool balancedOnly;
+  // Одно имя не доказывает соответствие между несколькими профилями.
+  // Для такой ссылки оставляем ручной выбор, не склеивая строки.
+  final bool deferredLink;
 
   /// Фильтр скрыл второй вариант. Сохраняем подпись балансировщика,
   /// не предлагая скрытый адрес в меню или для парного замера.
   ServerGroup visibleOnly(ServerNodeRow row) =>
-      ServerGroup._visible(row, balancer?.id == row.id);
+      ServerGroup._visible(row, balancer?.id == row.id, deferredLink);
 
   Iterable<ServerNodeRow> get variants => [first, ?balancer];
 
@@ -38,9 +44,13 @@ class ServerGroup {
 
   // Только для первого импорта. Соблюдаем порядок панели и тот же вариант,
   // который показывает список. Выбор не запускает сеанс или пинг.
-  static int? firstUsable(List<ServerNodeRow> rows) {
+  static int? firstUsable(
+    List<ServerNodeRow> rows, {
+    bool protectPairs = false,
+  }) {
     for (final group in collect(rows)) {
       if (group.first.kind != NodeRows.kindServer) continue;
+      if (protectPairs && group.deferredLink) continue;
       for (final row in [?group.balancer, group.first]) {
         if (row.address != 'demo.invalid' &&
             NodeRows.toNode(row)?.isSupported == true) {
@@ -82,9 +92,30 @@ class ServerGroup {
       pairs[link.id] = profile;
       nested.add(profile.id);
     }
+    final deferred = <int>{};
+    bool bare(ServerNodeRow row) =>
+        row.providerJson == null && !row.rawSource.trimLeft().startsWith('{');
+    for (final group in byName.values) {
+      if (group.length < 2 ||
+          !group.any((r) => bare(r) && !pairs.containsKey(r.id))) {
+        continue;
+      }
+      if (group.any(
+        (r) =>
+            !bare(r) &&
+            r.address != 'demo.invalid' &&
+            NodeRows.toNode(r)?.isSupported == true,
+      )) {
+        deferred.addAll(group.where(bare).map((r) => r.id));
+      }
+    }
     return [
       for (final row in rows)
-        if (!nested.contains(row.id)) ServerGroup(row, pairs[row.id]),
+        if (!nested.contains(row.id))
+          if (deferred.contains(row.id))
+            ServerGroup._visible(row, false, true)
+          else
+            ServerGroup(row, pairs[row.id]),
     ];
   }
 }

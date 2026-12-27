@@ -145,7 +145,7 @@ class _HistoryState extends ConsumerState<_HistoryDialog>
                     onPressed: index > 0 ? () => move(-1) : null,
                     icon: const Icon(Icons.chevron_left_rounded),
                   ),
-                  Text('${index + 1} / ${items.length}'),
+                  Text([index + 1, items.length].join(' / ')),
                   IconButton(
                     key: const Key('provider-history-next'),
                     tooltip: labels.nextPageTooltip,

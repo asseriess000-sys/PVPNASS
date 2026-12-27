@@ -3,12 +3,17 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// Один таймер для всей сцены. Статистика и таймер сеанса обновляют экран,
-/// но сами по себе не должны возобновлять анимацию фона.
+/// На телефоне паузой управляет жизненный цикл приложения. Там, где
+/// используется таймер покоя, его сбрасывает только действие пользователя.
 class DecorationActivity extends StatefulWidget {
-  const DecorationActivity({required this.child, super.key});
+  const DecorationActivity({
+    required this.child,
+    this.pauseWhenIdle = true,
+    super.key,
+  });
 
   static const idleDelay = Duration(seconds: 5);
+  final bool pauseWhenIdle;
   final Widget child;
 
   static bool activeOf(BuildContext context) =>
@@ -29,11 +34,24 @@ class _DecorationActivityState extends State<DecorationActivity>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    HardwareKeyboard.instance.addHandler(_keyboard);
+    if (widget.pauseWhenIdle) HardwareKeyboard.instance.addHandler(_keyboard);
     _foreground =
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     _active = _foreground;
+  }
+
+  @override
+  void didUpdateWidget(DecorationActivity oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.pauseWhenIdle == oldWidget.pauseWhenIdle) return;
+    if (widget.pauseWhenIdle) {
+      HardwareKeyboard.instance.addHandler(_keyboard);
+    } else {
+      HardwareKeyboard.instance.removeHandler(_keyboard);
+    }
+    _active = !_disabled && _foreground;
+    _schedule();
   }
 
   @override
@@ -48,7 +66,7 @@ class _DecorationActivityState extends State<DecorationActivity>
 
   void _schedule() {
     _timer?.cancel();
-    _timer = !_active
+    _timer = !_active || !widget.pauseWhenIdle
         ? null
         : Timer(DecorationActivity.idleDelay, () {
             if (mounted) setState(() => _active = false);
@@ -80,21 +98,27 @@ class _DecorationActivityState extends State<DecorationActivity>
   @override
   void dispose() {
     _timer?.cancel();
-    HardwareKeyboard.instance.removeHandler(_keyboard);
+    if (widget.pauseWhenIdle) {
+      HardwareKeyboard.instance.removeHandler(_keyboard);
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Listener(
-    onPointerDown: _wake,
-    onPointerUp: _wake,
-    onPointerSignal: _wake,
-    onPointerPanZoomStart: _wake,
-    onPointerPanZoomEnd: _wake,
-    onPointerHover: _active ? null : _wake,
-    child: _Activity(active: _active, child: widget.child),
-  );
+  Widget build(BuildContext context) {
+    final scene = _Activity(active: _active, child: widget.child);
+    if (!widget.pauseWhenIdle) return scene;
+    return Listener(
+      onPointerDown: _wake,
+      onPointerUp: _wake,
+      onPointerSignal: _wake,
+      onPointerPanZoomStart: _wake,
+      onPointerPanZoomEnd: _wake,
+      onPointerHover: _active ? null : _wake,
+      child: scene,
+    );
+  }
 }
 
 class _Activity extends InheritedWidget {
