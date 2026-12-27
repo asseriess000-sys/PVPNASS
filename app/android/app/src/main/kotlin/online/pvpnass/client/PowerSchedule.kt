@@ -14,18 +14,24 @@ internal fun currentNotification(expected: Int, received: Int?): Boolean =
 internal class PowerSchedule(val awake: Boolean, stopOnLock: Boolean, sdk: Int) {
     init { require(!awake || !stopOnLock) }
     val listen = stopOnLock && sdk >= 29
-    private var renewAt = 0L
+    private var deadline: Long? = null
+    private var requested = false
     private var closed = false
 
     enum class Action { KEEP, ACQUIRE, RELEASE }
 
+    // Один срок на сеанс. Потеря сети и перезапуск Xray его не продлевают.
+    fun remaining(now: Long) = ((deadline ?: now) - now).coerceIn(0L, TIMEOUT)
+
     fun update(running: Boolean, held: Boolean, now: Long): Action {
         if (!awake || closed || !running) {
-            renewAt = 0L
+            requested = false
             return if (held) Action.RELEASE else Action.KEEP
         }
-        if (held && now < renewAt) return Action.KEEP
-        renewAt = now + RENEW_AFTER
+        if (deadline == null) deadline = now + TIMEOUT
+        if (remaining(now) == 0L) return if (held) Action.RELEASE else Action.KEEP
+        if (requested || held) return Action.KEEP
+        requested = true
         return Action.ACQUIRE
     }
 
@@ -39,6 +45,5 @@ internal class PowerSchedule(val awake: Boolean, stopOnLock: Boolean, sdk: Int) 
 
     companion object {
         const val TIMEOUT = 600_000L
-        const val RENEW_AFTER = 480_000L
     }
 }

@@ -10,6 +10,7 @@ import 'package:pvpnass/data/backup/local_backup.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/settings/backup_files.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
@@ -68,7 +69,11 @@ class BackupTile extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(height: 26),
-        Text(l.backupTitle, style: theme.textTheme.titleMedium),
+        OptionHelpLabel(
+          title: l.backupTitle,
+          message: l.backupHint,
+          style: theme.textTheme.titleMedium,
+        ),
         const SizedBox(height: 4),
         Text(l.backupHint, style: theme.textTheme.bodySmall),
         Wrap(

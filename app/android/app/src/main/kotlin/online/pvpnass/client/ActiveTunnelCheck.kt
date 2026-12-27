@@ -59,6 +59,14 @@ internal class ActiveTunnelCheck {
                     if (pending === task) {
                         val valid = current(task)
                         pending = null
+                        if (valid && !VpnState.proxyOnly && ms != ActiveCheckRequest.INACTIVE) {
+                            AndroidBackground.events.record(when {
+                                ms > 0L -> BackgroundEvent.CHECK_OK
+                                ms == -2L -> BackgroundEvent.CHECK_DIRECT
+                                ms == -3L -> BackgroundEvent.CHECK_BLOCKED
+                                else -> BackgroundEvent.CHECK_FAILED
+                            })
+                        }
                         task.result.success(if (valid) ms else ActiveCheckRequest.INACTIVE)
                     }
                 }

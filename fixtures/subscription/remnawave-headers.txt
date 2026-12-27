@@ -1,0 +1,12 @@
+HTTP/2 200
+content-type: text/plain; charset=utf-8
+profile-title: base64:8J+UtCBQVlBOQVNTIEZpeHR1cmU=
+profile-update-interval: 2
+profile-web-page-url: https://sub.example.com/fixture-page
+support-url: https://t.me/example_support
+subscription-userinfo: upload=0; download=0; total=0; expire=0
+subscription-refill-date: 1767225600
+announce: base64:8J+ToiDQrdGC0L4g0YLQtdGB0YLQvtCy0L7QtSDQvtCx0YrRj9Cy0LvQtdC90LjQtS4K0JLRgtC+0YDQsNGPINGB0YLRgNC+0LrQsCDihJYy
+routing:
+content-disposition: attachment; filename=fixture-subscription
+x-hwid-active: true

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
@@ -9,14 +10,17 @@ import 'package:pvpnass/data/themes/draft_pictures.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/day_compare.dart';
 import 'package:pvpnass/features/home/home_actions.dart';
 import 'package:pvpnass/features/home/sticker_picker.dart';
+import 'package:pvpnass/features/home/studio_carousel.dart';
 import 'package:pvpnass/features/home/studio_catalog.dart';
 import 'package:pvpnass/features/home/studio_color.dart';
 import 'package:pvpnass/features/home/studio_library.dart';
 import 'package:pvpnass/features/home/studio_photo.dart';
 import 'package:pvpnass/features/home/studio_preview.dart';
+import 'package:pvpnass/features/home/studio_tabs.dart';
 import 'package:pvpnass/features/settings/backup_files.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/seasonal/seasonal_sky.dart';
@@ -24,6 +28,7 @@ import 'package:pvpnass/ui/theme/app_theme.dart';
 import 'package:pvpnass/ui/theme/appearance_cycle.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:pvpnass/ui/widgets/choice_strip.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
@@ -45,67 +50,16 @@ class _SizeSelector extends StatelessWidget {
   final ValueChanged<String> onChanged;
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final c = theme.colorScheme;
     final l = AppLocalizations.of(context);
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
-        color: c.surface.withValues(alpha: .44),
-        border: Border.all(color: c.onSurface.withValues(alpha: .21)),
-      ),
-      child: LayoutBuilder(
-        builder: (ctx, box) {
-          final stacked =
-              box.maxWidth < MediaQuery.textScalerOf(ctx).scale(270);
-          Widget item(String id, String text) {
-            final selected = value == id;
-            final button = Semantics(
-              button: true,
-              selected: selected,
-              child: InkWell(
-                key: ValueKey('button-size-$id'),
-                customBorder: const StadiumBorder(),
-                onTap: () => onChanged(id),
-                child: Container(
-                  alignment: Alignment.center,
-                  constraints: const BoxConstraints(minHeight: 48),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 6,
-                  ),
-                  decoration: ShapeDecoration(
-                    color: selected
-                        ? c.secondary.withValues(alpha: .16)
-                        : Colors.transparent,
-                    shape: StadiumBorder(
-                      side: BorderSide(
-                        color: selected ? c.secondary : Colors.transparent,
-                      ),
-                    ),
-                  ),
-                  child: Text(
-                    text,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: selected ? c.onSurface : c.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-            );
-            return stacked ? button : Expanded(child: button);
-          }
-
-          final buttons = [
-            item('small', l.listCompact),
-            item('normal', l.listRegular),
-            item('large', l.listLarge),
-          ];
-          return stacked ? Column(children: buttons) : Row(children: buttons);
-        },
-      ),
+    return ChoiceStrip<String>(
+      options: {
+        'small': l.listCompact,
+        'normal': l.listRegular,
+        'large': l.listLarge,
+      },
+      selected: value,
+      onChanged: onChanged,
+      controlKey: (id) => ValueKey('button-size-$id'),
     );
   }
 }
@@ -131,8 +85,9 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
   bool get _changed =>
       _editing != null ||
       (_paired && _editingOther != null) ||
-      _base != jsonEncode(draft) ||
+      (!_paired && _base != jsonEncode(draft)) ||
       _basePair != _cycle();
+  bool _requestedScheme = false;
   String? _cycle() {
     if (!_paired) return null;
     return jsonEncode({
@@ -155,6 +110,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
         _editingOther = name;
       }
       dayPreview = day;
+      if (choose) _requestedScheme = true;
       if (choose || _paired) draft['scheme'] = day ? 'day' : 'night';
     });
   }
@@ -162,6 +118,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
   void _select(Map<String, String> value, {String? editAs}) {
     setState(() {
       draft = {...value};
+      _requestedScheme = value.containsKey('scheme');
       _editing = editAs;
       // У одной записи библиотеки может быть только один редактируемый
       // оригинал. Второй вариант остаётся копией с собственными правками.
@@ -217,17 +174,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
   late final StickerTarget _target;
   final _documents = AndroidThemePicker();
   late final DraftPictures _media;
-  final _tabs = ScrollController();
-  final List<GlobalKey> _tabAnchors = List.generate(6, (_) => GlobalKey());
   final _list = ScrollController();
-  void _revealTab() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_tabs.hasClients) return;
-      final anchor = _tabAnchors[tab].currentContext;
-      if (anchor == null) return;
-      Scrollable.ensureVisible(anchor, alignment: .5);
-    });
-  }
 
   void _switch(int index) {
     setState(() {
@@ -236,7 +183,6 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
       _search.clear();
     });
     if (_list.hasClients) _list.jumpTo(0);
-    _revealTab();
   }
 
   void _useStickers(Map<String, String> picked) {
@@ -259,7 +205,6 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     if (_target.apply == _useStickers) _target.apply = null;
     _documents.cancel();
     _media.release(this);
-    _tabs.dispose();
     _list.dispose();
     _search.dispose();
     super.dispose();
@@ -293,7 +238,8 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     super.initState();
     draft = {
       ...ref.read(
-        ref.read(optionProvider('ui.dynamicAccent')).value == 'on'
+        ref.read(appearanceValueProvider('ui.dynamicAccent')) == 'on' ||
+                ref.read(reduceTransparencyProvider)
             ? savedStudioProvider
             : studioProvider,
       ),
@@ -301,12 +247,11 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     _target = ref.read(stickerTargetProvider)..apply = _useStickers;
     _media = ref.read(draftPicturesProvider);
     _base = jsonEncode(draft);
-    _basePair = ref.read(optionProvider(studioCycleKey)).value;
+    _basePair = ref.read(appearanceValueProvider(studioCycleKey));
     if (widget.stickers case final picked? when picked.isNotEmpty) {
       draft.addAll(picked);
       phase = picked.keys.first;
       tab = 3;
-      _revealTab();
     }
   }
 
@@ -323,6 +268,15 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
       final cycle = close ? _cycle() : null;
       final name = _editing;
       final paired = _paired;
+      final mode = ref.read(appPreferencesProvider).theme;
+      // Палитра может рекомендовать день или ночь. Автоматический режим
+      // устройства и расписание остаются выбором пользователя.
+      final writeMode =
+          close &&
+          !paired &&
+          _requestedScheme &&
+          value.containsKey('scheme') &&
+          (mode == ThemePreference.light || mode == ThemePreference.dark);
       final second = paired ? _editingOther : null;
       final other = paired ? Map.of(_other) : const <String, String>{};
       final snapshot = Map.of(value);
@@ -340,6 +294,15 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           final dao = db.settingsDao;
           await dao.put(key, jsonEncode(snapshot));
           if (close) {
+            if (writeMode) {
+              await dao.put(
+                'ui.theme',
+                (snapshot['scheme'] == 'day'
+                        ? ThemePreference.light
+                        : ThemePreference.dark)
+                    .name,
+              );
+            }
             if (cycle != null) {
               await dao.put(studioCycleKey, cycle);
             } else {
@@ -360,18 +323,8 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
         }),
       );
       if (mounted) saved?.call();
-      if (mounted &&
-          close &&
-          !paired &&
-          snapshot.containsKey('scheme') &&
-          ref.read(appPreferencesProvider).theme != ThemePreference.scheduled) {
-        await ref
-            .read(appPreferencesProvider.notifier)
-            .setTheme(
-              snapshot['scheme'] == 'day'
-                  ? ThemePreference.light
-                  : ThemePreference.dark,
-            );
+      if (mounted && writeMode) {
+        await ref.read(appPreferencesProvider.notifier).reloadFromStorage();
       }
       if (mounted && close) {
         _leaving = true;
@@ -530,8 +483,13 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
+          OptionHelp(
+            title: title,
+            message: switch (key) {
+              'gradientStrength' => l.appearanceGradientHelp,
+              'buttonArtSize' => l.appearanceFrameHelp,
+              _ => l.appearancePictureHelp,
+            },
             child: Text(
               '$title · $v%', // i18n-ignore percent
               style: theme.textTheme.titleSmall,
@@ -558,9 +516,39 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     final showTimer = !auraLayout || draft['timer'] != 'off';
     final showStatus = !auraLayout || draft['status'] != 'off';
     final alphaLabel = "${draft['transparency'] ?? 78}%";
-    Widget heading(String text) => Padding(
-      padding: const EdgeInsets.only(top: 18, bottom: 9),
-      child: Text(text, style: theme.textTheme.titleSmall),
+    Widget heading(String text, [String? help]) {
+      final label = Semantics(
+        header: true,
+        child: Text(text, style: theme.textTheme.titleMedium),
+      );
+      if (help != null) {
+        return OptionHelp(title: text, message: help, child: label);
+      }
+      return Padding(
+        padding: const EdgeInsets.only(top: 16, bottom: 8),
+        child: label,
+      );
+    }
+
+    Widget toggle({
+      required String title,
+      required String help,
+      required bool value,
+      required ValueChanged<bool> onChanged,
+      Widget? subtitle,
+      Key? key,
+      EdgeInsetsGeometry? contentPadding,
+    }) => OptionHelp(
+      title: title,
+      message: help,
+      child: SwitchListTile(
+        key: key,
+        title: Text(title),
+        subtitle: subtitle,
+        contentPadding: contentPadding ?? EdgeInsets.zero,
+        value: value,
+        onChanged: busy ? null : onChanged,
+      ),
     );
     Widget choices(String key, String initial, Map<String, String> options) =>
         Wrap(
@@ -654,6 +642,30 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
       l.studioMine,
     ];
     final presets = _catalog.presets;
+    bool matchesPreset(Map<String, String> spec) =>
+        draft['accent'] == spec['accent'] &&
+        draft['power'] == spec['power'] &&
+        draft['background'] == spec['background'];
+    void choosePreset(Map<String, String> spec) {
+      if (busy) return;
+      final mode = ref.read(appPreferencesProvider).theme;
+      setState(() {
+        draft = {...spec};
+        _requestedScheme = spec.containsKey('scheme');
+        if (_paired) {
+          draft['scheme'] = dayPreview ? 'day' : 'night';
+        } else if (mode == ThemePreference.system ||
+            mode == ThemePreference.scheduled) {
+          dayPreview = ref.read(activeDayProvider);
+        } else {
+          dayPreview =
+              spec['scheme'] == 'day' ||
+              !spec.containsKey('scheme') &&
+                  theme.brightness == Brightness.light;
+        }
+      });
+    }
+
     Future<void> setColor(String field, String label, Color initial) async {
       final chosen = await chooseStudioColor(
         context,
@@ -674,7 +686,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     Widget colorRow(String key, String title) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        heading(title),
+        heading(title, l.appearanceColorHelp),
         Wrap(
           children: [
             IconButton(
@@ -723,9 +735,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
       bool preset = false,
     }) {
       final selected = preset
-          ? draft['accent'] == spec['accent'] &&
-                draft['power'] == spec['power'] &&
-                draft['background'] == spec['background']
+          ? matchesPreset(spec)
           : icon
           ? draft['power'] == key
           : draft['background'] == key;
@@ -752,24 +762,19 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           ),
         ),
         child: InkWell(
-          onTap: () => setState(() {
-            if (preset) {
-              draft = {...spec};
-              if (!_paired) {
-                dayPreview = light;
-              } else {
-                draft['scheme'] = dayPreview ? 'day' : 'night';
-              }
-            } else if (icon) {
-              draft
-                ..remove('off')
-                ..remove('busy')
-                ..remove('on')
-                ..['power'] = key;
-            } else {
-              draft['background'] = key;
-            }
-          }),
+          onTap: preset
+              ? () => choosePreset(spec)
+              : () => setState(() {
+                  if (icon) {
+                    draft
+                      ..remove('off')
+                      ..remove('busy')
+                      ..remove('on')
+                      ..['power'] = key;
+                  } else {
+                    draft['background'] = key;
+                  }
+                }),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -955,9 +960,14 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     ];
     // У каждой строки собственная граница перерисовки в ListView.
     // За пределами видимой области и кэша картинки не декодируются.
+    final size = MediaQuery.sizeOf(context);
+    final height = size.height - MediaQuery.viewInsetsOf(context).bottom;
+    final wide = size.width >= 960 && height >= 500;
+    final available = wide
+        ? size.width.clamp(0, 1080) * .56
+        : size.width.clamp(0, 620);
     final columns =
-        ((MediaQuery.sizeOf(context).width.clamp(0, 620) - 36) /
-                MediaQuery.textScalerOf(context).scale(147))
+        ((available - 36) / MediaQuery.textScalerOf(context).scale(147))
             .floor()
             .clamp(1, 3);
     Widget galleryRow(int start) => Builder(
@@ -1074,7 +1084,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             galleryRow(start),
       ],
       if (tab == 4) ...[
-        heading(l.auraMode),
+        heading(l.auraMode, l.appearanceLayoutHelp),
         choices('layout', 'aura', {
           'aura': l.auraStyle,
           'panels': l.flatLayout,
@@ -1088,8 +1098,9 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             'subscription': l.displaySub,
             if (draft['subscription'] != 'off') 'traffic': l.displayTraffic,
           }.entries)
-            SwitchListTile(
-              title: Text(option.value),
+            toggle(
+              title: option.value,
+              help: l.appearanceHomeHelp,
               value: draft[option.key] != 'off',
               onChanged: (v) =>
                   setState(() => draft[option.key] = v ? 'on' : 'off'),
@@ -1099,7 +1110,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             style: draft,
             change: (key, value) => setState(() => draft[key] = value),
           ),
-        heading(l.settingsTheme),
+        heading(l.settingsTheme, l.appearanceBrightnessHelp),
         Wrap(
           spacing: 8,
           children: [
@@ -1111,10 +1122,11 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
               ),
           ],
         ),
-        SwitchListTile(
+        toggle(
           key: const Key('studio-separate'),
+          help: l.appearancePairHelp,
           contentPadding: EdgeInsets.zero,
-          title: Text(l.studioPair),
+          title: l.studioPair,
           subtitle: Text(l.studioPairHint),
           value: _paired,
           onChanged: (v) => setState(() {
@@ -1134,7 +1146,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             label: Text(l.studioPairMirror),
           ),
         ],
-        heading(l.studioCompare),
+        heading(l.studioCompare, l.studioCompareHelp),
         DayCompare(
           day: !_paired || dayPreview ? draft : _other,
           night: !_paired || !dayPreview ? draft : _other,
@@ -1142,7 +1154,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
         const SizedBox(height: 8),
         Text(l.studioCompareHelp, style: theme.textTheme.bodySmall),
         if (showTimer) ...[
-          heading(l.studioTimer),
+          heading(l.studioTimer, l.appearanceTimerHelp),
           choices('clock', 'normal', {
             'normal': l.listRegular,
             'tech': l.studioDigital,
@@ -1151,7 +1163,9 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
         ],
       ],
       if (tab == 1) ...[
-        heading(l.themeAccent),
+        heading(l.themeAccent, l.appearanceAccentHelp),
+        if (ref.watch(appearanceValueProvider('ui.dynamicAccent')) == 'on')
+          Text(l.appearanceAccentOverride, style: theme.textTheme.bodySmall),
         Wrap(
           spacing: 6,
           children: [
@@ -1176,9 +1190,10 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           ],
         ),
         if (!dayPreview)
-          SwitchListTile(
+          toggle(
             contentPadding: EdgeInsets.zero,
-            title: Text(l.themeBlack),
+            title: l.themeBlack,
+            help: l.appearanceBlackHelp,
             value: draft['black'] == 'on',
             onChanged: (v) => setState(() => draft['black'] = v ? 'on' : 'off'),
           ),
@@ -1186,7 +1201,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
         if (auraLayout && showStatus) colorRow('statusColor', l.studioStatus),
       ],
       if (tab == 2) ...[
-        heading(l.studioPanel),
+        heading(l.studioPanel, l.appearanceCardsHelp),
         choices('card', 'liquid', {
           'classic': l.themeClassic,
           'liquid': l.studioGlass,
@@ -1195,35 +1210,39 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
           'minimal': l.studioMinimal,
         }),
         if ((draft['card'] ?? 'liquid') == 'liquid') ...[
+          if (ref.watch(reduceTransparencyProvider) ||
+              ref.watch(glassQualityProvider) == GlassQuality.low)
+            Text(l.appearanceOpacityOverride, style: theme.textTheme.bodySmall),
           // Прячем только неактивные настройки, сохраняя значения в черновике.
           if (draft['blur'] != 'off' || draft['transparency'] == '0') ...[
-            heading(l.studioOpacity),
+            heading(l.studioOpacity, l.appearanceGlassHelp),
             Slider(
               min: 0,
               max: 100,
               divisions: 100,
-              value: double.tryParse(draft['transparency'] ?? '') ?? 78,
+              value: studioPercent(draft, 'transparency', 78).toDouble(),
               label: alphaLabel,
               onChanged: (v) =>
                   setState(() => draft['transparency'] = v.round().toString()),
             ),
           ],
           if (draft['transparency'] != '0')
-            SwitchListTile(
+            toggle(
               contentPadding: EdgeInsets.zero,
-              title: Text(l.studioBlur),
+              title: l.studioBlur,
+              help: l.appearanceBlurHelp,
               value: draft['blur'] == 'off',
               onChanged: (v) =>
                   setState(() => draft['blur'] = v ? 'off' : 'on'),
             ),
         ],
-        heading(l.studioRounding),
+        heading(l.studioRounding, l.appearanceRadiusHelp),
         choices('radius', 'round', {
           'sharp': l.studioSquare,
           'regular': l.listRegular,
           'round': l.studioRound,
         }),
-        heading(l.themeBackground),
+        heading(l.themeBackground, l.appearanceImageHelp),
         if (draft['background'] == 'blend') ...[
           for (final (key, title, value) in [
             ('gradientFrom', l.studioGradientFrom, gradientStart(draft)),
@@ -1256,9 +1275,13 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             icon: const Icon(Icons.swap_vert_rounded),
             label: Text(l.studioGradientSwap),
           ),
-          Text(
-            '${l.studioGradientRotate} · ${(studioPercent(draft, 'gradientAngle', 14) * 3.6).round()}°', // i18n-ignore degrees
-            style: theme.textTheme.titleSmall,
+          OptionHelp(
+            title: l.studioGradientRotate,
+            message: l.appearanceGradientHelp,
+            child: Text(
+              '${l.studioGradientRotate} · ${(studioPercent(draft, 'gradientAngle', 14) * 3.6).round()}°', // i18n-ignore degrees
+              style: theme.textTheme.titleSmall,
+            ),
           ),
           Slider(
             key: const Key('studio-gradient-angle'),
@@ -1277,10 +1300,13 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             label: Text(l.studioCustomGradient),
           ),
         if (landscapeAssets.containsKey(draft['background']))
-          SwitchListTile(
+          toggle(
             contentPadding: EdgeInsets.zero,
-            title: Text(l.studioDepth),
-            subtitle: Text(l.studioDepthHint),
+            title: l.studioDepth,
+            help: l.appearanceAnimationHelp,
+            subtitle: Text(
+              motion ? l.studioDepthHint : l.appearanceMotionOverride,
+            ),
             value: draft['depth'] != 'off',
             onChanged: (v) => setState(() => draft['depth'] = v ? 'on' : 'off'),
           ),
@@ -1302,9 +1328,11 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             label: Text(l.studioPhotoPosition),
           ),
           percentage('dimming', l.studioDimming, dayPreview ? 78 : 64),
-          SwitchListTile(
+          toggle(
             contentPadding: EdgeInsets.zero,
-            title: Text(l.studioPhotoMotion),
+            title: l.studioPhotoMotion,
+            help: l.appearanceAnimationHelp,
+            subtitle: motion ? null : Text(l.appearanceMotionOverride),
             value: draft['photoMotion'] != 'off',
             onChanged: (v) =>
                 setState(() => draft['photoMotion'] = v ? 'on' : 'off'),
@@ -1333,19 +1361,20 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             onTap: () => _switch(5),
           ),
         if (stickerStyles.contains(draft['power']))
-          SwitchListTile(
-            title: Text(l.studioDynamic),
+          toggle(
+            title: l.studioDynamic,
+            help: l.appearanceDynamicHelp,
             value: draft['dynamic'] == 'on',
             onChanged: (v) =>
                 setState(() => draft['dynamic'] = v ? 'on' : 'off'),
           ),
-        heading(l.studioButtonSize),
+        heading(l.studioButtonSize, l.appearancePowerHelp),
         _SizeSelector(
           value: draft['buttonSize'] ?? 'normal',
           onChanged: (v) => setState(() => draft['buttonSize'] = v),
         ),
         if (const ['off', 'busy', 'on'].any(draft.containsKey)) ...[
-          heading(l.studioFrame),
+          heading(l.studioFrame, l.appearanceFrameHelp),
           choices('buttonFrame', 'theme', {
             'theme': l.studioFrameTheme,
             'free': l.studioFrameFree,
@@ -1353,24 +1382,27 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
             'tile': l.studioFrameTile,
           }),
           percentage('buttonArtSize', l.studioArtScale, 65, min: 30),
-          SwitchListTile(
+          toggle(
             contentPadding: EdgeInsets.zero,
-            title: Text(l.studioButtonMotion),
+            title: l.studioButtonMotion,
+            help: l.appearanceAnimationHelp,
+            subtitle: motion ? null : Text(l.appearanceMotionOverride),
             value: draft['buttonMotion'] != 'off',
             onChanged: (v) =>
                 setState(() => draft['buttonMotion'] = v ? 'on' : 'off'),
           ),
         ],
-        SwitchListTile(
+        toggle(
           key: const Key('studio-button-badge'),
+          help: l.appearanceBadgeHelp,
           contentPadding: EdgeInsets.zero,
-          title: Text(l.studioButtonBadge),
+          title: l.studioButtonBadge,
           value: draft['buttonBadge'] != 'off',
           onChanged: (v) =>
               setState(() => draft['buttonBadge'] = v ? 'on' : 'off'),
         ),
         saveArt(button: true),
-        heading(l.themePower),
+        heading(l.themePower, l.appearancePowerHelp),
         Wrap(
           spacing: 6,
           runSpacing: 4,
@@ -1539,7 +1571,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
     final buttonPreview = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(child: Center(child: samplePower(122))),
+        Expanded(child: Center(child: samplePower(wide ? 166 : 122))),
         Container(
           constraints: const BoxConstraints(maxWidth: 236),
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -1600,7 +1632,7 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
         ),
       ],
     );
-    final sample = Semantics(
+    final previewCard = Semantics(
       label: l.themePreview,
       child: Theme(
         data: preview,
@@ -1612,7 +1644,8 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                     ? 174
                     : 137 +
                           (auraLayout && draft['shortcuts'] == 'on' ? 29 : 0)) +
-                MediaQuery.textScalerOf(context).scale(52),
+                MediaQuery.textScalerOf(context).scale(52) +
+                (wide ? 124 : 0),
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -1651,21 +1684,16 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
                             ),
                           ),
                         const SizedBox(height: 4),
-                        samplePower(64),
+                        samplePower(wide ? 136 : 64),
                         const SizedBox(height: 6),
                         if (showStatus)
                           Text(
                             previewLabel,
                             style: preview.textTheme.bodySmall?.copyWith(
                               color: auraLayout && phase == 'on'
-                                  ? studioColor(
+                                  ? studioStatusColor(
                                       draft,
-                                      'statusColor',
-                                      studioColor(
-                                        draft,
-                                        'onColor',
-                                        preview.colorScheme.secondary,
-                                      ),
+                                      preview.colorScheme,
                                     )
                                   : null,
                             ),
@@ -1732,187 +1760,190 @@ class _ThemeStudioState extends ConsumerState<ThemeStudio> {
         ),
       ),
     );
+    final selectedPreset = tab == 0
+        ? presets.values.where((v) => matchesPreset(v.$2)).firstOrNull
+        : null;
+    final sample = tab != 0
+        ? previewCard
+        : StudioCarousel(
+            name: selectedPreset?.$1 ?? _editing ?? l.appearanceThemeDraft,
+            description: l.appearanceThemeLabels(
+              backgrounds[draft['background']] ?? l.themeWaves,
+              buttons[draft['power']] ?? l.themeClassic,
+            ),
+            motion: motion,
+            onStep:
+                busy ||
+                    cards.isEmpty ||
+                    (cards.length == 1 && matchesPreset(cards.single.value.$2))
+                ? null
+                : (delta) {
+                    final current = cards.indexWhere(
+                      (e) => matchesPreset(e.value.$2),
+                    );
+                    final next = current < 0
+                        ? (delta < 0 ? cards.length - 1 : 0)
+                        : (current + delta) % cards.length;
+                    choosePreset(cards[next].value.$2);
+                  },
+            child: previewCard,
+          );
     final tall =
-        MediaQuery.sizeOf(context).height -
-                MediaQuery.viewInsetsOf(context).bottom >
-            600 &&
+        !wide &&
+        height > (tab == 0 ? 710 : 600) &&
         MediaQuery.textScalerOf(context).scale(14) <= 18;
     return PopScope(
       canPop: (!_changed && !busy) || _leaving,
       onPopInvokedWithResult: (popped, _) async {
         if (!popped) await _leave();
       },
-      child: TickerMode(
-        enabled: !_fullscreen,
-        child: Scaffold(
-          appBar: AppBar(
-            backgroundColor: theme.scaffoldBackgroundColor,
-            titleSpacing: 4,
-            scrolledUnderElevation: 0,
-            title: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                _editing == null
-                    ? l.themeStudio
-                    : l.studioNameNotice(_editing!),
-                maxLines: 1,
-              ),
-            ),
-            actions: [
-              IconButton(
-                icon: Icon(Icons.restart_alt, semanticLabel: l.resetValue),
-                onPressed: () => setState(() {
-                  draft = {...auraStyle};
-                  if (!_paired) {
-                    dayPreview = theme.brightness == Brightness.light;
-                  } else {
-                    draft['scheme'] = dayPreview ? 'day' : 'night';
-                  }
-                  phase = 'off';
-                }),
-              ),
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 10),
-                child: FilledButton(
-                  style: FilledButton.styleFrom(shape: const StadiumBorder()),
-                  onPressed: busy
-                      ? null
-                      : () => persist(studioKey, draft, close: true),
-                  child: Text(l.saveAction),
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () async {
+            if (query.isNotEmpty) {
+              _search.clear();
+              setState(() => query = '');
+              FocusScope.of(context).unfocus();
+            } else {
+              await _leave();
+            }
+          },
+        },
+        child: TickerMode(
+          enabled: !_fullscreen,
+          child: Scaffold(
+            appBar: AppBar(
+              backgroundColor: theme.scaffoldBackgroundColor,
+              titleSpacing: 4,
+              scrolledUnderElevation: 0,
+              title: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _editing == null
+                      ? l.themeStudio
+                      : l.studioNameNotice(_editing!),
+                  maxLines: 1,
                 ),
               ),
-            ],
-          ),
-          body: GlowBackground(
-            child: Material(
-              color: theme.scaffoldBackgroundColor.withValues(alpha: .58),
-              child: SafeArea(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 620),
-                    child: Column(
-                      children: [
-                        if (tall && !_compactPreview)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-                            child: sample,
-                          ),
-                        if (tall)
-                          Semantics(
-                            button: true,
-                            label: _compactPreview
-                                ? l.studioExpandPreview
-                                : l.studioShrinkPreview,
-                            child: InkWell(
-                              key: const Key('studio-collapse'),
-                              onTap: () => setState(
-                                () => _compactPreview = !_compactPreview,
-                              ),
-                              borderRadius: BorderRadius.circular(14),
-                              child: SizedBox(
-                                width: 112,
-                                height: 32,
-                                child: Center(
-                                  child: _compactPreview
-                                      ? const Icon(
-                                          Icons.keyboard_arrow_down_rounded,
-                                        )
-                                      : Container(
-                                          width: 42,
-                                          height: 5,
-                                          decoration: BoxDecoration(
-                                            color: theme
-                                                .colorScheme
-                                                .onSurfaceVariant
-                                                .withValues(alpha: .54),
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                          ),
-                                        ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            16,
-                            tall ? 0 : 10,
-                            16,
-                            10,
-                          ),
-                          child: Frost(
-                            radius: 28,
-                            child: TabEdge(
+              actions: [
+                IconButton(
+                  icon: Icon(Icons.restart_alt, semanticLabel: l.resetValue),
+                  onPressed: () => setState(() {
+                    draft = {...auraStyle};
+                    _requestedScheme = false;
+                    if (!_paired) {
+                      dayPreview = theme.brightness == Brightness.light;
+                    } else {
+                      draft['scheme'] = dayPreview ? 'day' : 'night';
+                    }
+                    phase = 'off';
+                  }),
+                ),
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 10),
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(shape: const StadiumBorder()),
+                    onPressed: busy
+                        ? null
+                        : () => persist(studioKey, draft, close: true),
+                    child: Text(l.saveAction),
+                  ),
+                ),
+              ],
+            ),
+            body: GlowBackground(
+              child: Material(
+                color: theme.scaffoldBackgroundColor.withValues(alpha: .58),
+                child: SafeArea(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: wide ? 1080 : 620),
+                      child: Row(
+                        children: [
+                          if (wide)
+                            Expanded(
+                              flex: 44,
                               child: SingleChildScrollView(
-                                controller: _tabs,
-                                scrollDirection: Axis.horizontal,
                                 primary: false,
-                                padding: const EdgeInsetsDirectional.only(
-                                  start: 3,
-                                  end: 28,
-                                ),
-                                child: Row(
-                                  children: [
-                                    for (final i in [0, 3, 5, 4, 1, 2])
-                                      Padding(
-                                        key: _tabAnchors[i],
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 3,
-                                        ),
-                                        child: ChoiceChip(
-                                          key: ValueKey('theme-tab-$i'),
-                                          shape: const StadiumBorder(),
-                                          side: BorderSide.none,
-                                          color:
-                                              WidgetStateProperty.resolveWith(
-                                                (states) =>
-                                                    states.contains(
-                                                      WidgetState.selected,
-                                                    )
-                                                    ? theme
-                                                          .colorScheme
-                                                          .secondary
-                                                          .withValues(
-                                                            alpha: .19,
-                                                          )
-                                                    : Colors.transparent,
-                                              ),
-                                          labelStyle: TextStyle(
-                                            color: tab == i
-                                                ? theme.colorScheme.onSurface
-                                                : theme
-                                                      .colorScheme
-                                                      .onSurfaceVariant,
-                                            fontWeight: tab == i
-                                                ? FontWeight.w700
-                                                : FontWeight.w500,
-                                          ),
-                                          showCheckmark: false,
-                                          selected: tab == i,
-                                          label: Text(tabs[i]),
-                                          onSelected: (_) => _switch(i),
-                                        ),
-                                      ),
-                                  ],
-                                ),
+                                padding: const EdgeInsets.all(18),
+                                child: sample,
                               ),
                             ),
-                          ),
-                        ),
-                        if (busy) const LinearProgressIndicator(),
-                        Expanded(
-                          child: Reveal(
-                            key: ValueKey(tab),
-                            child: ListView(
-                              controller: _list,
-                              padding: const EdgeInsets.fromLTRB(18, 0, 18, 28),
-                              children: [if (!tall) sample, ...content],
+                          Expanded(
+                            key: const Key('studio-options'),
+                            flex: 56,
+                            child: Column(
+                              children: [
+                                if (tall && !_compactPreview)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      18,
+                                      12,
+                                      18,
+                                      0,
+                                    ),
+                                    child: sample,
+                                  ),
+                                if (tall)
+                                  TextButton.icon(
+                                    key: const Key('studio-collapse'),
+                                    onPressed: () => setState(
+                                      () => _compactPreview = !_compactPreview,
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      minimumSize: const Size(48, 48),
+                                      foregroundColor:
+                                          theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    icon: Icon(
+                                      _compactPreview
+                                          ? Icons.keyboard_arrow_down_rounded
+                                          : Icons.keyboard_arrow_up_rounded,
+                                    ),
+                                    label: Text(
+                                      _compactPreview
+                                          ? l.studioExpandPreview
+                                          : l.studioShrinkPreview,
+                                    ),
+                                  ),
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    16,
+                                    tall ? 0 : 10,
+                                    16,
+                                    10,
+                                  ),
+                                  child: StudioTabs(
+                                    selected: tab,
+                                    labels: tabs,
+                                    select: _switch,
+                                  ),
+                                ),
+                                if (busy) const LinearProgressIndicator(),
+                                Expanded(
+                                  child: Reveal(
+                                    key: ValueKey(tab),
+                                    child: ListView(
+                                      controller: _list,
+                                      padding: const EdgeInsets.fromLTRB(
+                                        18,
+                                        0,
+                                        18,
+                                        28,
+                                      ),
+                                      children: [
+                                        if (!tall && !wide) sample,
+                                        ...content,
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

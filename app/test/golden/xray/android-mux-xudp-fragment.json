@@ -1,0 +1,129 @@
+{
+  "dns": {
+    "servers": [
+      {
+        "address": "localhost",
+        "domains": [
+          "full:tls.example.com"
+        ],
+        "skipFallback": true
+      },
+      {
+        "address": "https://1.1.1.1/dns-query",
+        "tag": "dns-remote",
+        "timeoutMs": 1800
+      },
+      {
+        "address": "https://8.8.8.8/dns-query",
+        "tag": "dns-remote"
+      }
+    ],
+    "queryStrategy": "UseIP"
+  },
+  "inbounds": [
+    {
+      "tag": "tun-in",
+      "protocol": "tun",
+      "settings": {
+        "name": "pvpnass-tun",
+        "mtu": 1500
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": true
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "address": "tls.example.com",
+        "port": 443,
+        "id": "d3ee0e18-a3dd-4f32-9b5a-d665e2e44fad",
+        "encryption": "none"
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "tls",
+        "tlsSettings": {
+          "serverName": "tls.example.com"
+        },
+        "finalmask": {
+          "tcp": [
+            {
+              "type": "fragment",
+              "settings": {
+                "packets": "tlshello",
+                "length": "110-140",
+                "delay": "2-8"
+              }
+            }
+          ]
+        },
+        "sockopt": {
+          "domainStrategy": "UseIP"
+        }
+      },
+      "mux": {
+        "enabled": true,
+        "concurrency": 256,
+        "xudpConcurrency": 32,
+        "xudpProxyUDP443": "allow"
+      }
+    },
+    {
+      "tag": "direct",
+      "protocol": "freedom"
+    },
+    {
+      "tag": "block",
+      "protocol": "blackhole"
+    },
+    {
+      "tag": "dns-out",
+      "protocol": "dns"
+    }
+  ],
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      {
+        "inboundTag": [
+          "tun-in"
+        ],
+        "port": "53",
+        "network": "udp",
+        "outboundTag": "dns-out"
+      },
+      {
+        "inboundTag": [
+          "dns-remote"
+        ],
+        "outboundTag": "proxy"
+      },
+      {
+        "network": "tcp,udp",
+        "outboundTag": "proxy"
+      }
+    ]
+  },
+  "stats": {},
+  "policy": {
+    "system": {
+      "statsInboundUplink": true,
+      "statsInboundDownlink": true
+    }
+  },
+  "log": {
+    "loglevel": "none",
+    "access": "none",
+    "error": "none"
+  }
+}

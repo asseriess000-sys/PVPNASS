@@ -43,6 +43,11 @@ private fun speedIcon(r: JSONObject, up: Long, down: Long): Icon {
     return Icon.createWithBitmap(bitmap)
 }
 
+// Виджет и уведомление отключают строго один и тот же сеанс.
+internal fun Service.stopAction(ticket: Int): PendingIntent =
+    PendingIntent.getService(this, ticket, Intent(this, javaClass)
+        .setAction("stop").putExtra("ticket", ticket), PendingIntent.FLAG_IMMUTABLE)
+
 @Suppress("DEPRECATION")
 internal fun Service.notification(r: JSONObject?, up: Long? = null, down: Long? = null, ticket: Int = 0): Notification {
     val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "vpn")
@@ -53,7 +58,8 @@ internal fun Service.notification(r: JSONObject?, up: Long? = null, down: Long? 
     val status = if (VpnState.snapshot["phase"] == "connected") "on" else "busy"
     val prefs = LastSession.prefs(this)
     val server = if (prefs.getBoolean("android.showServer", true)) r?.optString("name") else null
-    val speed = if (up == null || !prefs.getBoolean("android.showSpeed", true)) r?.optString(status)
+    val speed = if (VpnState.snapshot["error"] != null) VpnState.tileStatus
+        else if (up == null || !prefs.getBoolean("android.showSpeed", true)) r?.optString(status)
         else r?.optString(status) + " · ↓ $down  ↑ $up " + r?.optString("unit")
     val delay = if (prefs.getBoolean("android.showDelay", false))
         r?.optString("delay")?.takeIf { it.isNotBlank() } else null
@@ -75,9 +81,7 @@ internal fun Service.notification(r: JSONObject?, up: Long? = null, down: Long? 
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
             builder.addAction(R.drawable.ic_vpn, r.optString("vpnSettings", getString(R.string.vpn_settings)), settings)
         } else {
-            val stop = PendingIntent.getService(this, ticket, Intent(this, javaClass)
-                .setAction("stop").putExtra("ticket", ticket), PendingIntent.FLAG_IMMUTABLE)
-            builder.addAction(R.drawable.ic_vpn, r.getString("stop"), stop)
+            builder.addAction(R.drawable.ic_vpn, r.getString("stop"), stopAction(ticket))
         }
     }
     return builder.build()

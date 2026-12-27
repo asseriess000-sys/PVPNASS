@@ -1,9 +1,11 @@
-import 'dart:convert';
+import 'dart:io';
 
 import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/parsers/link_uri.dart';
 import 'package:pvpnass/data/parsers/text_codecs.dart';
 import 'package:pvpnass/data/parsers/wireguard_config.dart';
+import 'package:pvpnass/domain/config/transport_parameters.dart';
+import 'package:pvpnass/domain/config/xray_profile_policy.dart';
 import 'package:pvpnass/domain/nodes/proxy_outbound.dart';
 import 'package:pvpnass/domain/nodes/server_description.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
@@ -30,7 +32,8 @@ final class LinkRejected extends LinkParseResult {
 
 /// Парсер ссылок узлов (план 2.2, форматы §5.5):
 /// vless, vmess (base64-JSON v2rayN, URI, Shadowrocket), trojan,
-/// ss (SIP002 и legacy), hysteria2/hy2, wireguard/wg, socks/socks5.
+/// ss (SIP002 и legacy), hysteria2/hy2, wireguard/wg, socks/socks5,
+/// HTTP-прокси с явными учётными данными и портом.
 ///
 /// Принципы: терпеть «грязные» ссылки (эмодзи, IPv6, base64 без паддинга,
 /// регистр параметров), неизвестные параметры сохранять в `extra`,
@@ -52,14 +55,32 @@ abstract final class LinkParser {
   static final _scheme = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.\-]*)://');
 
   /// Схема ссылки в нижнем регистре или null.
-  static String? schemeOf(String text) =>
-      _scheme.firstMatch(text.trim())?.group(1)?.toLowerCase();
+  static String? schemeOf(String text) {
+    final link = text.trim();
+    final end = link.indexOf('://');
+    if (end < 1) return null;
+    final scheme = link.substring(0, end);
+    if (supportedSchemes.contains(scheme) || scheme == 'http') return scheme;
+    return _scheme.hasMatch(link) ? scheme.toLowerCase() : null;
+  }
+
+  static final _httpCredentials = RegExp(
+    '^http://[^/?#]*@',
+    caseSensitive: false,
+  );
 
   static bool isNodeLink(String text) =>
-      supportedSchemes.contains(schemeOf(text));
+      supportedSchemes.contains(schemeOf(text)) ||
+      _httpCredentials.hasMatch(text.trimLeft());
 
   static LinkParseResult parse(String input) {
     final link = input.trim();
+    // Отказ до split и percentDecode, чтобы один параметр или лавина
+    // повторов не заняли память, рассчитанную на целую подписку.
+    if (link.length > 1024 * 1024 ||
+        link.length > 512 && '&'.allMatches(link).skip(512).isNotEmpty) {
+      return const LinkRejected(EntryFailureReason.malformed);
+    }
     final scheme = schemeOf(link);
     if (scheme == null) {
       return const LinkRejected(EntryFailureReason.malformed);
@@ -73,6 +94,7 @@ abstract final class LinkParser {
         'hysteria2' || 'hy2' => _hysteria2(link),
         'wireguard' || 'wg' => _wireguard(link),
         'socks' || 'socks5' => _socks(link),
+        'http' when _httpCredentials.hasMatch(link) => _http(link),
         _ => null,
       };
       return node == null
@@ -110,7 +132,7 @@ abstract final class LinkParser {
 
   static LinkNode _trojan(String link) {
     final u = _uri(link);
-    final password = _required(u.userInfo);
+    final password = _credential(u.userInfo);
     final issues = <NodeIssue>[];
     // У Trojan по умолчанию TLS: ссылки часто не пишут security=tls.
     final stream = _stream(u.query, SecurityType.tls, issues);
@@ -203,7 +225,19 @@ abstract final class LinkParser {
       publicKey: Json.string(j['pbk']),
       shortId: Json.string(j['sid']),
       spiderX: Json.string(j['spx']),
+      mldsa65Verify: Json.string(j['pqv']),
+      pinnedPeerCertSha256: _tlsField(j, const ['pcs', 'pinnedPeerCertSha256']),
+      verifyPeerCertByName: _tlsField(j, const [
+        'vcn',
+        'pcn',
+        'verifyPeerCertByName',
+      ]),
+      echConfigList: Json.string(j['ech']),
     );
+    if (security == SecurityType.reality && sec.publicKey == null) {
+      throw const _BadLink();
+    }
+    final mask = _maskValue(j['fm']);
     // В v2rayN-формате поля type/host/path значат разное для разных транспортов.
     final stream = switch (network) {
       TransportType.kcp => StreamSettings(
@@ -211,6 +245,7 @@ abstract final class LinkParser {
         security: sec,
         headerType: type,
         seed: path,
+        finalmask: mask,
       ),
       TransportType.grpc => StreamSettings(
         network: network,
@@ -218,13 +253,16 @@ abstract final class LinkParser {
         serviceName: path,
         mode: type,
         authority: host,
+        finalmask: mask,
       ),
       TransportType.xhttp => StreamSettings(
         network: network,
         security: sec,
         host: host,
         path: path,
-        mode: type,
+        mode: type == 'none' ? null : type,
+        xhttpExtra: _xhttp(j['extra'], table: j['sit'], length: j['sil']),
+        finalmask: mask,
       ),
       _ => StreamSettings(
         network: network,
@@ -236,25 +274,29 @@ abstract final class LinkParser {
             : null,
         path: path,
         headerType: type,
+        finalmask: mask,
       ),
     };
     _checkStream(stream, issues);
-    final alterId = Json.integer(j['aid']) ?? 0;
-    if (alterId > 0) issues.add(NodeIssue.vmessLegacyAlterId);
+    final alterId = _alterId(j['aid'], issues);
 
     const known = {
       'v', 'ps', 'add', 'port', 'id', 'aid', 'scy', 'net', 'type', 'host', //
       'path', 'tls', 'sni', 'alpn', 'fp', 'allowInsecure', 'insecure',
-      'skip-cert-verify', 'pbk', 'sid', 'spx',
+      'skip-cert-verify', 'pbk', 'sid', 'spx', 'pqv', 'pcs', 'vcn', 'ech', 'fm',
+      'pcn', 'verifyPeerCertByName', 'pinnedPeerCertSha256',
     };
     final extra = <String, String>{
       for (final e in j.entries)
         if (!known.contains(e.key) &&
             !wsKeys.contains(e.key) &&
+            !(network == TransportType.xhttp &&
+                const {'extra', 'sit', 'sil'}.contains(e.key)) &&
             !(network == TransportType.ws && e.key == 'heartbeatPeriod') &&
             Json.string(e.value) != null)
           e.key: Json.string(e.value)!,
     };
+    if (network == TransportType.kcp) TransportParameters.kcp(extra);
     final name = Json.string(j['ps']) ?? fragmentName;
     return LinkNode(
       name: _nameOr(name, address, port),
@@ -286,12 +328,36 @@ abstract final class LinkParser {
       link,
       ProtocolSettings.vmess(
         id: id,
-        security: q.get('encryption', ['scy', 'security']) ?? 'auto',
-        alterId: q.integer('aid') ?? q.integer('alterId') ?? 0,
+        security: q.get('encryption', ['scy']) ?? 'auto',
+        alterId: _alterId(q.get('aid', ['alterId']), issues),
       ),
       stream,
       issues,
     );
+  }
+
+  static String? _tlsField(Map<String, Object?> source, List<String> keys) {
+    String? value;
+    for (final key in keys) {
+      final item = source[key];
+      if (item == null || item == '') continue;
+      if (item is! String || value != null && item != value) {
+        throw const _BadLink();
+      }
+      value = item;
+    }
+    return value;
+  }
+
+  static String? _verifyName(QueryParams q) =>
+      q.get('vcn', ['pcn', 'verifyPeerCertByName']);
+
+  static int _alterId(Object? value, List<NodeIssue> issues) {
+    if (value == null || value == '') return 0;
+    final id = Json.integer(value);
+    if (id == null || id < 0 || id > 65535) throw const _BadLink();
+    if (id > 0) issues.add(NodeIssue.vmessLegacyAlterId);
+    return id;
   }
 
   /// Shadowrocket: `vmess://base64(cipher:uuid@host:port)?remarks=…&obfs=websocket`.
@@ -311,9 +377,11 @@ abstract final class LinkParser {
     final q = QueryParams.parse(qMark >= 0 ? main.substring(qMark + 1) : '');
     final issues = <NodeIssue>[];
     final obfs = q.get('obfs')?.toLowerCase();
-    final network = obfs == 'websocket' || obfs == 'ws'
-        ? TransportType.ws
-        : TransportType.raw;
+    final network = switch (obfs) {
+      'websocket' || 'ws' => TransportType.ws,
+      'none' || 'tcp' || null => TransportType.raw,
+      _ => throw const _BadLink(),
+    };
     final obfsParam = q.get('obfsParam');
     final host =
         Json.string(Json.map(Json.tryDecode(obfsParam ?? ''))?['Host']) ??
@@ -328,6 +396,8 @@ abstract final class LinkParser {
         type: q.flag('tls') ? SecurityType.tls : SecurityType.none,
         serverName: q.get('peer', ['sni']),
         allowInsecure: q.flag('allowInsecure', ['insecure']),
+        pinnedPeerCertSha256: q.get('pcs', ['pinnedPeerCertSha256']),
+        verifyPeerCertByName: _verifyName(q),
       ),
     );
     _checkStream(stream, issues);
@@ -340,7 +410,7 @@ abstract final class LinkParser {
         settings: ProtocolSettings.vmess(
           id: _required(creds.substring(colon + 1)),
           security: creds.substring(0, colon),
-          alterId: q.integer('alterId') ?? 0,
+          alterId: _alterId(q.get('aid', ['alterId']), issues),
         ),
         stream: stream,
       ),
@@ -365,7 +435,9 @@ abstract final class LinkParser {
     if (!main.contains('@')) {
       // Legacy: ss://base64(method:password@host:port)#имя
       final decoded =
-          TextCodecs.base64Text(main.replaceAll('/', '')) ??
+          TextCodecs.base64Text(
+            main.endsWith('/') ? main.substring(0, main.length - 1) : main,
+          ) ??
           (throw const _BadLink());
       final at = decoded.lastIndexOf('@');
       if (at < 0) throw const _BadLink();
@@ -392,6 +464,7 @@ abstract final class LinkParser {
     String? plugin;
     String? pluginOptions;
     final rawPlugin = q.get('plugin');
+    _plainTransport(q);
     if (rawPlugin != null) {
       final semi = rawPlugin.indexOf(';');
       plugin = semi < 0 ? rawPlugin : rawPlugin.substring(0, semi);
@@ -417,7 +490,10 @@ abstract final class LinkParser {
   static (String, String) _splitCreds(String creds) {
     final colon = creds.indexOf(':');
     if (colon <= 0 || colon == creds.length - 1) throw const _BadLink();
-    return (creds.substring(0, colon).trim(), creds.substring(colon + 1));
+    return (
+      _required(creds.substring(0, colon)),
+      _credential(creds.substring(colon + 1)),
+    );
   }
 
   // ------------------------------------------------------------ Hysteria2
@@ -437,17 +513,26 @@ abstract final class LinkParser {
     if (hop != null && !_ports(hop)) throw const _BadLink();
 
     final insecure = q.flag('insecure', ['allowInsecure']);
-    final pin = q.get('pinSHA256', ['pcs']);
+    final pin = q.get('pinSHA256', ['pcs', 'pinnedPeerCertSha256']);
+    final names = _verifyName(q);
+    TransportParameters.validateTls(pin: pin, names: names);
     if (insecure && pin == null) issues.add(NodeIssue.insecureIgnored);
     final finalmask = _mask(q);
+    XrayProfilePolicy.validateLinkOptions(finalmask: finalmask);
+    final obfs = q.get('obfs')?.toLowerCase();
+    final password = q.get('obfs-password', ['obfsPassword']);
+    if (obfs != null && obfs != 'none' && obfs != 'salamander' ||
+        obfs == 'salamander' && password == null) {
+      throw const _BadLink();
+    }
 
     return _node(
       u,
       link,
       ProtocolSettings.hysteria2(
-        auth: u.userInfo ?? '',
-        obfs: q.get('obfs'),
-        obfsPassword: q.get('obfs-password', ['obfsPassword']),
+        auth: (u.rawUserInfo ?? '').isEmpty ? '' : _credential(u.userInfo),
+        obfs: obfs,
+        obfsPassword: password,
         hopPorts: hop,
         hopInterval: _limit(q, 'mportHopInt', 5, 86400),
         upMbps: _limit(q, 'up', 0, 100000),
@@ -462,6 +547,7 @@ abstract final class LinkParser {
           alpn: q.list('alpn'),
           allowInsecure: insecure,
           pinnedPeerCertSha256: pin,
+          verifyPeerCertByName: names,
         ),
         finalmask: finalmask,
       ),
@@ -508,9 +594,15 @@ abstract final class LinkParser {
   // fm. Как прежде, он лишь запрещает подмешивать свой Fragment и Mux.
   static Map<String, Object?>? _mask(QueryParams q) {
     final raw = _once(q, 'fm');
+    return _maskValue(raw);
+  }
+
+  static Map<String, Object?>? _maskValue(Object? raw) {
     if (raw == null) return null;
-    if (!raw.startsWith('{') && !raw.startsWith('[')) return null;
-    final map = Json.map(Json.tryDecode(raw));
+    if (raw is String && !raw.startsWith('{') && !raw.startsWith('[')) {
+      return null;
+    }
+    final map = raw is String ? _uniqueObject(raw) : Json.map(raw);
     if (map == null ||
         map.containsKey('quicParams') && map['quicParams'] is! Map) {
       throw const _BadLink();
@@ -536,6 +628,10 @@ abstract final class LinkParser {
   static LinkNode _wireguard(String link) {
     final u = _uri(link);
     final q = u.query;
+    if (q.unconsumed.keys.any(XrayProfilePolicy.isAmneziaOption)) {
+      throw const _BadLink();
+    }
+    _plainTransport(q);
     final allowed = _once(q, 'allowedIPs');
     final dns = _once(q, 'dns');
     final reserved = <int>[];
@@ -544,6 +640,8 @@ abstract final class LinkParser {
       if (v == null || v < 0 || v > 255) throw const _BadLink();
       reserved.add(v);
     }
+    if (reserved.isNotEmpty && reserved.length != 3) throw const _BadLink();
+    final addresses = [...q.list('address'), ...q.list('ip')];
     return _node(
       u,
       link,
@@ -551,14 +649,19 @@ abstract final class LinkParser {
         secretKey: _required(u.userInfo),
         publicKey: _required(q.get('publickey', ['publicKey', 'public_key'])),
         preSharedKey: q.get('presharedkey', ['preSharedKey', 'psk']),
-        addresses: [...q.list('address'), ...q.list('ip')],
+        addresses: addresses,
         allowedIPs: allowed == null
             ? const []
             : WireguardConfig.allowedIPs(allowed),
         dns: dns == null ? const [] : WireguardConfig.dns(dns),
         reserved: reserved,
-        mtu: q.integer('mtu'),
-        keepAlive: q.integer('keepalive') ?? q.integer('keepAlive'),
+        mtu: _limit(
+          q,
+          'mtu',
+          addresses.any((v) => v.contains(':')) ? 1280 : 576,
+          9000,
+        ),
+        keepAlive: _limit(q, 'keepalive', 0, 65535),
       ),
       const StreamSettings(),
       const [],
@@ -568,15 +671,19 @@ abstract final class LinkParser {
   // ---------------------------------------------------------------- SOCKS
 
   static LinkNode _socks(String link) {
-    final u = _uri(link);
+    final u = _socksUri(link);
+    if (u.path.isNotEmpty && u.path != '/') throw const _BadLink();
+    _plainTransport(u.query);
     String? user;
     String? pass;
     final info = u.userInfo;
-    if (info != null && info.isNotEmpty) {
+    if (info != null) {
       // v2rayN кодирует user:pass в base64, другие пишут как есть.
-      final creds = info.contains(':') ? info : TextCodecs.base64Text(info);
-      if (creds == null) throw const _BadLink();
+      final creds = _credential(
+        info.contains(':') ? info : TextCodecs.base64Text(info),
+      );
       final colon = creds.indexOf(':');
+      if (colon == 0) throw const _BadLink();
       user = colon < 0 ? creds : creds.substring(0, colon);
       pass = colon < 0 ? null : creds.substring(colon + 1);
     }
@@ -589,7 +696,76 @@ abstract final class LinkParser {
     );
   }
 
+  // Третий вариант Happ содержит в Base64 всю строку подключения.
+  // Раскрываем один слой, только для SOCKS. Передавать результат общему
+  // импорту нельзя, иначе вложенная строка сможет стать командой или URL.
+  static LinkUri _socksUri(String link) {
+    final start = link.indexOf('://') + 3;
+    final name = link.indexOf('#', start);
+    final query = link.indexOf('?', start);
+    final end = query >= 0 && (name < 0 || query < name) ? query : name;
+    final port = link.indexOf(':', start);
+    if (port >= 0 && (end < 0 || port < end)) return _uri(link);
+    final head = link.substring(start, end < 0 ? null : end);
+    if (head.contains('@')) return _uri(link);
+    final decoded = TextCodecs.base64Text(TextCodecs.percentDecode(head));
+    if (decoded == null ||
+        RegExp(r'[\x00-\x1f\x7f]').hasMatch(decoded) ||
+        '&'.allMatches(decoded).skip(512).isNotEmpty) {
+      throw const _BadLink();
+    }
+    final scheme = schemeOf(decoded);
+    if (scheme != null && scheme != 'socks' && scheme != 'socks5') {
+      throw const _BadLink();
+    }
+    final suffix = end < 0 ? '' : link.substring(end);
+    if ((decoded.contains('#') && suffix.isNotEmpty) ||
+        (decoded.contains('?') && suffix.startsWith('?'))) {
+      throw const _BadLink();
+    }
+    final expanded = scheme == null ? 'socks://$decoded' : decoded;
+    return _uri('$expanded$suffix');
+  }
+
   // -------------------------------------------------------- общие части
+
+  // Эти короткие форматы не содержат параметров streamSettings. Если
+  // автор описал другой транспорт, подключение без него было бы подменой.
+  static void _plainTransport(QueryParams q) {
+    if (q.isEmpty) return;
+    final network = q.get('type', ['network', 'net'])?.toLowerCase();
+    final security = q.get('security')?.toLowerCase();
+    if (!const {null, 'none', 'tcp', 'raw'}.contains(network) ||
+        !const {null, 'none', 'false', '0'}.contains(security)) {
+      throw const _BadLink();
+    }
+  }
+
+  // http://user:pass@host:port получает один смысл. Без userinfo это
+  // по-прежнему адрес подписки, даже с явным портом. Путь и query
+  // двусмысленны, такой адрес не используем ни как сервер, ни для GET.
+  static LinkNode _http(String link) {
+    final u = _uri(link);
+    final raw = _required(u.rawUserInfo);
+    final colon = raw.indexOf(':');
+    if (colon < 1 ||
+        colon == raw.length - 1 ||
+        u.path != '' && u.path != '/' ||
+        link.split('#').first.contains('?') ||
+        RegExp(r'[@/\\\s]|%(?![\da-fA-F]{2})').hasMatch(raw)) {
+      throw const _BadLink();
+    }
+    return _node(
+      u,
+      link,
+      ProtocolSettings.http(
+        user: _credential(Uri.decodeComponent(raw.substring(0, colon))),
+        pass: _credential(Uri.decodeComponent(raw.substring(colon + 1))),
+      ),
+      const StreamSettings(),
+      const [],
+    );
+  }
 
   static LinkUri _uri(String link) =>
       LinkUri.tryParse(link) ?? (throw const _BadLink());
@@ -607,6 +783,17 @@ abstract final class LinkParser {
     if (_plaintextProhibited(settings, stream, host)) {
       issues.add(NodeIssue.plaintextProhibited);
     }
+    final Map<String, String> extra;
+    if (stream.network == TransportType.kcp) {
+      extra = {
+        'mtu': ?_once(u.query, 'mtu'),
+        'tti': ?_once(u.query, 'tti'),
+        ...u.query.unconsumed,
+      };
+      TransportParameters.kcp(extra);
+    } else {
+      extra = u.query.unconsumed;
+    }
     return LinkNode(
       name: _nameOr(u.name, host, p),
       outbound: ProxyOutbound(
@@ -616,8 +803,8 @@ abstract final class LinkParser {
         stream: stream,
       ),
       rawSource: link,
-      extra: u.query.unconsumed,
-      issues: List.unmodifiable(issues.toSet()),
+      extra: extra,
+      issues: issues.isEmpty ? const [] : List.unmodifiable(issues.toSet()),
     );
   }
 
@@ -643,7 +830,7 @@ abstract final class LinkParser {
       alpn: q.list('alpn'),
       allowInsecure: q.flag('allowInsecure', ['insecure', 'allow_insecure']),
       pinnedPeerCertSha256: q.get('pcs', ['pinnedPeerCertSha256']),
-      verifyPeerCertByName: q.get('vcn', ['verifyPeerCertByName']),
+      verifyPeerCertByName: _verifyName(q),
       echConfigList: q.get('ech', ['echConfigList']),
       publicKey: q.get('pbk', ['publicKey']),
       shortId: q.get('sid', ['shortId']),
@@ -673,11 +860,39 @@ abstract final class LinkParser {
       headerType: q.get('headerType', ['header']),
       seed: q.get('seed'),
       heartbeatPeriod: q.integer('heartbeatPeriod'),
-      xhttpExtra: Json.map(Json.tryDecode(q.get('extra') ?? '')),
+      xhttpExtra: network == TransportType.xhttp
+          ? _xhttp(
+              _once(q, 'extra'),
+              table: q.get('sit', ['sessionIDTable']),
+              length: q.get('sil', ['sessionIDLength']),
+            )
+          : null,
       finalmask: _mask(q),
     );
     _checkStream(stream, issues);
     return stream;
+  }
+
+  static Map<String, Object?>? _xhttp(
+    Object? raw, {
+    required Object? table,
+    required Object? length,
+  }) {
+    if (raw == null && table == null && length == null) return null;
+    final settings = raw == null
+        ? <String, Object?>{}
+        : raw is String
+        ? _uniqueObject(raw)
+        : Json.map(raw) ?? (throw const _BadLink());
+    if (table != null || length != null) {
+      if (settings.containsKey('sessionIDTable') ||
+          settings.containsKey('sessionIDLength')) {
+        throw const _BadLink();
+      }
+      settings['sessionIDTable'] = table;
+      settings['sessionIDLength'] = length;
+    }
+    return settings;
   }
 
   // В URL значение headers уже декодировано ровно один раз в QueryParams.
@@ -733,29 +948,39 @@ abstract final class LinkParser {
     return (host: host, headers: headers);
   }
 
-  // Обычный jsonDecode оставляет последнее значение при совпадении ключей.
-  // Считаем прочитанные пары до и после сборки всех объектов, включая
-  // вложенный словарь headers внутри VMess. Сам текст ошибки не возвращаем.
-  static Map<String, Object?> _uniqueObject(String raw) {
-    var read = 0;
-    var kept = 0;
-    try {
-      final Object? result = jsonDecode(
-        raw,
-        reviver: (key, value) {
-          if (key is String) read++;
-          if (value is Map) kept += value.length;
-          return value;
-        },
-      );
-      if (result is Map<String, Object?> && read == kept) return result;
-    } on FormatException {
-      throw const _BadLink();
-    }
-    throw const _BadLink();
-  }
+  static Map<String, Object?> _uniqueObject(String raw) =>
+      Json.map(Json.tryDecode(raw, uniqueKeys: true)) ??
+      (throw const _BadLink());
 
   static void _checkStream(StreamSettings s, List<NodeIssue> issues) {
+    TransportParameters.validateTls(
+      pin: s.security.pinnedPeerCertSha256,
+      names: s.security.verifyPeerCertByName,
+    );
+    XrayProfilePolicy.validateLinkOptions(
+      xhttp: s.xhttpExtra,
+      finalmask: s.finalmask,
+    );
+    if (s.security.type == SecurityType.reality &&
+        !const {
+          TransportType.raw,
+          TransportType.xhttp,
+          TransportType.grpc,
+        }.contains(s.network)) {
+      throw const _BadLink();
+    }
+    if (s.network == TransportType.xhttp &&
+        (!const {
+              null,
+              'auto',
+              'packet-up',
+              'stream-up',
+              'stream-one',
+            }.contains(s.mode) ||
+            s.mode == 'stream-one' &&
+                s.xhttpExtra?['downloadSettings'] != null)) {
+      throw const _BadLink();
+    }
     if (!s.network.isSupported) issues.add(NodeIssue.removedTransport);
     if (s.security.type == SecurityType.tls &&
         s.security.allowInsecure &&
@@ -781,27 +1006,36 @@ abstract final class LinkParser {
     return applies && !isPrivateAddress(host);
   }
 
+  static final _v4 = RegExp(r'^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$');
+
   /// Частный адрес: локальная сеть, loopback, link-local, «домашние» домены.
+  /// Синтаксически неверное IP-подобное имя не должно обходить требование
+  /// TLS. В IPv6 важны старшие биты адреса, а не первые символы текста.
   static bool isPrivateAddress(String host) {
-    final h = host.toLowerCase().replaceAll(RegExp(r'\.$'), '');
-    final v4 = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$')
-        .firstMatch(h);
-    if (v4 != null) {
-      final a = int.parse(v4.group(1)!);
-      final b = int.parse(v4.group(2)!);
+    if (_v4.hasMatch(host)) {
+      final ip = InternetAddress.tryParse(host);
+      if (ip == null ||
+          ip.type != InternetAddressType.IPv4 ||
+          ip.rawAddress.join('.') != host) {
+        return false;
+      }
+      final [a, b, _, _] = ip.rawAddress;
       return a == 10 ||
           a == 127 ||
-          a == 0 ||
           (a == 172 && b >= 16 && b <= 31) ||
           (a == 192 && b == 168) ||
           (a == 169 && b == 254);
     }
-    if (h.contains(':')) {
-      return h == '::1' ||
-          h.startsWith('fc') ||
-          h.startsWith('fd') ||
-          h.startsWith('fe80');
+    if (host.contains(':')) {
+      final ip = InternetAddress.tryParse(host);
+      if (ip == null || ip.type != InternetAddressType.IPv6) return false;
+      final bytes = ip.rawAddress;
+      return host == '::1' ||
+          bytes[0] & 0xfe == 0xfc ||
+          bytes[0] == 0xfe && bytes[1] == 0x80;
     }
+    final h = (host.endsWith('.') ? host.substring(0, host.length - 1) : host)
+        .toLowerCase();
     const privateSuffixes = [
       '.local',
       '.lan',
@@ -842,27 +1076,52 @@ abstract final class LinkParser {
     _ => throw const _BadLink(),
   };
 
+  // Кодированные пробелы в пароле принадлежат ему. Замена повреждённой
+  // последовательности UTF-8 знаком U+FFFD изменила бы учётные данные.
+  static String _credential(String? value) {
+    if (value == null ||
+        value.trim().isEmpty ||
+        RegExp(r'[\x00-\x1f\x7f\ufffd]').hasMatch(value)) {
+      throw const _BadLink();
+    }
+    return value;
+  }
+
   static String _required(String? value) {
     final v = value?.trim();
-    if (v == null || v.isEmpty) throw const _BadLink();
+    if (v == null || v.isEmpty || RegExp(r'[\x00-\x1f\x7f]').hasMatch(value!)) {
+      throw const _BadLink();
+    }
     return v;
   }
 
   static int _port(int? port) =>
       port != null && port > 0 && port < 65536 ? port : throw const _BadLink();
 
+  static final _unsafeHost = RegExp(
+    r'[\s\x00-\x1f\x7f\\/@?#%{}\[\]\u202a-\u202e\u2066-\u2069]',
+  );
+
   static String _host(String host) {
-    final h = host.trim();
-    if (h.isEmpty || h.contains(' ')) throw const _BadLink();
     // IPv6 храним без скобок: [2001:db8::1] → 2001:db8::1.
-    return h.startsWith('[') && h.endsWith(']')
-        ? h.substring(1, h.length - 1)
-        : h;
+    final bracketed = host.startsWith('[') && host.endsWith(']');
+    final h = bracketed ? host.substring(1, host.length - 1) : host;
+    if (h.isEmpty ||
+        _unsafeHost.hasMatch(h) ||
+        (bracketed || h.contains(':')) &&
+            InternetAddress.tryParse(h)?.type != InternetAddressType.IPv6) {
+      throw const _BadLink();
+    }
+    return h;
   }
 
   /// Пустое имя → «адрес:порт», чтобы в списке было что показать.
   static String _nameOr(String? name, String host, int port) {
-    final title = name == null ? '' : ServerDescription.title(name);
+    final title = name == null
+        ? ''
+        : name.contains('?')
+        ? ServerDescription.title(name)
+        : name;
     if (title.trim().isNotEmpty) return title;
     return host.contains(':') ? '[$host]:$port' : '$host:$port';
   }

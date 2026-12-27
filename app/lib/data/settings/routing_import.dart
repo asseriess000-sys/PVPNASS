@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/files/android_documents.dart';
+import 'package:pvpnass/data/settings/android_dns.dart';
 import 'package:pvpnass/data/settings/provider_options.dart';
 import 'package:pvpnass/data/settings/site_selector_profiles.dart';
 import 'package:pvpnass/domain/config/routing_geo_catalog.g.dart';
@@ -28,8 +29,9 @@ enum RoutingImportIssue implements Exception {
   incompatibleExport,
 }
 
-/// Результат разбора не хранит исходную ссылку, адреса для загрузки
-/// геобаз и сторонние DNS. Для объяснения храним только имена этих полей.
+/// В результате нет исходной ссылки или адресов загрузки геобаз.
+/// На Android разрешённые значения DNS можно проверить и отдельно
+/// подтвердить при активации. До этого они входят в список пропусков.
 final class RoutingImport {
   const RoutingImport._({
     required this.name,
@@ -37,10 +39,11 @@ final class RoutingImport {
     required this.policy,
     required this.groups,
     required this.ignored,
+    required this.androidDns,
     required this.hasGeo,
   });
 
-  factory RoutingImport.parse(String source) {
+  factory RoutingImport.parse(String source, {bool requestActivation = false}) {
     try {
       if (source.length > maxInput) throw RoutingImportIssue.tooLarge;
       final size = utf8.encode(source).length;
@@ -203,10 +206,12 @@ final class RoutingImport {
       if (groups.isEmpty) throw RoutingImportIssue.empty;
       return RoutingImport._(
         name: name?.trim(),
-        activateRequested: link?[1]?.toLowerCase() == 'onadd',
+        activateRequested:
+            requestActivation || link?[1]?.toLowerCase() == 'onadd',
         policy: (direct: direct, strategy: strategy),
         groups: List.unmodifiable(groups),
         ignored: List.unmodifiable(ignored),
+        androidDns: AndroidDnsImport.read(values),
         hasGeo: geo,
       );
     } on RoutingImportIssue {
@@ -221,6 +226,7 @@ final class RoutingImport {
   final SelectorPolicy policy;
   final List<({SelectorAction action, String entries})> groups;
   final List<String> ignored;
+  final AndroidDnsImport? androidDns;
   final bool hasGeo;
 
   static const int maxBytes = 1024 * 1024;
@@ -262,10 +268,15 @@ final class RoutingImport {
     r'[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]',
   );
 
-  static Future<RoutingImport> parseAsync(String source) async {
+  static Future<RoutingImport> parseAsync(
+    String source, {
+    bool requestActivation = false,
+  }) async {
     if (source.length > maxInput) throw RoutingImportIssue.tooLarge;
-    if (source.length <= 32768) return RoutingImport.parse(source);
-    return await Isolate.run(() => RoutingImport.parse(source));
+    RoutingImport parse() =>
+        RoutingImport.parse(source, requestActivation: requestActivation);
+    if (source.length <= 32768) return parse();
+    return await Isolate.run(parse);
   }
 
   List<SiteSelector> bind(String Function(SelectorAction, int) title) => [
@@ -421,6 +432,7 @@ final class RoutingPlan {
     this.canStore,
     this.canApply,
     this.update,
+    this._dnsRevision,
   );
 
   final RoutingImport source;
@@ -432,6 +444,9 @@ final class RoutingPlan {
   final bool canStore;
   final bool canApply;
   final RoutingUpdate? update;
+  final String _dnsRevision;
+  bool get hadImportedDns =>
+      (jsonDecode(_dnsRevision) as List<Object?>).last != null;
 
   static String _available(String proposed, Set<String> used) {
     var candidate = proposed;
@@ -503,6 +518,7 @@ final class RoutingPlan {
       canStore,
       canStore && (previous == null || fits()),
       update,
+      AndroidDnsSettings.revision(await db.settingsDao.all()),
     );
   });
 
@@ -511,7 +527,11 @@ final class RoutingPlan {
     required bool apply,
     required Future<void> Function() invalidateProfile,
     bool replace = false,
+    bool? applyAndroidDns,
   }) async {
+    if (applyAndroidDns == true && (!apply || source.androidDns == null)) {
+      throw RoutingImportIssue.invalid;
+    }
     final match = replace ? update : null;
     if (replace && match == null) throw RoutingImportIssue.outdated;
     final allowed = apply
@@ -520,6 +540,12 @@ final class RoutingPlan {
     if (!allowed) throw RoutingImportIssue.full;
     await db.transaction(() async {
       if (revision != await SelectorProfiles.revision(db)) {
+        throw RoutingImportIssue.outdated;
+      }
+      if (apply &&
+          applyAndroidDns != null &&
+          _dnsRevision !=
+              AndroidDnsSettings.revision(await db.settingsDao.all())) {
         throw RoutingImportIssue.outdated;
       }
       var invalidate = apply;
@@ -566,6 +592,12 @@ final class RoutingPlan {
           const {},
           policy: source.policy,
         );
+        if (applyAndroidDns == true) {
+          final binding = source.androidDns!.bind(await db.settingsDao.all());
+          await db.settingsDao.put(AndroidDnsSettings.imported, binding);
+        } else if (applyAndroidDns == false) {
+          await db.settingsDao.remove(AndroidDnsSettings.imported);
+        }
       }
       if (invalidate) await invalidateProfile();
     });

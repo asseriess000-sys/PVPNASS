@@ -1,0 +1,120 @@
+{
+  "dns": {
+    "servers": [
+      {
+        "address": "localhost",
+        "domains": [
+          "full:json.example.com"
+        ],
+        "skipFallback": true,
+        "tag": "pvpnass-bootstrap"
+      },
+      "https://8.8.8.8/dns-query"
+    ]
+  },
+  "outbounds": [
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "json.example.com",
+            "port": 443,
+            "users": [
+              {
+                "id": "d3ee0e18-a3dd-4f32-9b5a-d665e2e44fad",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.example.com",
+          "fingerprint": "chrome",
+          "publicKey": "HUMciOvIjko-VxkwHYGud4ANiLMPHq2kmegbjUFxTQE",
+          "shortId": "a1"
+        },
+        "sockopt": {
+          "domainStrategy": "UseIP"
+        }
+      }
+    },
+    {
+      "tag": "direct",
+      "protocol": "freedom"
+    },
+    {
+      "tag": "pvpnass-freedom",
+      "protocol": "freedom"
+    }
+  ],
+  "routing": {
+    "rules": [
+      {
+        "inboundTag": [
+          "pvpnass-bootstrap"
+        ],
+        "outboundTag": "pvpnass-freedom"
+      },
+      {
+        "inboundTag": [
+          "socks"
+        ],
+        "domain": [
+          "geosite:private"
+        ],
+        "outboundTag": "direct"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "tag": "socks",
+      "listen": "127.0.0.1",
+      "port": 10808,
+      "protocol": "socks",
+      "settings": {
+        "auth": "password",
+        "accounts": [
+          {
+            "user": "pvpnass-fixture",
+            "pass": "fixture-local-password"
+          }
+        ],
+        "udp": false
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": true
+      }
+    }
+  ],
+  "stats": {},
+  "policy": {
+    "levels": {
+      "0": {
+        "connIdle": 30
+      }
+    },
+    "system": {
+      "statsInboundUplink": true,
+      "statsInboundDownlink": true
+    }
+  },
+  "log": {
+    "loglevel": "none",
+    "access": "none",
+    "error": "none"
+  }
+}

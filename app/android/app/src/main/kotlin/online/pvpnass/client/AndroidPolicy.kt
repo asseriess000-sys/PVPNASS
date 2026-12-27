@@ -10,6 +10,24 @@ import bridge.Bridge
 import org.json.JSONObject
 import java.net.NetworkInterface
 
+internal class SwitchRequest(
+    val profile: JSONObject,
+    val previous: Long,
+    val session: Long,
+    val epoch: Long,
+    val restore: Boolean,
+    val validateOnly: Boolean,
+    val deadline: Long,
+    val plan: SwitchArm? = null,
+)
+
+internal class SwitchArm(
+    val revision: Long,
+    val wifiMinutes: Int,
+    val recover: Boolean,
+    val expires: Long,
+)
+
 // Один набор проверок при выборе сервера и при восстановлении из плитки.
 // Пустой список allow означает весь телефон, поэтому такой профиль отклоняем.
 internal class AndroidPolicy private constructor(
@@ -19,6 +37,26 @@ internal class AndroidPolicy private constructor(
     val apps: List<String>,
     val routes: RoutePlan,
 ) {
+    // Учитываем и локальный DNS, которого нет в списке паролей прокси.
+    // Сам пароль в отпечаток не входит: автоматические пароли одноразовые.
+    @Suppress("DEPRECATION")
+    fun settings(c: Context, r: JSONObject, effective: Int,
+                 alwaysOn: Boolean?, lockdown: Boolean?): TunnelSettings {
+        val inputs = JSONObject(r.getString("config")).getJSONArray("inbounds")
+        val ports = mutableMapOf<String, Int>()
+        for (i in 0 until inputs.length()) {
+            val inbound = inputs.getJSONObject(i)
+            val protocol = inbound.getString("protocol")
+            if (protocol == "tun") continue
+            require(protocol in setOf("socks", "http", "dokodemo-door"))
+            require(inbound.getString("listen") == "127.0.0.1")
+            require(ports.put(protocol, inbound.getInt("port")) == null)
+        }
+        val identities = apps.associateWith { c.packageManager.getApplicationInfo(it, 0).uid }
+        return TunnelSettings(mode, identities, effective, automatic, r.optBoolean("metered"),
+            r.optBoolean("wake"), r.optBoolean("screenStop"), alwaysOn, lockdown, ports, routes)
+    }
+
     companion object {
         fun autoMtu(c: Context): Int = runCatching {
             val cm = c.getSystemService(ConnectivityManager::class.java)
@@ -90,6 +128,7 @@ internal class AndroidPolicy private constructor(
                 for (id in policy.apps) c.packageManager.getApplicationInfo(id, 0)
                 VpnState.assets(c)
                 when {
+                    !VpnAdmission.canStart(c) -> "otherVpn"
                     VpnService.prepare(c) != null -> "permissionDenied"
                     Bridge.prepareVpn(r.getString("config"), policy.mtu.toLong(),
                         policy.mtu.toLong()) == null -> "unsupportedProfile"
@@ -106,13 +145,13 @@ internal class AndroidPolicy private constructor(
             "connectionFailed"
         }
 
-        fun prepareProxy(c: Context, r: JSONObject): bridge.ProxyProfile? {
+        fun prepareProxy(c: Context, r: JSONObject, starting: Boolean = false): bridge.ProxyProfile? {
             if (r.optString("mode") != "proxy" || r.optJSONArray("packages")?.length() != 0) return null
             validateLimits(r)
             if (r.optBoolean("autoMtu") || r.optBoolean("excludeLan") ||
                 r.optBoolean("wake") || r.optBoolean("screenStop") ||
                 (r.optJSONArray("excludedRoutes")?.length() ?: 0) != 0) return null
-            VpnState.assets(c)
+            VpnState.assets(c, starting = starting)
             return Bridge.prepareProxy(r.getString("config"))
         }
     }

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,7 +26,7 @@ enum AppCommand {
   disconnect,
   toggle;
 
-  static AppCommand? parse(Uri link) {
+  static AppCommand? parse(Uri link, {bool? android}) {
     if (link.scheme != 'pvpnass' ||
         link.hasPort ||
         link.userInfo.isNotEmpty ||
@@ -33,6 +35,14 @@ enum AppCommand {
     }
     if (link.host == 'add' || link.host == 'import') return add;
     if (link.hasQuery || link.hasFragment) return null;
+    if ((android ?? Platform.isAndroid) &&
+        link.host == 'autorouting' &&
+        RegExp(
+          '^/(on)?add/https(:|%3a)',
+          caseSensitive: false,
+        ).hasMatch(link.path)) {
+      return route;
+    }
     if (link.host == 'routing') {
       if (link.path == '/off') return pause;
       if (RegExp('^/(on)?add/.+').hasMatch(link.path)) return route;
@@ -76,7 +86,11 @@ class _Commands extends StatelessWidget {
       l.commandsToggle: ['toggle'],
       l.commandsImport: ['add?url=URL_ENCODED', 'add/URL_ENCODED'],
       l.commandsImportCode: ['import/BASE64'],
-      l.commandsRoute: ['routing/add/BASE64', 'routing/onadd/BASE64'],
+      l.commandsRoute: [
+        'routing/add/BASE64',
+        'routing/onadd/BASE64',
+        if (Platform.isAndroid) 'autorouting/add/HTTPS_URL',
+      ],
       l.commandsPause: ['routing/off'],
     };
     return Scaffold(
@@ -232,6 +246,12 @@ Future<void> confirmCommand(
       current.phase == VpnPhase.connecting;
   final pause = action == AppCommand.pause;
   if (!pause &&
+      engine is AndroidVpnEngine &&
+      current.error == VpnError.cleanupFailed) {
+    notice(context, l.androidCleanupFailed, kind: NoticeKind.error);
+    return;
+  }
+  if (!pause &&
       stop &&
       engine is AndroidVpnEngine &&
       (ref.read(systemManagedVpnProvider).value ?? current.alwaysOn)) {
@@ -315,7 +335,8 @@ Future<void> confirmCommand(
     }
   }
   if (engine.current.phase != current.phase ||
-      engine.current.nodeId != current.nodeId) {
+      engine.current.nodeId != current.nodeId ||
+      engine.current.error != current.error) {
     notice(context, l.commandsInUse);
     return;
   }

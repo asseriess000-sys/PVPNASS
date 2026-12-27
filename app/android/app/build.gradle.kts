@@ -50,7 +50,10 @@ android {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("localRelease")
+            // Проверка в Actions всегда пользуется отдельным тестовым ключом.
+            // Обычная сборка без ключа выпуска должна завершиться ошибкой.
+            val testOnly = providers.gradleProperty("pvpnassCi").orNull == "test-only"
+            signingConfig = signingConfigs.getByName(if (testOnly) "debug" else "localRelease")
         }
     }
 }

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
-import 'package:pvpnass/domain/nodes/server_description.dart';
+import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/choose_server.dart';
@@ -69,7 +69,10 @@ class ServerTile extends ConsumerWidget {
         await db.serverNodesDao.setFavorite(row.id, favorite: !row.isFavorite);
         return;
       }
-      await chooseServer(context, ref, id, onSelected);
+      final shown = id == row.id
+          ? row
+          : group.variants.firstWhere((variant) => variant.id == id);
+      await chooseServer(context, ref, shown, onSelected);
     });
     final signal = theme.brightness == Brightness.dark
         ? PvColors.signal
@@ -150,12 +153,13 @@ class ServerTile extends ConsumerWidget {
       await measure!(row);
     }
 
-    Future<void> menu() => showNodeActions(
+    Future<void> menu({bool overview = false}) => showNodeActions(
       context,
       row,
       active: locked,
       testing: testing,
       canPing: measure != null && !testing,
+      overview: overview,
       onAction: act,
     );
     Widget swipe(bool ping) {
@@ -300,12 +304,23 @@ class ServerTile extends ConsumerWidget {
                           : 0,
                     ),
                     padding: EdgeInsetsDirectional.only(
-                      start: aura ? 18 : 14,
+                      start: aura && !pickFavorites ? 6 : 14,
                       end: 4,
                     ),
                     child: Row(
                       children: [
-                        if (ServerName.singleFlag(row.name)
+                        if (aura && !pickFavorites) ...[
+                          IconButton(
+                            key: ValueKey('profile-details-${row.id}'),
+                            tooltip: l.detailsAction,
+                            onPressed: () => menu(overview: true),
+                            icon: _ProfileIcon(
+                              code: ServerName.singleFlag(row.name),
+                              compact: density == 'compact',
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ] else if (ServerName.singleFlag(row.name)
                             case final code?) ...[
                           if (liquid)
                             ClipOval(
@@ -352,7 +367,12 @@ class ServerTile extends ConsumerWidget {
                                     separateFlag: true,
                                   ),
                                 ),
-                                if (ServerDescription.fromLink(row.rawSource)
+                                if (NodeRows.description(
+                                      row,
+                                      metadata:
+                                          theme.platform ==
+                                          TargetPlatform.android,
+                                    )
                                     case final description?)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 2),
@@ -636,12 +656,13 @@ class ServerTile extends ConsumerWidget {
                           ),
                         if (!aura && !pickFavorites)
                           IconButton(
+                            key: ValueKey('profile-details-${row.id}'),
                             icon: Icon(
                               Icons.info_outline,
                               size: 19,
                               semanticLabel: l.detailsAction,
                             ),
-                            onPressed: menu,
+                            onPressed: () => menu(overview: true),
                           ),
                         if (live &&
                             !pickFavorites &&
@@ -685,6 +706,43 @@ Color _jsonInk(bool dark) =>
     dark ? const Color(0xffffd653) : const Color(0xff825600);
 
 // Подпись относится к варианту в меню, а не к выбранной ссылке.
+class _ProfileIcon extends StatelessWidget {
+  const _ProfileIcon({required this.code, required this.compact});
+  final String? code;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final flag = code;
+    final colors = Theme.of(context).colorScheme;
+    if (flag == null) {
+      return Icon(Icons.info_outline_rounded, color: colors.onSurfaceVariant);
+    }
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        ClipOval(
+          child: SizedBox.square(
+            dimension: compact ? 24 : 32,
+            child: FittedBox(fit: BoxFit.cover, child: ServerFlag(flag)),
+          ),
+        ),
+        PositionedDirectional(
+          bottom: -2,
+          end: -2,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.surface,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.info_rounded, color: colors.onSurface, size: 14),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _JsonVariantIcon extends StatelessWidget {
   const _JsonVariantIcon();
 

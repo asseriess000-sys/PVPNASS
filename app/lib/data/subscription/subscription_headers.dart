@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:pvpnass/data/parsers/header_text.dart';
+import 'package:pvpnass/data/parsers/subscription_url.dart';
 import 'package:pvpnass/data/parsers/text_codecs.dart';
+import 'package:pvpnass/data/settings/provider_defaults.dart';
 import 'package:pvpnass/data/subscription/fallback_url.dart';
 import 'package:pvpnass/data/subscription/provider_extras.dart';
 import 'package:pvpnass/domain/settings/server_sort.dart';
@@ -27,6 +29,7 @@ final class SubscriptionDirectives {
   String? _address;
   bool _duplicate = false;
   final _routing = <String>[];
+  final _routingHeaders = <String>{};
   int _routingSize = 0;
   bool _skipped = false;
   final _extra = <String, String>{};
@@ -67,7 +70,7 @@ final class SubscriptionDirectives {
     _add(key, line.substring(colon + 1), fromHttp: false);
   }
 
-  ProviderExtras extras(Iterable<Uri> privateUrls) {
+  ProviderExtras extras(Iterable<Uri> privateUrls, {bool android = false}) {
     String? decoded(String key) {
       final raw = _extra[key];
       if (raw == null) return null;
@@ -76,15 +79,69 @@ final class SubscriptionDirectives {
 
     final title = decoded('profile-title');
     final detail = title?.split(RegExp(r'\r\n?|\n')).skip(1).join('\n').trim();
+    // У INCY бывает base64 без префикса, у Happ — обычный текст.
+    // Нельзя связывать адрес из одного семейства с кнопкой другого.
+    String? bannerText(String key) {
+      final raw = _extra[key];
+      if (raw == null) return null;
+      if (raw.toLowerCase().startsWith('base64:') &&
+          !raw.toLowerCase().startsWith('base64:gzip:')) {
+        return TextCodecs.base64Text(raw.substring(7));
+      }
+      if (key == 'banner-text' &&
+          RegExp(r'^[a-zA-Z0-9+/_-]+={0,2}$').hasMatch(raw)) {
+        return TextCodecs.base64Text(raw) ?? decoded(key);
+      }
+      return decoded(key);
+    }
+
+    final incy = _extra.containsKey('banner-text');
+    final expire = SubscriptionHeaders._flag(_extra['sub-expire'] ?? '');
+    final expiryNotice = bannerText('expiry-banner-text');
     return ProviderExtras.parse(
       recommended: ServerSort.fromHeader(_extra['sort-order']),
-      expiryNotice: decoded('expiry-banner-text'),
+      defaults:
+          android &&
+              privateUrls.isNotEmpty &&
+              privateUrls.first.scheme == 'https' &&
+              privateUrls.first.host.isNotEmpty &&
+              privateUrls.first.userInfo.isEmpty
+          ? ProviderDefaults.fromHeaders(
+              _extra['sort-order'],
+              _extra['profile-update-interval'],
+            )
+          : null,
+      expiryNotice: expiryNotice,
+      notice: ProviderNotice.parse(
+        text: bannerText(incy ? 'banner-text' : 'sub-info-text'),
+        button: bannerText(
+          incy ? 'banner-button-text' : 'sub-info-button-text',
+        ),
+        url: incy
+            ? _extra['banner-button-url'] ?? _extra['banner-url']
+            : _extra['sub-info-button-link'],
+        accent: _extra[incy ? 'banner-bg-color' : 'sub-info-color'],
+        limit: incy ? 512 : 200,
+        requireButton: !incy,
+        privateUrls: privateUrls,
+      ),
+      expiryBanner: ProviderNotice.parse(
+        text: expire ? null : expiryNotice,
+        button: expire ? null : bannerText('expiry-banner-button-text'),
+        url: expire
+            ? _extra['sub-expire-button-link']
+            : _extra['expiry-banner-button-url'] ?? _extra['expiry-banner-url'],
+        priority: expire,
+        accent: _extra['expiry-banner-bg-color'],
+        privateUrls: privateUrls,
+      ),
       description: detail != null && detail.isNotEmpty
           ? detail
           : decoded('profile-description'),
       email: _extra['support-email'],
       announcement: _extra['announce-url'],
       routing: _routing,
+      routingHeaders: android ? _routingHeaders : const {},
       skipped: _skipped,
       privateUrls: privateUrls,
     );
@@ -124,8 +181,24 @@ final class SubscriptionDirectives {
             fromHttp &&
                 const {
                   'profile-description',
+                  'profile-update-interval',
                   'sort-order',
                   'expiry-banner-text',
+                  'expiry-banner-button-text',
+                  'expiry-banner-button-url',
+                  'expiry-banner-url',
+                  'expiry-banner-bg-color',
+                  'banner-text',
+                  'banner-button-text',
+                  'banner-button-url',
+                  'banner-url',
+                  'banner-bg-color',
+                  'sub-info-text',
+                  'sub-info-button-text',
+                  'sub-info-button-link',
+                  'sub-info-color',
+                  'sub-expire',
+                  'sub-expire-button-link',
                 }.contains(key))) {
       _extra.putIfAbsent(key, () => raw.trim());
     }
@@ -134,7 +207,11 @@ final class SubscriptionDirectives {
         _routingSize += raw.length;
         if (_routing.length < ProviderExtras.maxRoutes &&
             _routingSize <= ProviderExtras.maxInput) {
-          if (raw.trim().isNotEmpty) _routing.add(raw.trim());
+          final value = raw.trim();
+          if (value.isNotEmpty) {
+            _routing.add(value);
+            if (fromHttp) _routingHeaders.add(value);
+          }
         } else {
           _skipped = true;
         }
@@ -194,11 +271,19 @@ abstract final class SubscriptionHeaders {
     String? text(String name) {
       final raw = h[name];
       if (raw == null) return null;
-      final fixed = _fixUtf8(raw);
+      final fixed = _fixUtf8(raw).trim();
       final v = switch (name) {
         'announce' ||
         'profile-title' ||
         'subscription-name' => HeaderText.decode(fixed)?.trim(),
+        // Если это уже URL, %2F и %26 принадлежат пути и параметрам.
+        // Преобразуем только значение, закодированное целиком.
+        _
+            when RegExp(
+              '^(?:https?|tg|mailto):',
+              caseSensitive: false,
+            ).hasMatch(fixed) =>
+          fixed,
         _ => TextCodecs.decodeHeaderValue(fixed).trim(),
       };
       return v == null || v.isEmpty ? null : v;
@@ -288,7 +373,12 @@ abstract final class SubscriptionHeaders {
   static String? _safeUrl(String? url) {
     if (url == null ||
         url.length > 2048 ||
-        url.contains(RegExp(r'[\s\\\x00-\x1f\x7f]')) ||
+        url.contains(
+          RegExp(
+            r'[\s\\\x00-\x1f\x7f]|%(?:25)*(?:[01][\da-f]|7f|5c)|%(?![\da-f]{2})',
+            caseSensitive: false,
+          ),
+        ) ||
         FallbackUrl.primary(url) != url) {
       return null;
     }
@@ -300,7 +390,7 @@ abstract final class SubscriptionHeaders {
       return null;
     }
     if (uri.scheme == 'http' || uri.scheme == 'https') {
-      if (uri.host.isEmpty || uri.port < 1 || uri.port > 65535) return null;
+      if (SubscriptionUrl.parse(url) == null) return null;
     }
     return url;
   }
@@ -312,21 +402,40 @@ abstract final class SubscriptionHeaders {
     SubscriptionMetadata source,
     Iterable<Uri> privateUrls,
   ) {
+    // У промежуточного адреса процент иногда закодирован как %25.
+    // Сравниваем только временную строку. Путь и query разрешённой
+    // ссылки возвращаем ровно в том виде, в котором их прислала панель.
+    final escaped = RegExp(r'%(?:25)+(?=[\da-fA-F]{2})');
+    String inspect(String value) =>
+        TextCodecs.percentDecode(value.replaceAll(escaped, '%'));
+
+    String path(Uri uri) {
+      final value = inspect(uri.path);
+      var end = value.length;
+      while (end > 0 && value.codeUnitAt(end - 1) == 47) {
+        end--;
+      }
+      return value.substring(0, end);
+    }
+
     String? publicLink(String? raw) {
       if (raw == null) return null;
       final link = Uri.tryParse(raw);
       if (link == null) return null;
-      final query = TextCodecs.percentDecode(link.query);
+      final decoded = inspect(raw);
+      final publicPath = path(link);
       for (final url in privateUrls) {
-        if (link.host == url.host && link.path == url.path ||
-            query.contains(url.removeFragment().toString())) {
+        final source = url.removeFragment().toString();
+        if (link.host == url.host && publicPath == path(url) ||
+            decoded.contains(source) ||
+            decoded.contains(inspect(source))) {
           return null;
         }
       }
       if (RegExp(
-        '(?:^|[&;])(?:token|access_token|password|secret|fallback-url)=',
+        '(?:^|[?&#;])(?:token|access_token|password|secret|fallback-url)=',
         caseSensitive: false,
-      ).hasMatch(query)) {
+      ).hasMatch(decoded)) {
         return null;
       }
       return raw;

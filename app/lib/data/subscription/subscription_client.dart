@@ -8,6 +8,7 @@ import 'package:dio/io.dart';
 import 'package:pvpnass/data/hwid/device_identity.dart';
 import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/parsers/subscription_text.dart';
+import 'package:pvpnass/data/parsers/subscription_url.dart';
 import 'package:pvpnass/data/subscription/fallback_url.dart';
 import 'package:pvpnass/data/subscription/panel_profiles.dart';
 import 'package:pvpnass/data/subscription/provider_extras.dart';
@@ -17,6 +18,7 @@ import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/subscription/subscription_entry.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/domain/subscription/subscription_metadata.dart';
+import 'package:pvpnass/domain/subscription/unsupported_link.dart';
 
 /// Локальный HTTP-прокси нашего ядра Xray (когда VPN включён) — запасной
 /// путь, если прямой запрос к панели не прошёл (её могут блокировать).
@@ -64,6 +66,13 @@ typedef _DecodedBody = ({
   SubscriptionDirectives directives,
 });
 
+/// Только ответ на условный GET той же исходной подписки. Здесь нет
+/// новых данных и заголовки 304 не заменяют настройки сохранённой панели.
+final class SubscriptionNotModified implements Exception {
+  const SubscriptionNotModified({required this.viaLocalProxy});
+  final bool viaLocalProxy;
+}
+
 /// Успешно полученная и разобранная подписка.
 class SubscriptionResponse {
   const SubscriptionResponse({
@@ -82,7 +91,9 @@ class SubscriptionResponse {
     this.hideCheck = false,
     this.extras = ProviderExtras.empty,
     this.viaFallback = false,
+    this.externalFallback = false,
     this.fallback,
+    this.etag,
     SubscriptionMetadata? httpMetadata,
   }) : _httpMetadata = httpMetadata ?? metadata;
 
@@ -98,9 +109,11 @@ class SubscriptionResponse {
   final bool hideCheck;
   final ProviderExtras extras;
   final bool viaFallback;
+  final bool externalFallback;
 
   /// Отдельно от metadata. Адрес нельзя передавать в подписи и журналы.
   final Uri? fallback;
+  final String? etag;
   final String? contentType;
 
   final ParsedSubscription parsed;
@@ -108,6 +121,19 @@ class SubscriptionResponse {
 
   /// Пришлось идти через локальный прокси (прямой путь не сработал).
   final bool viaLocalProxy;
+}
+
+/// Такой адаптер принимает publicFallback только в прямом режиме Android,
+/// проверяет каждую полученную запись DNS до подключения и не следует
+/// перенаправлениям. Остальные транспорты пропускают эту попытку.
+abstract interface class PublicFallbackAdapter implements HttpClientAdapter;
+
+/// Одно разрешение на операцию, включая повторы и второй формат панели.
+/// Проверка при завершении учитывает и ответы без тела (например, 304).
+abstract interface class SubscriptionRoute {
+  HttpClientAdapter adapter(SubscriptionClientOptions options);
+  bool get allowExternalFallback;
+  Future<void> finish();
 }
 
 /// HTTP-клиент подписок (план 2.5, 2.10).
@@ -118,10 +144,16 @@ class SubscriptionClient {
     this.osName = 'Windows',
     this.localProxy,
     this.directAdapter,
+    this.acquireRoute,
     this.options = const SubscriptionClientOptions(),
     this.rules = const EntryRules(),
     Future<void> Function(Duration)? sleep,
   }) : _sleep = sleep ?? Future<void>.delayed;
+
+  static final _entityTag = RegExp(r'^(?:W/)?"[\x21\x23-\x7e]{1,256}"$');
+  static final _encrypted = RegExp(r'^[A-Za-z0-9+/]{22}==$');
+  static bool validTag(String? value) =>
+      value != null && _entityTag.hasMatch(value);
 
   final String appVersion;
   final String osName;
@@ -135,6 +167,7 @@ class SubscriptionClient {
   // Xray свои настройки локального порта и авторизации.
   final HttpClientAdapter? Function(SubscriptionClientOptions options)?
   directAdapter;
+  final Future<SubscriptionRoute> Function(Uri source)? acquireRoute;
   final SubscriptionClientOptions options;
   final EntryRules rules;
   final Future<void> Function(Duration) _sleep;
@@ -152,6 +185,7 @@ class SubscriptionClient {
       osName: osName,
       localProxy: addressCheck ? null : localProxy,
       directAdapter: directAdapter,
+      acquireRoute: acquireRoute,
       options: SubscriptionClientOptions(
         connectTimeout: timeout ?? options.connectTimeout,
         receiveTimeout: timeout ?? options.receiveTimeout,
@@ -190,33 +224,79 @@ class SubscriptionClient {
     String? userAgentOverride,
     CancelToken? cancelToken,
     String? fallbackUrl,
+    ConfirmedFallback? crossOrigin,
+    String? ifNoneMatch,
     Future<bool> Function()? mayFallback,
   }) async {
-    final uri = Uri.tryParse(url.trim())?.removeFragment();
-    if (uri == null ||
-        !(uri.scheme == 'http' || uri.scheme == 'https') ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        uri.port < 1 ||
-        uri.port > 65535) {
+    final uri = SubscriptionUrl.parse(url.trim())?.removeFragment();
+    final agent = userAgentOverride ?? userAgentFor(appVersion, osName);
+    if (uri == null || !RegExp(r'^[ -~]{1,256}$').hasMatch(agent)) {
       throw const SubscriptionFailure(SubscriptionFailureCode.invalidUrl);
     }
+    if (cancelToken?.isCancelled ?? false) {
+      throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+    }
+    final route = await acquireRoute?.call(uri);
+    try {
+      return await _fetch(
+        uri,
+        agent,
+        url,
+        route: route,
+        sendHwid: sendHwid,
+        cancelToken: cancelToken,
+        fallbackUrl: fallbackUrl,
+        crossOrigin: crossOrigin,
+        ifNoneMatch: ifNoneMatch,
+        mayFallback: mayFallback,
+      );
+    } finally {
+      if (route != null) await route.finish();
+    }
+  }
+
+  Future<SubscriptionResponse> _fetch(
+    Uri uri,
+    String agent,
+    String url, {
+    required SubscriptionRoute? route,
+    required bool sendHwid,
+    CancelToken? cancelToken,
+    String? fallbackUrl,
+    ConfirmedFallback? crossOrigin,
+    String? ifNoneMatch,
+    Future<bool> Function()? mayFallback,
+  }) async {
     final headers = <String, String>{
-      'User-Agent': userAgentOverride ?? userAgentFor(appVersion, osName),
+      'User-Agent': agent,
+      if (validTag(ifNoneMatch)) 'If-None-Match': ifNoneMatch!,
       // Не text/html: иначе Remnawave отдаёт веб-страницу подписки (§5.6).
       'Accept': '*/*',
       if (sendHwid) ...(await identity()).headers,
     };
 
-    final backup = fallbackUrl == null
+    final backup = fallbackUrl != null
+        ? FallbackUrl.resolve(uri.toString(), fallbackUrl)
+        : crossOrigin == null
         ? FallbackUrl.fromFragment(url.trim())
-        : FallbackUrl.resolve(uri.toString(), fallbackUrl);
+        : osName == 'Android' && mayFallback != null
+        ? crossOrigin.forPrimary(uri)
+        : null;
     LocalHttpProxy? proxy;
     var secure = true;
     try {
       try {
-        return await _subscription(uri, headers, null, cancelToken, backup);
+        return await _subscription(
+          uri,
+          headers,
+          null,
+          cancelToken,
+          backup,
+          route,
+        );
       } on SubscriptionFailure catch (direct) {
+        // Запрещаем второй транспорт при ошибке закреплённого маршрута.
+        if (route != null) rethrow;
         // Через туннель пробуем только при сетевых ошибках: на 404/HWID
         // панель ответит то же самое и через VPN.
         const network = {
@@ -228,7 +308,14 @@ class SubscriptionClient {
         secure = direct.code != SubscriptionFailureCode.tlsError;
         if (network.contains(direct.code)) proxy = await localProxy?.call();
         if (proxy == null) rethrow;
-        return await _subscription(uri, headers, proxy, cancelToken, backup);
+        return await _subscription(
+          uri,
+          headers,
+          proxy,
+          cancelToken,
+          backup,
+          null,
+        );
       }
     } on SubscriptionFailure catch (failure) {
       const temporary = {
@@ -240,17 +327,27 @@ class SubscriptionClient {
       if (!secure || backup == null || !temporary.contains(failure.code)) {
         rethrow;
       }
+      final external = backup.origin != uri.origin;
+      if (external &&
+          (proxy != null || route?.allowExternalFallback == false)) {
+        rethrow;
+      }
       if (mayFallback != null && !await mayFallback()) {
         throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
       }
       // Одна попытка по полностью указанному адресу. Не переносим путь
       // или параметры основной ссылки и не достраиваем второй формат.
-      final dio = _dio(proxy);
+      final dio = _dio(proxy, route);
       try {
+        if (external && dio.httpClientAdapter is! PublicFallbackAdapter) {
+          rethrow;
+        }
         return await _once(
           dio,
           backup,
-          headers,
+          external
+              ? const {'User-Agent': 'PVPNASS/1 (Android)', 'Accept': '*/*'}
+              : headers,
           proxy,
           cancelToken,
           fallback: true,
@@ -268,10 +365,11 @@ class SubscriptionClient {
     LocalHttpProxy? proxy,
     CancelToken? cancelToken,
     Uri? backup,
+    SubscriptionRoute? route,
   ) async {
     // Оба ответа одной панели обычно приходят по одному HTTPS-соединению.
     // Держим его только в пределах этой операции, без общего кэша HWID.
-    final dio = _dio(proxy);
+    final dio = _dio(proxy, route);
     try {
       return await _download(dio, uri, headers, proxy, cancelToken, backup);
     } finally {
@@ -322,6 +420,7 @@ class SubscriptionClient {
         return _merge(base, extra, links);
       } on SubscriptionFailure catch (e) {
         if (e.code == SubscriptionFailureCode.cancelled ||
+            e.code == SubscriptionFailureCode.routeChanged ||
             e.code == SubscriptionFailureCode.hwidLimitReached ||
             e.code == SubscriptionFailureCode.hwidNotSupported) {
           rethrow;
@@ -501,48 +600,86 @@ class SubscriptionClient {
     if (cancelToken?.isCancelled ?? false) {
       throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
     }
+    // У Dio receiveTimeout начинается заново с каждым блоком. Ограничим
+    // также всю попытку с перенаправлениями. Для повтора нужен новый
+    // токен, поэтому не отменяем токен экрана или фоновой задачи.
+    CancelToken? current;
+    var timedOut = false;
+    var received = false;
+    if (cancelToken != null) {
+      unawaited(cancelToken.whenCancel.then<void>((_) => current?.cancel()));
+    }
+    final deadline = Timer(options.connectTimeout + options.receiveTimeout, () {
+      timedOut = true;
+      current?.cancel();
+    });
     try {
       var target = uri;
+      var redirected = false;
+      var sameOrigin = true;
       late Response<ResponseBody> response;
       for (var hop = 0; ; hop++) {
+        if (timedOut) {
+          throw const SubscriptionFailure(SubscriptionFailureCode.timeout);
+        }
+        if (cancelToken?.isCancelled ?? false) {
+          throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+        }
+        current = CancelToken();
         // HWID выдан конкретной панели. Не передаём его и данные ПК
         // стороннему сайту, на который она перенаправляет загрузку.
         response = await dio.getUri<ResponseBody>(
           target,
           options: Options(
-            headers: target.origin == uri.origin
-                ? headers
-                : {
-                    'User-Agent': userAgentFor(appVersion, osName),
-                    'Accept': '*/*',
-                  },
+            extra: {
+              if (fallback && paired != null && target.origin != paired.origin)
+                'publicFallback': true,
+            },
+            headers: {
+              if (!sameOrigin) ...{
+                'User-Agent': userAgentFor(appVersion, osName),
+                'Accept': '*/*',
+              } else
+                for (final entry in headers.entries)
+                  if (entry.key != 'If-None-Match' ||
+                      !supplement && !fallback && !redirected)
+                    entry.key: entry.value,
+            },
           ),
-          cancelToken: cancelToken,
+          cancelToken: current,
         );
         if (!const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
           break;
         }
+        await response.data?.stream.listen(null).cancel();
+        current.cancel();
         if (fallback) {
-          await response.data?.stream.listen(null).cancel();
           throw const SubscriptionFailure(SubscriptionFailureCode.invalidUrl);
         }
-        final location = response.headers.map['location']?.firstOrNull;
-        final next = location == null ? null : Uri.tryParse(location);
-        if (next == null || hop >= options.maxRedirects) {
+        final locations = response.headers.map['location'];
+        if (locations == null ||
+            locations.length != 1 ||
+            hop >= options.maxRedirects) {
           throw SubscriptionFailure(
             SubscriptionFailureCode.httpError,
             httpStatus: response.statusCode,
           );
         }
-        final resolved = target.resolveUri(next);
-        if (!{'https', 'http'}.contains(resolved.scheme) ||
-            resolved.host.isEmpty ||
+        final resolved = SubscriptionUrl.redirect(target, locations.single);
+        if (resolved == null ||
             (supplement && resolved.origin != uri.origin) ||
-            resolved.userInfo.isNotEmpty ||
             (target.scheme == 'https' && resolved.scheme != 'https')) {
           throw const SubscriptionFailure(SubscriptionFailureCode.invalidUrl);
         }
-        await response.data?.stream.listen(null).cancel();
+        if (SubscriptionUrl.exposesCredentials(uri, resolved) ||
+            redirected &&
+                SubscriptionUrl.exposesCredentials(target, resolved)) {
+          throw const SubscriptionFailure(
+            SubscriptionFailureCode.unsafeRedirect,
+          );
+        }
+        redirected = true;
+        sameOrigin = sameOrigin && resolved.origin == uri.origin;
         target = resolved;
       }
       final status = response.statusCode ?? 0;
@@ -551,11 +688,28 @@ class SubscriptionClient {
           e.key.toLowerCase(): e.value.join(', '),
       };
       final metadata = SubscriptionHeaders.parse(responseHeaders);
+      final tag = responseHeaders['etag'];
+      final primary = !fallback && !redirected && !supplement;
       if (status != 200) {
         await response.data?.stream.listen(null).cancel();
+        if (status == 304 &&
+            primary &&
+            headers.containsKey('If-None-Match') &&
+            (tag == null || tag == headers['If-None-Match']) &&
+            !metadata.hwid.limitReached &&
+            !metadata.hwid.notSupported) {
+          throw SubscriptionNotModified(viaLocalProxy: proxy != null);
+        }
         throw _statusFailure(status, metadata);
       }
       final type = responseHeaders['content-type']?.split(';');
+      if (const {
+        'text/html',
+        'application/xhtml+xml',
+      }.contains(type?.first.trim().toLowerCase())) {
+        await response.data?.stream.listen(null).cancel();
+        throw const SubscriptionFailure(SubscriptionFailureCode.htmlPage);
+      }
       final charset = type
           ?.skip(1)
           .map((s) => s.trim().toLowerCase())
@@ -564,24 +718,66 @@ class SubscriptionClient {
           ?.substring(8)
           .replaceAll('"', '');
       final bytes = await _readLimited(response.data!);
+      received = true;
+      deadline.cancel();
+      if (timedOut) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.timeout);
+      }
+      if (cancelToken?.isCancelled ?? false) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+      }
       final directives = SubscriptionDirectives(responseHeaders);
-      final body = bytes.length < 65536
-          ? _decode(bytes, charset, metadata, rules, directives)
-          : await _parseLarge(bytes, charset, metadata, rules, directives);
-      final alternate = fallback || target != uri || supplement
-          ? null
-          : FallbackUrl.resolve(uri.toString(), body.directives.address);
-      final privateUrls = [uri, target, ?paired, ?alternate];
+      final _DecodedBody body;
+      try {
+        body = bytes.length < 65536
+            ? _decode(bytes, charset, metadata, rules, directives)
+            : await _parseLarge(bytes, charset, metadata, rules, directives);
+      } on SubscriptionFailure catch (failure) {
+        // Явная пометка Happ даёт подсказку только для непонятного тела.
+        // Не мешаем открытым ответам и ошибкам доступа или лимита устройств.
+        if (failure.code == SubscriptionFailureCode.unknownFormat &&
+            _encrypted.hasMatch(responseHeaders['encrypt-tag']?.trim() ?? '')) {
+          throw const SubscriptionFailure(
+            SubscriptionFailureCode.encryptedContent,
+          );
+        }
+        rethrow;
+      }
+      if (cancelToken?.isCancelled ?? false) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+      }
+      final alternate = primary
+          ? FallbackUrl.resolve(uri.toString(), body.directives.address)
+          : null;
+      final privateUrls = [
+        uri,
+        target,
+        ?paired,
+        ?alternate,
+        ?PanelProfiles.accountPage(uri),
+        if (target != uri) ?PanelProfiles.accountPage(target),
+      ];
+      final external =
+          fallback && paired != null && target.origin != paired.origin;
       return SubscriptionResponse(
-        metadata: SubscriptionHeaders.forCard(
-          body.directives.metadata(metadata),
-          privateUrls,
-        ),
-        extras: fallback || supplement || target != uri
-            ? ProviderExtras.empty
-            : body.directives.extras(privateUrls),
+        externalFallback: external,
+        metadata: external
+            ? const SubscriptionMetadata()
+            : SubscriptionHeaders.forCard(
+                body.directives.metadata(metadata),
+                privateUrls,
+              ),
+        extras: primary
+            ? body.directives.extras(
+                privateUrls,
+                android: osName == 'Android' && uri.scheme == 'https',
+              )
+            : ProviderExtras.empty,
         httpMetadata: metadata,
-        redirected: target != uri,
+        etag: primary && validTag(tag) && body.parsed.failures.isEmpty
+            ? tag
+            : null,
+        redirected: redirected,
         viaFallback: fallback,
         filterDisabled: body.directives.filterDisabled,
         hideUrl: body.directives.hideUrl,
@@ -596,14 +792,28 @@ class SubscriptionClient {
         viaLocalProxy: proxy != null,
       );
     } on DioException catch (e) {
+      if (timedOut) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.timeout);
+      }
       throw mapError(e);
+    } on SubscriptionFailure catch (failure) {
+      if (timedOut && failure.code == SubscriptionFailureCode.cancelled) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.timeout);
+      }
+      rethrow;
     } on TimeoutException {
       throw const SubscriptionFailure(SubscriptionFailureCode.timeout);
+    } finally {
+      deadline.cancel();
+      if (!received) current?.cancel();
+      current = null;
     }
   }
 
-  Dio _dio(LocalHttpProxy? proxy) {
-    final direct = proxy == null ? directAdapter?.call(options) : null;
+  Dio _dio(LocalHttpProxy? proxy, SubscriptionRoute? route) {
+    final direct =
+        route?.adapter(options) ??
+        (proxy == null ? directAdapter?.call(options) : null);
     return Dio(
         BaseOptions(
           connectTimeout: options.connectTimeout,
@@ -641,6 +851,7 @@ class SubscriptionClient {
 
   Future<Uint8List> _readLimited(ResponseBody body) async {
     if ((body.contentLength) > options.maxBytes) {
+      await body.stream.listen(null).cancel();
       throw const SubscriptionFailure(SubscriptionFailureCode.tooLarge);
     }
     final bytes = BytesBuilder(copy: false);
@@ -735,6 +946,7 @@ class SubscriptionClient {
     throw SubscriptionFailure(
       SubscriptionFailureCode.noServers,
       notices: notices,
+      unsupported: UnsupportedLink.fromFailures(parsed.failures),
     );
   }
 

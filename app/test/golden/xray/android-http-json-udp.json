@@ -1,0 +1,125 @@
+{
+  "dns": {
+    "servers": [
+      {
+        "address": "localhost",
+        "domains": [
+          "full:json.example.com"
+        ],
+        "skipFallback": true,
+        "tag": "pvpnass-bootstrap"
+      },
+      "https://8.8.8.8/dns-query"
+    ]
+  },
+  "outbounds": [
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "json.example.com",
+            "port": 443,
+            "users": [
+              {
+                "id": "d3ee0e18-a3dd-4f32-9b5a-d665e2e44fad",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.example.com",
+          "fingerprint": "chrome",
+          "publicKey": "HUMciOvIjko-VxkwHYGud4ANiLMPHq2kmegbjUFxTQE",
+          "shortId": "a1"
+        },
+        "sockopt": {
+          "domainStrategy": "UseIPv6v4"
+        }
+      }
+    },
+    {
+      "tag": "direct",
+      "protocol": "freedom"
+    },
+    {
+      "tag": "pvpnass-freedom",
+      "protocol": "freedom"
+    },
+    {
+      "protocol": "blackhole",
+      "tag": "pvpnass-deny-udp"
+    }
+  ],
+  "routing": {
+    "rules": [
+      {
+        "inboundTag": [
+          "http-in"
+        ],
+        "network": "udp",
+        "port": "1-52,54-65535",
+        "outboundTag": "pvpnass-deny-udp"
+      },
+      {
+        "inboundTag": [
+          "pvpnass-bootstrap"
+        ],
+        "outboundTag": "pvpnass-freedom"
+      },
+      {
+        "inboundTag": [
+          "http-in"
+        ],
+        "domain": [
+          "geosite:private"
+        ],
+        "outboundTag": "direct"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "tag": "http-in",
+      "listen": "127.0.0.1",
+      "port": 10809,
+      "protocol": "http",
+      "settings": {
+        "accounts": [
+          {
+            "user": "pvpnass-fixture",
+            "pass": "fixture-local-password"
+          }
+        ]
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": true
+      }
+    }
+  ],
+  "stats": {},
+  "policy": {
+    "system": {
+      "statsInboundUplink": true,
+      "statsInboundDownlink": true
+    }
+  },
+  "log": {
+    "loglevel": "none",
+    "access": "none",
+    "error": "none"
+  }
+}

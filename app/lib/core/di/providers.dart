@@ -85,8 +85,8 @@ final subscriptionClientProvider = Provider<SubscriptionClient>((ref) {
     }, fireImmediately: true);
   }
   return SubscriptionClient(
-    directAdapter: Platform.isAndroid
-        ? (options) => enabled ? OkHttpAdapter(options) : null
+    acquireRoute: Platform.isAndroid
+        ? (uri) => AndroidSubscriptionRoute.acquire(uri, compatibility: enabled)
         : null,
     appVersion: ref.watch(appVersionProvider),
     osName: ref.watch(deviceInfoSourceProvider).osName,
@@ -123,8 +123,24 @@ final subscriptionRepositoryProvider = Provider<SubscriptionRepository>(
     db: ref.watch(appDatabaseProvider),
     secrets: ref.watch(secureStoreProvider),
     client: ref.watch(subscriptionClientProvider),
+    canReplaceNodes: Platform.isAndroid
+        ? (ids) async =>
+              await AndroidVpnEngine.channel.invokeMethod<bool>(
+                'canReplaceNodes',
+                ids.toList(growable: false),
+              ) ==
+              true
+        : null,
     invalidateProfile: Platform.isAndroid
         ? () => AndroidVpnEngine.channel.invokeMethod<void>('clearProfile')
+        : null,
+    invalidateNodes: Platform.isAndroid
+        ? (ids) async =>
+              await AndroidVpnEngine.channel.invokeMethod<bool>(
+                'invalidateNodes',
+                ids.toList(growable: false),
+              ) ==
+              true
         : null,
     onRefreshed: (id) {
       if (ref.mounted) ref.read(subscriptionEventsProvider).add(id);

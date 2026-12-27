@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/domain/settings/home_actions.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
@@ -105,13 +106,17 @@ class ShortcutEditor extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SwitchListTile(
-          key: const Key('studio-show-actions'),
-          contentPadding: EdgeInsets.zero,
-          title: Text(l.studioShortcuts),
-          subtitle: Text(l.studioShortcutHint),
-          value: shown,
-          onChanged: (v) => change('shortcuts', v ? 'on' : 'off'),
+        OptionHelp(
+          title: l.studioShortcuts,
+          message: l.studioShortcutHint,
+          child: SwitchListTile(
+            key: const Key('studio-show-actions'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.studioShortcuts),
+            subtitle: Text(l.studioShortcutHint),
+            value: shown,
+            onChanged: (v) => change('shortcuts', v ? 'on' : 'off'),
+          ),
         ),
         if (shown) ...[
           for (final action in items)
@@ -161,13 +166,17 @@ class ShortcutEditor extends StatelessWidget {
             ],
           ),
         ],
-        SwitchListTile(
-          key: const Key('studio-show-folders'),
-          contentPadding: EdgeInsets.zero,
-          title: Text(l.studioFolders),
-          subtitle: Text(l.studioFoldersHelp),
-          value: style['folders'] == 'on',
-          onChanged: (v) => change('folders', v ? 'on' : 'off'),
+        OptionHelp(
+          title: l.studioFolders,
+          message: l.studioFoldersHelp,
+          child: SwitchListTile(
+            key: const Key('studio-show-folders'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l.studioFolders),
+            subtitle: Text(l.studioFoldersHelp),
+            value: style['folders'] == 'on',
+            onChanged: (v) => change('folders', v ? 'on' : 'off'),
+          ),
         ),
       ],
     );

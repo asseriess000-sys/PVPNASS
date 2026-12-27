@@ -5,9 +5,11 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Locale, WidgetsFlutterBinding;
+import 'package:pvpnass/app/routing_worker.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/hwid/device_identity.dart';
 import 'package:pvpnass/data/secure/secure_store.dart';
+import 'package:pvpnass/data/settings/routing_feeds.dart';
 import 'package:pvpnass/data/subscription/ok_http_adapter.dart';
 import 'package:pvpnass/data/subscription/subscription_client.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
@@ -45,20 +47,59 @@ abstract final class SubscriptionJobs {
   static Future<bool> invalidate(Set<int> stale) async =>
       await channel.invokeMethod<bool>('invalidate', stale.toList()) == true;
 
-  static Future<void> notify(Map<String, String> values, int count) async {
+  static String _language(Map<String, String> values) =>
+      switch (values['ui.language']) {
+        'russian' => 'ru',
+        'english' => 'en',
+        _ =>
+          PlatformDispatcher.instance.locale.languageCode == 'ru' ? 'ru' : 'en',
+      };
+
+  static Set<DateTime> expirations(Iterable<SubscriptionRow> rows) => {
+    for (final row in rows)
+      if (!row.neverExpires && row.expiresAt != null) row.expiresAt!,
+  };
+
+  /// Передаём только сохранённые сроки. Уведомление не получает содержимое
+  /// подписки и не создаёт право на сетевое обновление.
+  static Future<bool> expiry(
+    Map<String, String> values,
+    Iterable<DateTime> expirations,
+    DateTime now,
+  ) async {
+    final dates = <int>{
+      if (values[SubscriptionSchedule.expiryReminder] == 'on')
+        for (final date in expirations)
+          if (date.isAfter(now)) date.millisecondsSinceEpoch,
+    }.toList()..sort();
+    try {
+      return await channel.invokeMethod<bool>('expiry', {
+            'language': _language(values),
+            'dates': dates.take(4096).toList(),
+          }) ==
+          true;
+    } on Object {
+      return false;
+    }
+  }
+
+  static Future<void> notify(
+    Map<String, String> values,
+    int count, {
+    bool newNotice = false,
+  }) async {
     if (count < 1) return;
-    final code = switch (values['ui.language']) {
-      'russian' => 'ru',
-      'english' => 'en',
-      _ =>
-        PlatformDispatcher.instance.locale.languageCode == 'ru' ? 'ru' : 'en',
-    };
+    final code = _language(values);
     final l = lookupAppLocalizations(Locale(code));
     try {
-      await const MethodChannel('pvpnass/preferences').invokeMethod<bool>(
-        'refreshed',
-        {'title': l.providerReminder, 'message': l.providerRefreshDone(count)},
-      );
+      await const MethodChannel('pvpnass/preferences')
+          .invokeMethod<bool>('refreshed', {
+            'title': l.providerReminder,
+            'message': [
+              l.providerRefreshDone(count),
+              if (newNotice) l.providerBannerNew,
+            ].join('\n'),
+          });
     } on Object {
       // Нет разрешения на уведомления. Само обновление уже зафиксировано.
     }
@@ -77,7 +118,7 @@ class SubscriptionWorker {
 
   void stop() => _batch.stop();
 
-  Future<Map<String, Object>?> run() async {
+  Future<Map<String, Object>?> run({bool updateExpiry = true}) async {
     final values = await SubscriptionSchedule.read(db);
     if (values[SubscriptionSchedule.background] != 'on') {
       return SubscriptionJobs.plan(values, null);
@@ -120,14 +161,27 @@ class SubscriptionWorker {
     if (!active()) return null;
     final settings = await SubscriptionSchedule.read(db);
     final fresh = await db.subscriptionsDao.all();
-    final count = fresh
-        .where(
-          (row) =>
-              _batch.success.contains(row.id) &&
-              SubscriptionDue(row, settings).notify,
-        )
-        .length;
-    if (active() && count > 0) await SubscriptionJobs.notify(settings, count);
+    if (updateExpiry &&
+        active() &&
+        settings[SubscriptionSchedule.expiryReminder] == 'on') {
+      await SubscriptionJobs.expiry(
+        settings,
+        SubscriptionJobs.expirations(fresh),
+        clock(),
+      );
+    }
+    var newNotice = false;
+    var count = 0;
+    for (final row in fresh) {
+      if (!_batch.success.contains(row.id)) continue;
+      final changed = repo.takeNewNotice(row.id);
+      if (!SubscriptionDue(row, settings).notify) continue;
+      newNotice = newNotice || changed;
+      count++;
+    }
+    if (active() && count > 0) {
+      await SubscriptionJobs.notify(settings, count, newNotice: newNotice);
+    }
     return active()
         ? SubscriptionJobs.plan(
             settings,
@@ -158,6 +212,7 @@ Future<void> subscriptionWorker() async {
   PlatformDispatcher.instance.onError = (_, _) => true;
   const channel = SubscriptionJobs.channel;
   SubscriptionWorker? worker;
+  RoutingWorker? routing;
   AppDatabase? db;
   var stopped = false;
   Map<String, Object>? result;
@@ -165,10 +220,19 @@ Future<void> subscriptionWorker() async {
     if (call.method != 'stop') throw MissingPluginException();
     stopped = true;
     worker?.stop();
+    routing?.stop();
   });
   try {
     final info = await channel.invokeMapMethod<String, String>('start');
     if (info == null || stopped) return;
+    if (info['mode'] == 'routing') {
+      db = AppDatabase.open();
+      final job = routing = RoutingWorker(
+        RoutingFeeds(db, PlatformSecureStore()),
+      );
+      result = await job.run();
+      return;
+    }
     final version = info['app'];
     if (version == null || version.isEmpty) return;
     db = AppDatabase.open();
@@ -183,7 +247,8 @@ Future<void> subscriptionWorker() async {
         appVersion: version,
         identity: hwid.identity,
         osName: 'Android',
-        directAdapter: okHttp ? OkHttpAdapter.new : null,
+        acquireRoute: (uri) =>
+            AndroidSubscriptionRoute.acquire(uri, compatibility: okHttp),
       ),
       invalidateProfile: () async {
         if (!await SubscriptionJobs.invalidate({})) {

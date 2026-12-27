@@ -5,6 +5,7 @@ import 'package:pvpnass/data/vpn/android_proxy.dart';
 import 'package:pvpnass/data/vpn/android_runtime.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
@@ -60,36 +61,40 @@ class AndroidExcludedRoutesTile extends ConsumerWidget {
     final lan = local.value == 'on';
     final raw = prefixes.value ?? '';
     final count = raw.split('\n').where((s) => s.isNotEmpty).length;
-    return ListTile(
-      key: const Key('native-routes'),
-      title: Text(l.nativeRoutes),
-      subtitle: Text(
-        sdk < 29
-            ? l.nativeAndroid10
-            : local.hasError || prefixes.hasError
-            ? l.storageFailed
-            : !lan && count == 0
-            ? l.noneSet
-            : [
-                if (lan) l.nativeLan,
-                if (count > 0) l.nativeRouteCount(count),
-              ].join('\n'),
+    return OptionHelp(
+      title: l.nativeRoutes,
+      message: l.nativeRouteWarning,
+      child: ListTile(
+        key: const Key('native-routes'),
+        title: Text(l.nativeRoutes),
+        subtitle: Text(
+          sdk < 29
+              ? l.nativeAndroid10
+              : local.hasError || prefixes.hasError
+              ? l.storageFailed
+              : !lan && count == 0
+              ? l.noneSet
+              : [
+                  if (lan) l.nativeLan,
+                  if (count > 0) l.nativeRouteCount(count),
+                ].join('\n'),
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: !ready || sdk < 29
+            ? null
+            : () async {
+                final changes = await showDialog<Map<String, String>>(
+                  context: context,
+                  builder: (_) => _RoutesEditor(raw: raw, lan: lan, sdk: sdk),
+                );
+                if (!context.mounted || changes == null) return;
+                if (changes[AndroidRuntime.routes] == raw &&
+                    (changes[AndroidRuntime.lan] == 'on') == lan) {
+                  return;
+                }
+                await _save(context, ref, changes);
+              },
       ),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: !ready || sdk < 29
-          ? null
-          : () async {
-              final changes = await showDialog<Map<String, String>>(
-                context: context,
-                builder: (_) => _RoutesEditor(raw: raw, lan: lan, sdk: sdk),
-              );
-              if (!context.mounted || changes == null) return;
-              if (changes[AndroidRuntime.routes] == raw &&
-                  (changes[AndroidRuntime.lan] == 'on') == lan) {
-                return;
-              }
-              await _save(context, ref, changes);
-            },
     );
   }
 }
@@ -158,15 +163,22 @@ class _RoutesEditorState extends State<_RoutesEditor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          GlassSwitch(
-            key: const Key('native-lan'),
-            title: Text(l.nativeLan),
-            value: lan,
-            onChanged: busy ? null : (v) => setState(() => lan = v),
+          OptionHelp(
+            title: l.nativeLan,
+            message: l.nativeLanHint,
+            child: GlassSwitch(
+              key: const Key('native-lan'),
+              title: Text(l.nativeLan),
+              value: lan,
+              onChanged: busy ? null : (v) => setState(() => lan = v),
+            ),
           ),
           Text(l.nativeLanHint, style: theme.textTheme.bodySmall),
           const SizedBox(height: 16),
-          Text(l.nativeRouteHint),
+          OptionHelpLabel(
+            title: l.nativeRouteHint,
+            message: l.nativeRouteWarning,
+          ),
           const SizedBox(height: 10),
           TextFormField(
             key: input,
@@ -240,37 +252,41 @@ class AndroidMemoryTile extends ConsumerWidget {
       if ((tcp.value ?? '0') != '0') 'TCP · ${tcp.value}',
       if (!proxyOnly && (udp.value ?? '0') != '0') 'UDP · ${udp.value}',
     ];
-    return ListTile(
-      key: const Key('native-limits'),
-      title: Text(l.nativeMemory),
-      subtitle: Text(
-        entries.any((e) => e.hasError)
-            ? l.storageFailed
-            : limits.isEmpty
-            ? l.nativeNoLimit
-            : limits.join(' · '),
+    return OptionHelp(
+      title: l.nativeMemory,
+      message: l.tipNativeLimits,
+      child: ListTile(
+        key: const Key('native-limits'),
+        title: Text(l.nativeMemory),
+        subtitle: Text(
+          entries.any((e) => e.hasError)
+              ? l.storageFailed
+              : limits.isEmpty
+              ? l.nativeNoLimit
+              : limits.join(' · '),
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: !entries.every((e) => e.hasValue)
+            ? null
+            : () async {
+                final changes = await showDialog<Map<String, String>>(
+                  context: context,
+                  builder: (_) => _LimitsEditor(
+                    memory: mib,
+                    tcp: tcp.value ?? '0',
+                    udp: proxyOnly ? null : udp.value ?? '0',
+                  ),
+                );
+                if (!context.mounted || changes == null) return;
+                if (changes[AndroidRuntime.memory] == '$mib' &&
+                    changes[AndroidRuntime.tcp] == (tcp.value ?? '0') &&
+                    (proxyOnly ||
+                        changes[AndroidRuntime.udp] == (udp.value ?? '0'))) {
+                  return;
+                }
+                await _save(context, ref, changes);
+              },
       ),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: !entries.every((e) => e.hasValue)
-          ? null
-          : () async {
-              final changes = await showDialog<Map<String, String>>(
-                context: context,
-                builder: (_) => _LimitsEditor(
-                  memory: mib,
-                  tcp: tcp.value ?? '0',
-                  udp: proxyOnly ? null : udp.value ?? '0',
-                ),
-              );
-              if (!context.mounted || changes == null) return;
-              if (changes[AndroidRuntime.memory] == '$mib' &&
-                  changes[AndroidRuntime.tcp] == (tcp.value ?? '0') &&
-                  (proxyOnly ||
-                      changes[AndroidRuntime.udp] == (udp.value ?? '0'))) {
-                return;
-              }
-              await _save(context, ref, changes);
-            },
     );
   }
 }
@@ -316,16 +332,20 @@ class _LimitsEditorState extends State<_LimitsEditor> {
       GlobalKey<FormFieldState<String>> key,
     ) => Padding(
       padding: const EdgeInsets.only(top: 14),
-      child: TextFormField(
-        key: key,
-        initialValue: initial,
-        keyboardType: TextInputType.number,
-        decoration: InputDecoration(labelText: title, errorMaxLines: 5),
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        validator: (text) =>
-            AndroidRuntime.parseFlowLimit(text?.trim() ?? '') == null
-            ? l.nativeFlowError
-            : null,
+      child: OptionHelp(
+        title: title,
+        message: l.tipFlowLimit,
+        child: TextFormField(
+          key: key,
+          initialValue: initial,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: title, errorMaxLines: 5),
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          validator: (text) =>
+              AndroidRuntime.parseFlowLimit(text?.trim() ?? '') == null
+              ? l.nativeFlowError
+              : null,
+        ),
       ),
     );
     return SurfaceAlert(
@@ -346,7 +366,11 @@ class _LimitsEditorState extends State<_LimitsEditor> {
               _ => const SizedBox.shrink(),
             },
           ),
-          Text(l.nativeMemoryDesc, style: theme.textTheme.titleSmall),
+          OptionHelpLabel(
+            title: l.nativeMemoryDesc,
+            message: l.tipMemoryLimit,
+            style: theme.textTheme.titleSmall,
+          ),
           Wrap(
             spacing: 6,
             children: [
@@ -422,44 +446,48 @@ class AndroidWakeLockTile extends ConsumerWidget {
       final warning = keepAwake ? l.nativeWakeHint : l.nativeScreenWarning;
       final enabled = (keepAwake ? awake : stop).value == 'on';
       final conflicting = (keepAwake ? stop : awake).value == 'on';
-      return GlassSwitch(
-        key: Key(key),
-        title: Text(title),
-        value: enabled,
-        onChanged: !ready
-            ? null
-            : (value) async {
-                if (value) {
-                  final ok = await showDialog<bool>(
-                    context: context,
-                    builder: (c) => SurfaceAlert(
-                      title: Text(title),
-                      content: Text(
-                        [
-                          warning,
-                          if (conflicting)
-                            l.nativeExclusive(
-                              keepAwake ? l.nativeScreenStop : l.nativeWake,
-                            ),
-                          l.nativeApplyNext,
-                        ].join('\n\n'),
-                      ),
-                      actions: [
-                        _cancel(c),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(c, true),
-                          child: Text(l.nativeConfirm),
+      return OptionHelp(
+        title: title,
+        message: keepAwake ? l.nativeWakeHint : l.tipScreenStop,
+        child: GlassSwitch(
+          key: Key(key),
+          title: Text(title),
+          value: enabled,
+          onChanged: !ready
+              ? null
+              : (value) async {
+                  if (value) {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (c) => SurfaceAlert(
+                        title: Text(title),
+                        content: Text(
+                          [
+                            warning,
+                            if (conflicting)
+                              l.nativeExclusive(
+                                keepAwake ? l.nativeScreenStop : l.nativeWake,
+                              ),
+                            l.nativeApplyNext,
+                          ].join('\n\n'),
                         ),
-                      ],
-                    ),
-                  );
-                  if (ok != true || !context.mounted) return;
-                }
-                await _save(context, ref, {
-                  key: value ? 'on' : 'off',
-                  if (value) other: 'off',
-                });
-              },
+                        actions: [
+                          _cancel(c),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(c, true),
+                            child: Text(l.nativeConfirm),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok != true || !context.mounted) return;
+                  }
+                  await _save(context, ref, {
+                    key: value ? 'on' : 'off',
+                    if (value) other: 'off',
+                  });
+                },
+        ),
       );
     }
 
@@ -493,51 +521,63 @@ class AndroidTileOptions extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListTile(
-          key: const Key('native-request-tile'),
-          title: Text(l.nativeQuickTile),
-          subtitle: Text(sdk < 33 ? l.nativeTileManual : l.nativeTileAdd),
-          trailing: sdk < 33 ? null : const Icon(Icons.add_circle_outline),
-          onTap: sdk < 33
-              ? null
-              : () async {
-                  String? response;
-                  try {
-                    response = await AndroidVpnEngine.channel
-                        .invokeMethod<String>('requestTile');
-                  } on Object {
-                    response = 'manual';
-                  }
-                  if (!context.mounted || response == 'declined') return;
-                  notice(context, switch (response) {
-                    'added' => l.nativeTileDone,
-                    'exists' => l.nativeTileExists,
-                    _ => l.nativeTileManual,
-                  });
-                },
-        ),
-        GlassSwitch(
-          key: const Key(key),
-          title: Text(l.nativeTileDetails),
-          value: details.value == 'on',
-          onChanged: !details.hasValue
-              ? null
-              : (v) async {
-                  final db = ref.read(appDatabaseProvider);
-                  try {
-                    await db.transaction(() async {
-                      await db.settingsDao.put(key, v ? 'on' : 'off');
-                      await AndroidVpnEngine.channel.invokeMethod<void>(
-                        'notification',
-                        {'key': key, 'enabled': v},
-                      );
-                    });
-                  } on Object {
-                    if (context.mounted) {
-                      notice(context, l.storageFailed, kind: NoticeKind.error);
+        OptionHelp(
+          title: l.nativeQuickTile,
+          message: l.tipTile,
+          child: ListTile(
+            key: const Key('native-request-tile'),
+            title: Text(l.nativeQuickTile),
+            subtitle: Text(sdk < 33 ? l.nativeTileManual : l.nativeTileAdd),
+            trailing: sdk < 33 ? null : const Icon(Icons.add_circle_outline),
+            onTap: sdk < 33
+                ? null
+                : () async {
+                    String? response;
+                    try {
+                      response = await AndroidVpnEngine.channel
+                          .invokeMethod<String>('requestTile');
+                    } on Object {
+                      response = 'manual';
                     }
-                  }
-                },
+                    if (!context.mounted || response == 'declined') return;
+                    notice(context, switch (response) {
+                      'added' => l.nativeTileDone,
+                      'exists' => l.nativeTileExists,
+                      _ => l.nativeTileManual,
+                    });
+                  },
+          ),
+        ),
+        OptionHelp(
+          title: l.nativeTileDetails,
+          message: l.tipTileDetails,
+          child: GlassSwitch(
+            key: const Key(key),
+            title: Text(l.nativeTileDetails),
+            value: details.value == 'on',
+            onChanged: !details.hasValue
+                ? null
+                : (v) async {
+                    final db = ref.read(appDatabaseProvider);
+                    try {
+                      await db.transaction(() async {
+                        await db.settingsDao.put(key, v ? 'on' : 'off');
+                        await AndroidVpnEngine.channel.invokeMethod<void>(
+                          'notification',
+                          {'key': key, 'enabled': v},
+                        );
+                      });
+                    } on Object {
+                      if (context.mounted) {
+                        notice(
+                          context,
+                          l.storageFailed,
+                          kind: NoticeKind.error,
+                        );
+                      }
+                    }
+                  },
+          ),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -546,28 +586,32 @@ class AndroidTileOptions extends ConsumerWidget {
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
-        ListTile(
-          key: const Key('native-pin-widget'),
-          title: Text(l.nativePinWidget),
-          subtitle: Text(
-            sdk < 26 ? l.nativeWidgetManual : l.nativeWidgetRequest,
-          ),
-          trailing: sdk < 26 ? null : const Icon(Icons.add_circle_outline),
-          onTap: sdk < 26
-              ? null
-              : () async {
-                  try {
-                    if (await AndroidVpnEngine.channel.invokeMethod<bool>(
-                          'pinWidget',
-                        ) ==
-                        true) {
-                      return;
+        OptionHelp(
+          title: l.nativePinWidget,
+          message: l.tipPinWidget,
+          child: ListTile(
+            key: const Key('native-pin-widget'),
+            title: Text(l.nativePinWidget),
+            subtitle: Text(
+              sdk < 26 ? l.nativeWidgetManual : l.nativeWidgetRequest,
+            ),
+            trailing: sdk < 26 ? null : const Icon(Icons.add_circle_outline),
+            onTap: sdk < 26
+                ? null
+                : () async {
+                    try {
+                      if (await AndroidVpnEngine.channel.invokeMethod<bool>(
+                            'pinWidget',
+                          ) ==
+                          true) {
+                        return;
+                      }
+                    } on Object {
+                      // Лаунчер может не поддерживать добавление из приложения.
                     }
-                  } on Object {
-                    // Лаунчер может не поддерживать добавление из приложения.
-                  }
-                  if (context.mounted) notice(context, l.nativeWidgetManual);
-                },
+                    if (context.mounted) notice(context, l.nativeWidgetManual);
+                  },
+          ),
         ),
       ],
     );

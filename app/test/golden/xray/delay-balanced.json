@@ -1,0 +1,93 @@
+{
+  "log": {
+    "loglevel": "warning",
+    "access": "none",
+    "maskAddress": "half"
+  },
+  "dns": {
+    "servers": [
+      "https://8.8.8.8/dns-query"
+    ]
+  },
+  "outbounds": [
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "json.example.com",
+            "port": 443,
+            "users": [
+              {
+                "id": "d3ee0e18-a3dd-4f32-9b5a-d665e2e44fad",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.example.com",
+          "fingerprint": "chrome",
+          "publicKey": "HUMciOvIjko-VxkwHYGud4ANiLMPHq2kmegbjUFxTQE",
+          "shortId": "a1"
+        }
+      }
+    },
+    {
+      "tag": "direct",
+      "protocol": "freedom"
+    }
+  ],
+  "routing": {
+    "balancers": [
+      {
+        "tag": "auto",
+        "selector": [
+          "proxy"
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "inboundTag": [
+          "http-in"
+        ],
+        "balancerTag": "auto"
+      },
+      {
+        "network": "tcp,udp",
+        "outboundTag": "direct"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "tag": "http-in",
+      "listen": "127.0.0.1",
+      "port": 20812,
+      "protocol": "http",
+      "settings": {
+        "accounts": [
+          {
+            "user": "pvpnass-ping",
+            "pass": "fixture-ping-password"
+          }
+        ]
+      }
+    }
+  ],
+  "stats": {},
+  "api": {
+    "tag": "api",
+    "listen": "127.0.0.1:20813",
+    "services": [
+      "StatsService"
+    ]
+  }
+}

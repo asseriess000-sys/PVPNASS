@@ -1,6 +1,7 @@
 import 'package:logger/logger.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/logging/log_settings.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -72,7 +73,11 @@ Future<LogSettings?> editLogSettings(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(l.statsRecording, style: theme.textTheme.titleSmall),
+            OptionHelpLabel(
+              title: l.statsRecording,
+              message: l.tipRecord,
+              style: theme.textTheme.titleSmall,
+            ),
             const SizedBox(height: 8),
             for (final option in LogSettings.levels)
               _Option(
@@ -90,7 +95,11 @@ Future<LogSettings?> editLogSettings(
                 ),
               ),
             const SizedBox(height: 18),
-            Text(l.statsRetention, style: theme.textTheme.titleSmall),
+            OptionHelpLabel(
+              title: l.statsRetention,
+              message: l.tipRetention,
+              style: theme.textTheme.titleSmall,
+            ),
             const SizedBox(height: 8),
             for (final option in LogRetention.values)
               _Option(

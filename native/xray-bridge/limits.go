@@ -30,7 +30,7 @@ var currentLimits *sessionLimits
 func ConfigureSession(memoryMiB, tcp, udp int) bool {
 	mu.Lock()
 	defer mu.Unlock()
-	if running != nil {
+	if cleanupFailed || running != nil {
 		return false
 	}
 	pendingLimits = limits{}
@@ -69,6 +69,7 @@ type sessionLimits struct {
 	checkTag   string
 	checkInput string
 	check      *ActiveCheck
+	updates    map[*UpdateRequest]struct{}
 }
 
 func startLimits(c *core.Config) *sessionLimits {
@@ -230,7 +231,7 @@ func (l *sessionLimits) newCore(ctx context.Context, c *core.Config) (*core.Inst
 	ok := false
 	defer func() {
 		if !ok {
-			_ = s.Close()
+			_ = closeComponent(s.Close)
 		}
 	}()
 	m, _ := s.GetFeature(outbound.ManagerType()).(outbound.Manager)
@@ -250,7 +251,7 @@ func (l *sessionLimits) newCore(ctx context.Context, c *core.Config) (*core.Inst
 			return nil, invalid
 		}
 		if m.AddHandler(ctx, l.wrapAt(i)(h)) != nil {
-			_ = h.Close()
+			_ = closeComponent(h.Close)
 			return nil, invalid
 		}
 	}

@@ -16,35 +16,35 @@ abstract final class LinkEncoder {
     return switch (o.settings) {
       final VlessSettings s =>
         'vless://${_enc(s.id)}@${_hostPort(o)}'
-            '${_query([('type', o.stream.network.linkName), ('encryption', s.encryption), ('flow', s.flow), ..._streamParams(o.stream), ...node.extra.entries.map((e) => (e.key, e.value))])}'
+            '${_query(node, [('type', o.stream.network.linkName), ('encryption', s.encryption), ('flow', s.flow), ..._streamParams(o.stream)])}'
             '#$name',
       final TrojanSettings s =>
         'trojan://${_enc(s.password)}@${_hostPort(o)}'
-            '${_query([('type', o.stream.network.linkName), ..._streamParams(o.stream), ...node.extra.entries.map((e) => (e.key, e.value))])}'
+            '${_query(node, [('type', o.stream.network.linkName), ..._streamParams(o.stream)])}'
             '#$name',
       // При ручном изменении VMess-URI сохраняем и расширения XTLS,
       // для которых нет поля в классической записи v2rayN.
       final VmessSettings s when vmessUri =>
         'vmess://${_enc(s.id)}@${_hostPort(o)}'
-            '${_query([('type', o.stream.network.linkName), ('encryption', s.security), ('aid', s.alterId.toString()), ..._streamParams(o.stream), ...node.extra.entries.map((e) => (e.key, e.value))])}'
+            '${_query(node, [('type', o.stream.network.linkName), ('encryption', s.security), ('aid', s.alterId.toString()), ..._streamParams(o.stream)])}'
             '#$name',
       final VmessSettings s => _vmess(node, s),
       final ShadowsocksSettings s => _shadowsocks(node, s, name),
       final Hysteria2Settings s =>
         'hysteria2://${_enc(s.auth)}@${_hostPort(o)}/'
-            '${_query([('sni', o.stream.security.serverName), ('fp', o.stream.security.fingerprint), ('alpn', _join(o.stream.security.alpn)), ('mport', s.hopPorts), ('mportHopInt', s.hopInterval?.toString()), ('up', s.upMbps?.toString()), ('down', s.downMbps?.toString()), ('obfs', s.obfs), ('obfs-password', s.obfsPassword), ('insecure', o.stream.security.allowInsecure ? '1' : null), ('pinSHA256', o.stream.security.pinnedPeerCertSha256), ('fm', _json(o.stream.finalmask)), ...node.extra.entries.map((e) => (e.key, e.value))])}'
+            '${_query(node, [('sni', o.stream.security.serverName), ('fp', o.stream.security.fingerprint), ('alpn', _join(o.stream.security.alpn)), ('mport', s.hopPorts), ('mportHopInt', s.hopInterval?.toString()), ('up', s.upMbps?.toString()), ('down', s.downMbps?.toString()), ('obfs', s.obfs), ('obfs-password', s.obfsPassword), ('insecure', o.stream.security.allowInsecure ? '1' : null), ('pinSHA256', o.stream.security.pinnedPeerCertSha256), ('vcn', o.stream.security.verifyPeerCertByName), ('fm', _json(o.stream.finalmask))])}'
             '#$name',
       final WireguardSettings s =>
         'wireguard://${_enc(s.secretKey)}@${_hostPort(o)}/'
-            '${_query([('publickey', s.publicKey), ('presharedkey', s.preSharedKey), ('address', _join(s.addresses)), ('allowedIPs', _join(s.allowedIPs)), ('dns', _join(s.dns)), ('reserved', _join(s.reserved.map((r) => '$r').toList())), ('mtu', s.mtu?.toString()), ('keepalive', s.keepAlive?.toString()), ...node.extra.entries.map((e) => (e.key, e.value))])}'
+            '${_query(node, [('publickey', s.publicKey), ('presharedkey', s.preSharedKey), ('address', _join(s.addresses)), ('allowedIPs', _join(s.allowedIPs)), ('dns', _join(s.dns)), ('reserved', _join(s.reserved.map((r) => '$r').toList())), ('mtu', s.mtu?.toString()), ('keepalive', s.keepAlive?.toString())])}'
             '#$name',
       final SocksSettings s =>
         'socks://${_userPass(s.user, s.pass, base64: true)}${_hostPort(o)}'
-            '${_query(node.extra.entries.map((e) => (e.key, e.value)).toList())}'
+            '${_query(node, const [])}'
             '#$name',
       final HttpSettings s =>
         'http://${_userPass(s.user, s.pass, base64: false)}${_hostPort(o)}'
-            '${_query(node.extra.entries.map((e) => (e.key, e.value)).toList())}'
+            '${_query(node, const [])}'
             '#$name',
     };
   }
@@ -101,7 +101,7 @@ abstract final class LinkEncoder {
       'aid': '${s.alterId}',
       'scy': s.security,
       'net': st.network.linkName,
-      'type': type ?? 'none',
+      'type': ?type,
       'host': host ?? '',
       'path': path ?? '',
       if (st.network == TransportType.ws) ...{
@@ -116,6 +116,12 @@ abstract final class LinkEncoder {
       'pbk': ?sec.publicKey,
       'sid': ?sec.shortId,
       'spx': ?sec.spiderX,
+      'pqv': ?sec.mldsa65Verify,
+      'pcs': ?sec.pinnedPeerCertSha256,
+      'vcn': ?sec.verifyPeerCertByName,
+      'ech': ?sec.echConfigList,
+      'extra': ?st.xhttpExtra,
+      'fm': ?st.finalmask,
       ...node.extra,
     };
     return 'vmess://${TextCodecs.toBase64(Json.compact(json))}';
@@ -137,10 +143,7 @@ abstract final class LinkEncoder {
         : s.pluginOptions == null
         ? s.plugin
         : '${s.plugin};${s.pluginOptions}';
-    final query = _query([
-      ('plugin', plugin),
-      ...node.extra.entries.map((e) => (e.key, e.value)),
-    ]);
+    final query = _query(node, [('plugin', plugin)]);
     return 'ss://$userInfo@${_hostPort(o)}${query.isEmpty ? '' : '/$query'}#$name';
   }
 
@@ -166,13 +169,48 @@ abstract final class LinkEncoder {
       v == null ? null : Json.compact(v);
 
   /// `?k=v&…` из пар; пустые значения пропускаем, повторы ключей — тоже.
-  static String _query(List<(String, String?)> pairs) {
+  static String _query(LinkNode node, List<(String, String?)> pairs) {
     final seen = <String>{};
     final parts = <String>[];
     for (final (k, v) in pairs) {
       if (v == null || v.isEmpty || !seen.add(k.toLowerCase())) continue;
       parts.add('${_enc(k)}=${_enc(v)}');
     }
+    if (node.extra.isNotEmpty) {
+      parts.addAll(_extensions(node, seen));
+    }
     return parts.isEmpty ? '' : '?${parts.join('&')}';
+  }
+
+  /// Модель хранит последнее значение расширения. Если его не меняли,
+  /// возвращаем все повторы в исходном порядке, в том числе флаги без '='.
+  static Iterable<String> _extensions(LinkNode node, Set<String> seen) sync* {
+    final raw = node.rawSource.split('#').first;
+    final start = raw.indexOf('?');
+    final source = <(String, String)>[];
+    final last = <String, String>{};
+    if (start >= 0) {
+      for (final part in raw.substring(start + 1).split('&')) {
+        final eq = part.indexOf('=');
+        final key = TextCodecs.percentDecode(
+          eq < 0 ? part : part.substring(0, eq),
+        );
+        if (!node.extra.containsKey(key) || seen.contains(key.toLowerCase())) {
+          continue;
+        }
+        last[key] = eq < 0
+            ? ''
+            : TextCodecs.percentDecode(part.substring(eq + 1));
+        source.add((key, part));
+      }
+    }
+    for (final (key, part) in source) {
+      if (node.extra[key] == last[key]) yield part;
+    }
+    for (final e in node.extra.entries) {
+      if (last[e.key] != e.value && !seen.contains(e.key.toLowerCase())) {
+        yield '${_enc(e.key)}=${_enc(e.value)}';
+      }
+    }
   }
 }

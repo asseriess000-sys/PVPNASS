@@ -2,8 +2,11 @@ part of 'subscription_repository.dart';
 
 typedef _PreparedSubscription = ({
   List<ServerNodeRow> old,
+  List<ServerNodeRow> matched,
+  Map<String, String> renamedKeys,
   List<SubscriptionEntry> entries,
   String? follow,
+  Set<int> superseded,
 });
 
 enum AddressChangeIssue implements Exception {
@@ -216,7 +219,7 @@ final class SubscriptionAddressChange {
     SubscriptionResponse response,
   ) async {
     final prior = {
-      for (final item in prepared.old)
+      for (final item in prepared.matched)
         if (item.kind == NodeRows.kindServer) item.stableKey: item,
     };
     final next = <String, NodeEntry>{};

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
@@ -235,42 +236,54 @@ class _AccessState extends ConsumerState<_Access> with WidgetsBindingObserver {
                   child: Text(l.proxyDisable),
                 ),
               ] else ...[
-                GlassSwitch(
-                  key: const Key('native-hotspot'),
-                  title: Text(l.nativeHotspot),
-                  value: hotspot,
-                  onChanged: busy
-                      ? null
-                      : (v) => setState(() {
-                          hotspot = v;
-                          error = null;
-                          peer.clear();
-                          gateway.clear();
-                        }),
+                OptionHelp(
+                  title: l.nativeHotspot,
+                  message: l.nativeHotspotHint,
+                  child: GlassSwitch(
+                    key: const Key('native-hotspot'),
+                    title: Text(l.nativeHotspot),
+                    value: hotspot,
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() {
+                            hotspot = v;
+                            error = null;
+                            peer.clear();
+                            gateway.clear();
+                          }),
+                  ),
                 ),
                 if (hotspot) ...[
                   Text(l.nativeHotspotHint),
                   const SizedBox(height: 10),
-                  TextField(
-                    key: const Key('native-gateway'),
-                    controller: gateway,
-                    autocorrect: false,
-                    readOnly: busy,
-                    enableSuggestions: false,
-                    decoration: InputDecoration(labelText: l.nativeGateway),
+                  OptionHelp(
+                    title: l.nativeGateway,
+                    message: l.tipGateway,
+                    child: TextField(
+                      key: const Key('native-gateway'),
+                      controller: gateway,
+                      autocorrect: false,
+                      readOnly: busy,
+                      enableSuggestions: false,
+                      decoration: InputDecoration(labelText: l.nativeGateway),
+                    ),
                   ),
                   const SizedBox(height: 12),
                 ] else
                   Text(l.proxyWifi, style: title),
                 Text(l.proxyLimit),
-                TextField(
-                  key: const Key('native-peer'),
-                  controller: peer,
-                  autocorrect: false,
-                  readOnly: busy,
-                  enableSuggestions: false,
-                  keyboardType: TextInputType.text,
-                  decoration: InputDecoration(labelText: l.proxyPeer),
+                OptionHelp(
+                  title: l.proxyPeer,
+                  message: l.tipProxyPeer,
+                  child: TextField(
+                    key: const Key('native-peer'),
+                    controller: peer,
+                    autocorrect: false,
+                    readOnly: busy,
+                    enableSuggestions: false,
+                    keyboardType: TextInputType.text,
+                    decoration: InputDecoration(labelText: l.proxyPeer),
+                  ),
                 ),
                 OutlinedButton(
                   key: const Key('native-share'),

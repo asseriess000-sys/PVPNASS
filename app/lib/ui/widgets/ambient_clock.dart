@@ -1,6 +1,109 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+/// Один таймер для всей сцены. Статистика и таймер сеанса обновляют экран,
+/// но сами по себе не должны возобновлять анимацию фона.
+class DecorationActivity extends StatefulWidget {
+  const DecorationActivity({required this.child, super.key});
+
+  static const idleDelay = Duration(seconds: 5);
+  final Widget child;
+
+  static bool activeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Activity>()?.active ?? true;
+
+  @override
+  State<DecorationActivity> createState() => _DecorationActivityState();
+}
+
+class _DecorationActivityState extends State<DecorationActivity>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _active = true;
+  bool _disabled = false;
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_keyboard);
+    _foreground =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _active = _foreground;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disabled = MediaQuery.disableAnimationsOf(context);
+    if (_disabled == disabled && _timer != null) return;
+    _disabled = disabled;
+    _active = !_disabled && _foreground;
+    _schedule();
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    _timer = !_active
+        ? null
+        : Timer(DecorationActivity.idleDelay, () {
+            if (mounted) setState(() => _active = false);
+          });
+  }
+
+  bool _keyboard(KeyEvent event) {
+    if (event is KeyDownEvent) _wake();
+    return false;
+  }
+
+  void _wake([PointerEvent? event]) {
+    if (_disabled || !_foreground) return;
+    if (!_active) setState(() => _active = true);
+    _schedule();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      _wake();
+    } else {
+      _timer?.cancel();
+      if (_active) setState(() => _active = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    HardwareKeyboard.instance.removeHandler(_keyboard);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: _wake,
+    onPointerUp: _wake,
+    onPointerSignal: _wake,
+    onPointerPanZoomStart: _wake,
+    onPointerPanZoomEnd: _wake,
+    onPointerHover: _active ? null : _wake,
+    child: _Activity(active: _active, child: widget.child),
+  );
+}
+
+class _Activity extends InheritedWidget {
+  const _Activity({required this.active, required super.child});
+  final bool active;
+
+  @override
+  bool updateShouldNotify(_Activity oldWidget) => active != oldWidget.active;
+}
 
 /// Медленным декоративным эффектам не нужны все 120 кадров экрана.
 /// Время считаем по секундомеру, чтобы пропуск кадра не замедлял эффект.
@@ -15,9 +118,17 @@ class AmbientClock with WidgetsBindingObserver {
   Timer? _timer;
   bool _enabled = false;
 
-  void update(BuildContext context, {required bool active}) {
+  void update(
+    BuildContext context, {
+    required bool active,
+    bool keepProgress = false,
+  }) {
     final visible = TickerMode.valuesOf(context).enabled;
-    final enabled = visible && active;
+    final enabled =
+        visible &&
+        active &&
+        MediaQuery.maybeDisableAnimationsOf(context) != true &&
+        (keepProgress || DecorationActivity.activeOf(context));
     if (enabled == _enabled) return;
     _enabled = enabled;
     if (enabled) {

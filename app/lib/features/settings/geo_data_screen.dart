@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/settings/geo_data.dart';
 import 'package:pvpnass/domain/config/routing_geo_catalog.g.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/settings/about_panel.dart';
+import 'package:pvpnass/features/settings/geo_update_panel.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
@@ -21,7 +23,7 @@ class GeoDataTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return ListTile(
+    final tile = ListTile(
       key: const Key('geo-data'),
       leading: const Icon(Icons.public_outlined),
       title: Text(l.geoDataTitle),
@@ -31,6 +33,12 @@ class GeoDataTile extends StatelessWidget {
         context,
         MaterialPageRoute(builder: (_) => const GeoDataScreen()),
       ),
+    );
+    if (!Platform.isAndroid) return tile;
+    return OptionHelp(
+      title: l.geoDataTitle,
+      message: l.geoDataIntro,
+      child: tile,
     );
   }
 }
@@ -134,14 +142,19 @@ class _GeoDataScreenState extends State<GeoDataScreen> {
           reading.health == GeoHealth.failed ||
           reading.health == GeoHealth.mismatch,
     );
-    final total = files.fold<int>(0, (n, item) => n + item.database.bytes);
+    int expected(GeoItem item) =>
+        status[item]?.expectedBytes ?? item.database.bytes;
+    final total = files.fold<int>(0, (n, item) => n + expected(item));
     final read = files.fold<double>(
       0,
-      (n, item) => n + item.database.bytes * (status[item]?.fraction ?? 0),
+      (n, item) => n + expected(item) * (status[item]?.fraction ?? 0),
     );
     final progress = (read / total).clamp(0.0, 1.0);
     final supported =
-        Platform.isAndroid || Platform.isWindows || widget.check != null;
+        Platform.isAndroid ||
+        Platform.isWindows ||
+        Platform.isLinux ||
+        widget.check != null;
     final date = MaterialLocalizations.of(context)
         .formatCompactDate(DateTime.parse(geoCoreVerified));
     return _GeoPage(
@@ -184,7 +197,13 @@ class _GeoDataScreenState extends State<GeoDataScreen> {
               children: [
                 Text(l.geoDataStatus, style: theme.textTheme.titleMedium),
                 const SizedBox(height: 6),
-                Text(supported ? l.geoDataCheckHint : l.geoDataEmpty),
+                Text(
+                  android
+                      ? l.geoOnlineCheckHint
+                      : supported
+                      ? l.geoDataCheckHint
+                      : l.geoDataEmpty,
+                ),
                 const SizedBox(height: 12),
                 if (running) ...[
                   LinearProgressIndicator(value: progress),
@@ -239,12 +258,26 @@ class _GeoDataScreenState extends State<GeoDataScreen> {
             child: ListTile(
               key: const Key('geo-updates'),
               title: Text(l.geoDataUpdates),
-              subtitle: Text(l.geoDataUpdatesHint),
+              subtitle: Text(android ? l.geoOnlineHint : l.geoDataUpdatesHint),
               trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.push<void>(
-                context,
-                MaterialPageRoute(builder: (_) => const _GeoUpdates()),
-              ),
+              onTap: android && (running || stopping)
+                  ? null
+                  : () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => _GeoUpdates(
+                          android: android,
+                          onChanged: () {
+                            if (mounted) {
+                              setState(() {
+                                status.clear();
+                                stopped = false;
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ),
             ),
           ),
         ],
@@ -280,7 +313,7 @@ class _GeoRow extends StatelessWidget {
       ),
       GeoHealth.failed => (l.geoDataFailed, Icons.error_outline_rounded, true),
       GeoHealth.mismatch => (
-        l.geoDataInvalid,
+        current?.tag == null ? l.geoDataInvalid : l.geoOnlineMismatch,
         Icons.warning_amber_rounded,
         true,
       ),
@@ -299,7 +332,12 @@ class _GeoRow extends StatelessWidget {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l.geoDataSize(number.format(db.bytes))),
+          if (current?.tag case final tag?)
+            Text(geoVersionLabel(tag, l.localeName)),
+          if (!item.runtime || current != null)
+            Text(
+              l.geoDataSize(number.format(current?.expectedBytes ?? db.bytes)),
+            ),
           if (!item.runtime) Text(l.geoDataCount(count)),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -319,10 +357,16 @@ class _GeoRow extends StatelessWidget {
       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
       childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       children: [
-        Text(l.geoDataExpected, style: theme.textTheme.labelLarge),
-        // Позиция прокрутки текста и состояние раскрытия строки должны
-        // попадать в разные ячейки PageStorage.
-        SelectableText(db.sha, key: const PageStorageKey('expected-sha')),
+        if (!item.runtime || current != null) ...[
+          Text(l.geoDataExpected, style: theme.textTheme.labelLarge),
+          // Позиция прокрутки текста и состояние раскрытия строки должны
+          // попадать в разные ячейки PageStorage.
+          SelectableText(
+            current?.expectedSha ?? db.sha,
+            key: const PageStorageKey('expected-sha'),
+          ),
+        ] else
+          Text(l.geoDataCheckHint),
         if (current != null &&
             (current.health == GeoHealth.valid ||
                 current.health == GeoHealth.mismatch)) ...[
@@ -339,20 +383,40 @@ class _GeoRow extends StatelessWidget {
 }
 
 class _GeoUpdates extends StatelessWidget {
-  const _GeoUpdates();
+  const _GeoUpdates({required this.android, required this.onChanged});
+  final bool android;
+  final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    if (!android) {
+      return _GeoPage(
+        title: l.geoDataUpdates,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(l.geoDataHelp),
+            const SizedBox(height: 12),
+            const Frost(child: UpdatePanel()),
+          ],
+        ),
+      );
+    }
     return _GeoPage(
       title: l.geoDataUpdates,
-      child: ListView(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        children: [
-          Text(l.geoDataHelp),
-          const SizedBox(height: 12),
-          const Frost(child: UpdatePanel()),
-        ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            GeoUpdatePanel(onChanged: onChanged),
+            const SizedBox(height: 20),
+            Text(l.geoOnlineApp),
+            const SizedBox(height: 12),
+            const Frost(child: UpdatePanel()),
+          ],
+        ),
       ),
     );
   }

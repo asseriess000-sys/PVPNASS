@@ -26,16 +26,55 @@ enum GeoHealth { reading, valid, mismatch, failed, pending }
 typedef GeoItem = ({GeoDatabase database, bool runtime});
 
 final class GeoReading {
-  const GeoReading(this.item, this.health, {this.bytes = 0, this.sha});
+  const GeoReading(
+    this.item,
+    this.health, {
+    this.bytes = 0,
+    this.sha,
+    this.tag,
+    this.release,
+  });
 
   final GeoItem item;
   final GeoHealth health;
   final int bytes;
   final String? sha;
+  final String? tag;
+  final ({int bytes, String sha})? release;
+  int get expectedBytes => release?.bytes ?? item.database.bytes;
+  String get expectedSha => release?.sha ?? item.database.sha;
 
-  double get fraction => health == GeoHealth.reading
-      ? (bytes / item.database.bytes).clamp(0, 1)
-      : 1;
+  double get fraction =>
+      health == GeoHealth.reading ? (bytes / expectedBytes).clamp(0, 1) : 1;
+}
+
+// Версии XTLS — отметки UTC вида YYYYMMDDhhmmss. DateTime сам
+// переносит неверные дни и месяцы, поэтому сверяем все части отдельно.
+DateTime? geoReleaseDate(Object? tag) {
+  if (tag is! String || !RegExp(r'^[0-9]{14}$').hasMatch(tag)) return null;
+  final parts = [
+    int.parse(tag.substring(0, 4)),
+    for (var i = 4; i < 14; i += 2) int.parse(tag.substring(i, i + 2)),
+  ];
+  final date = DateTime.utc(
+    parts[0],
+    parts[1],
+    parts[2],
+    parts[3],
+    parts[4],
+    parts[5],
+  );
+  return date.year >= 2026 &&
+          listEquals(parts, [
+            date.year,
+            date.month,
+            date.day,
+            date.hour,
+            date.minute,
+            date.second,
+          ])
+      ? date
+      : null;
 }
 
 abstract final class GeoData {
@@ -50,6 +89,7 @@ abstract final class GeoData {
   /// запуска на Android не считается ни повреждением, ни успешной проверкой.
   static Stream<GeoReading> check() {
     if (Platform.isAndroid) return android(_events.receiveBroadcastStream());
+    if (Platform.isLinux) return desktop(Directory('/usr/lib/pvpnass'));
     if (Platform.isWindows) {
       return desktop(
         Directory(p.join(p.dirname(Platform.resolvedExecutable), 'core')),
@@ -94,6 +134,9 @@ abstract final class GeoData {
     final expected = items(android: android);
     var index = 0;
     var read = 0;
+    String? pair;
+    var startedPair = false;
+    (String?, int, String)? fileExpected;
     try {
       await for (final event in events.timeout(const Duration(seconds: 30))) {
         final item = expected[index];
@@ -106,26 +149,69 @@ abstract final class GeoData {
         }
         final bytes = event['bytes']! as int;
         final sha = event['sha'];
+        final tag = event['tag'];
+        final expectedBytes = event['expectedBytes'] ?? db.bytes;
+        final expectedSha = event['expectedSha'] ?? db.sha;
+        // Реквизиты загруженной версии допустимы только для рабочих копий.
+        // Встроенную пару по-прежнему сверяем с закреплёнными значениями.
+        if (tag != null ||
+            event['expectedBytes'] != null ||
+            event['expectedSha'] != null) {
+          if (!android ||
+              !item.runtime ||
+              geoReleaseDate(tag) == null ||
+              event['expectedBytes'] == null ||
+              event['expectedSha'] == null ||
+              event['state'] == 'pending') {
+            throw const FormatException();
+          }
+        }
+        if (expectedBytes is! int ||
+            expectedBytes < 1 ||
+            expectedBytes > 24 * 1024 * 1024 ||
+            expectedSha is! String ||
+            !_hash.hasMatch(expectedSha)) {
+          throw const FormatException();
+        }
+        final version = tag as String?;
+        if (item.runtime) {
+          if (startedPair && pair != version) throw const FormatException();
+          pair = version;
+          startedPair = true;
+        }
+        final metadata = (version, expectedBytes, expectedSha);
+        if (fileExpected != null && metadata != fileExpected) {
+          throw const FormatException();
+        }
+        fileExpected = metadata;
+        GeoReading result(GeoHealth state, {int bytes = 0, String? sha}) =>
+            GeoReading(
+              item,
+              state,
+              bytes: bytes,
+              sha: sha,
+              tag: version,
+              release: (bytes: expectedBytes, sha: expectedSha),
+            );
         if (bytes < 0 || bytes > 64 * 1024 * 1024) {
           throw const FormatException();
         }
         final GeoReading value;
         switch (event['state']) {
           case 'pending' when item.runtime && bytes == 0 && read == 0:
-            value = GeoReading(item, GeoHealth.pending);
+            value = result(GeoHealth.pending);
           case 'failed':
-            value = GeoReading(item, GeoHealth.failed);
-          case 'size' when bytes != db.bytes:
-            value = GeoReading(item, GeoHealth.mismatch, bytes: bytes);
+            value = result(GeoHealth.failed);
+          case 'size' when bytes != expectedBytes:
+            value = result(GeoHealth.mismatch, bytes: bytes);
           case 'reading' when bytes >= read:
             read = bytes;
-            yield GeoReading(item, GeoHealth.reading, bytes: bytes);
+            yield result(GeoHealth.reading, bytes: bytes);
             continue;
           case 'complete'
               when bytes >= read && sha is String && _hash.hasMatch(sha):
-            value = GeoReading(
-              item,
-              bytes == db.bytes && sha == db.sha
+            value = result(
+              bytes == expectedBytes && sha == expectedSha
                   ? GeoHealth.valid
                   : GeoHealth.mismatch,
               bytes: bytes,
@@ -136,6 +222,7 @@ abstract final class GeoData {
         }
         index++;
         read = 0;
+        fileExpected = null;
         yield value;
         if (index == expected.length) return;
       }

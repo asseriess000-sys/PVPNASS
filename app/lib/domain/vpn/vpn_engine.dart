@@ -12,6 +12,16 @@ enum VpnError {
   cleanupFailed,
   unsupportedProfile,
   sampleNode,
+  tunUnavailable,
+  networkConflict,
+  dnsUnavailable,
+  networkUnavailable,
+  coreRestarting,
+  trafficBlocked,
+  switchUnconfirmed,
+  selectionChanged,
+  permissionRevoked,
+  otherVpn,
 }
 
 /// Один снимок связывает показания со своим сервером, даже если экран переоткрыли.
@@ -67,4 +77,15 @@ abstract interface class ManagedSwitchEngine implements VpnEngine {
   Future<VpnError?> validateSwitch(int nodeId);
   void disconnectForSwitch();
   void connectForSwitch(int nodeId, int stopEpoch);
+}
+
+/// Движок умеет сменить сервер, сохранив системный TUN. По завершении
+/// current уже отражает подтверждённое состояние. Ошибка при работающем
+/// прежнем сервере означает, что он остался активным.
+abstract interface class LiveSwitchEngine implements ManagedSwitchEngine {
+  Future<VpnError?> switchWhileConnected(
+    int id,
+    int epoch, {
+    required bool restore,
+  });
 }

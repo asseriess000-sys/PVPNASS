@@ -49,23 +49,30 @@ class AppDatabase extends _$AppDatabase {
     // каждый шаг работает со «снимком» своей версии схемы, поэтому шаг 1→2
     // не сломается, когда таблицы изменятся ещё раз в схеме 3.
     // Пользователь мог пропустить несколько версий — шаги выполнятся по очереди.
-    onUpgrade: stepByStep(
-      from1To2: (m, schema) async {
-        // Схема 2 (Этап 2): разделители в списке серверов и новые сведения
-        // о подписке. Только добавление колонок — старые данные не трогаем.
-        await m.addColumn(schema.serverNodes, schema.serverNodes.kind);
-        await m.addColumn(
-          schema.subscriptions,
-          schema.subscriptions.nameIsCustom,
-        );
-        await m.addColumn(
-          schema.subscriptions,
-          schema.subscriptions.lastAttemptAt,
-        );
-        await m.addColumn(schema.subscriptions, schema.subscriptions.refillAt);
-      },
-      from2To3: (m, schema) =>
-          m.addColumn(schema.serverNodes, schema.serverNodes.providerJson),
+    // В Drift каждый шаг также меняет PRAGMA user_version. Откатываем
+    // их вместе, иначе при сбое на 2→3 у базы со схемой 1 уже будут поля 2.
+    onUpgrade: (migrator, from, to) => transaction(
+      () => stepByStep(
+        from1To2: (m, schema) async {
+          // Схема 2 (Этап 2): разделители в списке серверов и новые сведения
+          // о подписке. Только добавление колонок — старые данные не трогаем.
+          await m.addColumn(schema.serverNodes, schema.serverNodes.kind);
+          await m.addColumn(
+            schema.subscriptions,
+            schema.subscriptions.nameIsCustom,
+          );
+          await m.addColumn(
+            schema.subscriptions,
+            schema.subscriptions.lastAttemptAt,
+          );
+          await m.addColumn(
+            schema.subscriptions,
+            schema.subscriptions.refillAt,
+          );
+        },
+        from2To3: (m, schema) =>
+            m.addColumn(schema.serverNodes, schema.serverNodes.providerJson),
+      )(migrator, from, to),
     ),
     beforeOpen: (details) async {
       // В SQLite внешние ключи по умолчанию ВЫКЛЮЧЕНЫ — без этого

@@ -1,0 +1,5 @@
+HTTP/2 200
+content-type: text/plain; charset=utf-8
+x-hwid-active: true
+x-hwid-limit: true
+x-hwid-not-supported: true

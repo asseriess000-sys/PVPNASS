@@ -47,26 +47,45 @@ String _routingConfirm(
 class RoutingImportScreen extends ConsumerStatefulWidget {
   const RoutingImportScreen({
     this.initial,
+    this.stillCurrent,
     this.files = const RoutingImportFiles(),
     super.key,
   });
   final String? initial;
+  final Future<bool> Function()? stillCurrent;
   final RoutingImportFiles files;
 
   @override
   ConsumerState<RoutingImportScreen> createState() => _RoutingImportState();
 }
 
-class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
+String _dnsReview(AppLocalizations l, AndroidDnsImport dns) => [
+  if (dns.remote case final value?) '${l.vpnDns} · $value',
+  if (dns.direct case final value?) '${l.directDns} · $value',
+  if (dns.hosts.isNotEmpty) l.androidDnsHosts,
+  for (final entry in dns.hosts.entries) '${entry.key}   ${entry.value}',
+  if (dns.fake case final enabled?)
+    '${l.androidDnsFake} · ${enabled ? l.previewOn : l.previewOff}',
+  if (dns.fake == true) l.androidDnsFakeHint,
+].join('\n');
+
+class _RoutingImportState extends ConsumerState<RoutingImportScreen>
+    with WidgetsBindingObserver {
   final input = TextEditingController();
   RoutingPlan? plan;
+  RoutingRequest? request;
+  RoutingSource? remote;
+  RoutingBinding? assigned;
+  int? hours;
   bool replacing = false;
+  bool useDns = false;
   String? error;
   bool busy = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final initial = widget.initial;
     if (initial != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -77,13 +96,167 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    request?.cancel();
     input.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) request?.cancel();
+  }
+
+  Future<void> _verifyProposal(RoutingSource source) async {
+    final check = widget.stillCurrent;
+    if (check == null ||
+        RoutingSource.parse(widget.initial ?? '')?.uri != source.uri) {
+      return;
+    }
+    if (!await check()) throw RoutingImportIssue.outdated;
+  }
+
+  Future<RoutingImport?> download(
+    RoutingSource source,
+    RoutingBinding? feed,
+  ) async {
+    final l = AppLocalizations.of(context);
+    final engine = ref.read(vpnEngineProvider);
+    input.clear();
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (!ref.read(routingOnlineProvider)) throw RoutingImportIssue.unsupported;
+    if (!routingMayConnect(engine.current)) {
+      setState(() => error = l.routingSourceBlocked);
+      return null;
+    }
+    final approved = await _confirm(
+      context,
+      l.routingSourceAsk(source.uri.host),
+      l.routingSourceNotice,
+      l.routingSourceDownload,
+    );
+    if (!mounted || !approved) return null;
+    await _verifyProposal(source);
+    if (!mounted) return null;
+    if (feed != null &&
+        (await ref.read(routingFeedsProvider).source(feed)).uri != source.uri) {
+      throw RoutingImportIssue.outdated;
+    }
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return null;
+    if (!routingMayConnect(engine.current)) {
+      setState(() => error = l.routingSourceBlocked);
+      return null;
+    }
+    final current = ref.read(routingRequestProvider)();
+    setState(() => request = current);
+    final changes = engine.changes.listen((session) {
+      if (!routingMayConnect(session)) current.cancel();
+    }, onError: (Object _) => current.cancel());
+    try {
+      final result = await current.load(source);
+      if (mounted && !current.cancelled) await _verifyProposal(source);
+      if (!mounted || current.cancelled || !routingMayConnect(engine.current)) {
+        return null;
+      }
+      if (feed != null &&
+          result.name?.toLowerCase() != feed.name.toLowerCase()) {
+        throw RoutingImportIssue.outdated;
+      }
+      return result;
+    } on RoutingImportIssue catch (issue) {
+      if (current.cancelled && issue != RoutingImportIssue.storage) return null;
+      if (issue != RoutingImportIssue.storage) rethrow;
+      if (mounted) setState(() => error = l.routingSourceFailed);
+      return null;
+    } on Object {
+      if (mounted && !current.cancelled) {
+        setState(() => error = l.routingSourceFailed);
+      }
+      return null;
+    } finally {
+      unawaited(changes.cancel());
+      if (mounted) setState(() => request = null);
+    }
+  }
+
+  Future<void> background(RoutingBinding feed) async {
+    if (busy) return;
+    final l = AppLocalizations.of(context);
+    final feeds = ref.read(routingFeedsProvider);
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      RoutingSource? approved;
+      if (!feed.background) {
+        approved = await feeds.source(feed);
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+        final confirmed = await _confirm(
+          context,
+          l.routingBackground,
+          [
+            l.routingBackgroundConsent(
+              approved.uri.host,
+              l.intervalHours(feed.hours),
+            ),
+            l.routingBackgroundHelp,
+          ].join('\n\n'),
+          l.fallbackAllow,
+        );
+        if (!confirmed ||
+            !mounted ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+      }
+      await feeds.background(
+        feed,
+        approved: approved,
+        schedule: RoutingJobs.schedule,
+      );
+    } on RoutingImportIssue catch (issue) {
+      if (mounted) {
+        setState(
+          () => error = issue == RoutingImportIssue.outdated
+              ? l.selOutdated
+              : l.routingBackgroundFailed,
+        );
+      }
+    } on Object {
+      if (mounted) setState(() => error = l.storageFailed);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> unlink(RoutingBinding feed) async {
+    if (busy) return;
+    final l = AppLocalizations.of(context);
+    final confirmed = await _confirm(
+      context,
+      l.routingSourceRemove,
+      l.routingSourceKeep(feed.name),
+      l.routingSourceRemove,
+    );
+    if (!confirmed || !mounted || busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await ref.read(routingFeedsProvider).remove(feed);
+    } on Object {
+      if (mounted) setState(() => error = l.storageFailed);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> review(
     Future<String?> Function() getInput, {
     bool clipboard = false,
+    RoutingBinding? feed,
   }) async {
     if (busy) return;
     final l = AppLocalizations.of(context);
@@ -101,21 +274,35 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
         );
         return;
       }
-      final parsed = await RoutingImport.parseAsync(source);
-      if (!mounted) return;
+      final address = RoutingSource.parse(source);
+      final parsed = address == null
+          ? await RoutingImport.parseAsync(source)
+          : await download(address, feed);
+      if (!mounted || parsed == null) return;
+      final db = ref.read(appDatabaseProvider);
       final preview = await RoutingPlan.preview(
-        ref.read(appDatabaseProvider),
+        db,
         parsed,
         defaultName: l.routingImportDefault,
         beforeName: l.routingImportPrevious,
         label: (action, i) => '$i. ${_actionLabel(l, action)}',
       );
+      final previous = address == null
+          ? null
+          : (await RoutingBindings.all(db))[preview.update?.name];
+      if (feed != null && previous?.id != feed.id) {
+        throw RoutingImportIssue.outdated;
+      }
       if (!mounted) return;
       FocusManager.instance.primaryFocus?.unfocus();
       input.clear();
       setState(() {
         plan = preview;
-        replacing = preview.update?.unchanged ?? false;
+        useDns = false;
+        remote = address;
+        hours = feed?.hours;
+        assigned = previous;
+        replacing = feed != null || (preview.update?.unchanged ?? false);
       });
     } on RoutingImportIssue catch (issue) {
       if (mounted) setState(() => error = _routeError(l, issue));
@@ -135,6 +322,12 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
     final l = AppLocalizations.of(context);
     final match = replacing ? review.update : null;
     final name = match?.name ?? review.name;
+    final address = remote;
+    final interval = name.toLowerCase() == review.source.name?.toLowerCase()
+        ? hours
+        : null;
+    final android = ref.read(routingOnlineProvider);
+    final applyDns = android && apply ? useDns : null;
     final preserve = match == null ? review.previousName : match.previousName;
     final confirmed = await _confirm(
       context,
@@ -144,6 +337,10 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
           ? l.selOverwrite
           : l.routingImportSaveTitle,
       [
+        if (address != null && interval != null)
+          l.routingSourceConsent(address.uri.host, l.intervalHours(interval)),
+        if (assigned != null && match != null && interval == null)
+          l.routingSourceKeep(name),
         if (match != null && !match.unchanged) ...[
           l.routeUpdateNotice(name),
           if (match.affected > 0)
@@ -151,6 +348,11 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
         ],
         if (apply) ...[
           _routingConfirm(l, review.source.policy, review.revision),
+          if (applyDns == true) ...[
+            l.androidDnsConsent,
+            _dnsReview(l, review.source.androidDns!),
+          ] else if (android && review.hadImportedDns)
+            l.androidDnsRevoke,
           if (preserve != null) l.routingImportPreserve(preserve),
         ] else if (match != null) ...[
           if (review.source.policy.direct) l.routingImportBypass,
@@ -166,16 +368,46 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
       busy = true;
     });
     try {
-      await review.save(
-        ref.read(appDatabaseProvider),
-        apply: apply,
-        replace: match != null,
-        invalidateProfile: () async {
-          if (Platform.isAndroid) {
-            await AndroidVpnEngine.channel.invokeMethod<void>('clearProfile');
+      Future<void> invalidate() async {
+        if (Platform.isAndroid) {
+          await AndroidVpnEngine.channel.invokeMethod<void>('clearProfile');
+        }
+      }
+
+      if (address != null) await _verifyProposal(address);
+      if (!mounted) return;
+      final db = ref.read(appDatabaseProvider);
+      if (address != null && interval != null) {
+        await ref
+            .read(routingFeedsProvider)
+            .save(
+              review,
+              address,
+              hours: interval,
+              expected: assigned,
+              apply: apply,
+              applyAndroidDns: applyDns,
+              replace: match != null,
+              invalidateProfile: invalidate,
+              now: DateTime.now(),
+            );
+      } else {
+        await db.transaction(() async {
+          if (assigned != null && match != null) {
+            if ((await RoutingBindings.all(db))[name]?.id != assigned?.id) {
+              throw RoutingImportIssue.outdated;
+            }
+            await RoutingBindings.detach(db, name: name);
           }
-        },
-      );
+          await review.save(
+            db,
+            apply: apply,
+            applyAndroidDns: applyDns,
+            replace: match != null,
+            invalidateProfile: invalidate,
+          );
+        });
+      }
       if (mounted) Navigator.pop(context, apply);
     } on RoutingImportIssue catch (issue) {
       if (mounted) setState(() => error = _routeError(l, issue));
@@ -190,10 +422,21 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final review = plan;
+    final online = ref.watch(routingOnlineProvider);
+    final hint = online
+        ? '${l.routingImportHint}\n${l.routingSourceHint}'
+        : l.routingImportHint;
     final match = replacing ? review?.update : null;
     final preserve = match == null ? review?.previousName : match.previousName;
     final canSave = match?.canStore ?? review?.canStore ?? false;
     final canApply = match?.canApply ?? review?.canApply ?? false;
+    final skipped = [
+      for (final key in review?.source.ignored ?? const <String>[])
+        if (!online ||
+            !useDns ||
+            !AndroidDnsImport.fields.contains(key.toLowerCase()))
+          key,
+    ];
     final issue = error == null
         ? null
         : Semantics(
@@ -216,9 +459,18 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
         ),
         body: _ProfileList(
           children: [
-            if (busy) const LinearProgressIndicator(),
+            if (busy && ModalRoute.of(context)?.isCurrent == true)
+              const LinearProgressIndicator(),
+            if (request case final active?)
+              TextButton(
+                key: const Key('routing-source-cancel'),
+                onPressed: active.cancel,
+                child: Text(
+                  MaterialLocalizations.of(context).cancelButtonLabel,
+                ),
+              ),
             if (review == null) ...[
-              Text(l.routingImportHint),
+              Text(hint),
               const SizedBox(height: 12),
               _RuleSurface(
                 child: Padding(
@@ -226,19 +478,24 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      TextField(
-                        key: const Key('routing-input'),
-                        controller: input,
-                        enabled: !busy,
-                        minLines: 3,
-                        maxLines: 7,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        keyboardType: TextInputType.multiline,
-                        smartDashesType: SmartDashesType.disabled,
-                        smartQuotesType: SmartQuotesType.disabled,
-                        decoration: InputDecoration(
-                          labelText: l.routingImportInput,
+                      OptionHelp(
+                        title: l.routingImportInput,
+                        message: hint,
+                        child: TextField(
+                          key: const Key('routing-input'),
+                          controller: input,
+                          enabled: !busy,
+                          minLines: 3,
+                          maxLines: 7,
+                          autocorrect: false,
+                          enableIMEPersonalizedLearning: false,
+                          enableSuggestions: false,
+                          keyboardType: TextInputType.multiline,
+                          smartDashesType: SmartDashesType.disabled,
+                          smartQuotesType: SmartQuotesType.disabled,
+                          decoration: InputDecoration(
+                            labelText: l.routingImportInput,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -282,6 +539,18 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
                     : () => this.review(() async => input.text),
                 child: Text(l.previewAction),
               ),
+              if (online)
+                _RoutingSources(
+                  busy: busy,
+                  onBackground: background,
+                  onRemove: unlink,
+                  onRefresh: (feed) => this.review(
+                    () async =>
+                        (await ref.read(routingFeedsProvider).source(feed)).uri
+                            .toString(),
+                    feed: feed,
+                  ),
+                ),
             ] else ...[
               if (review.update case final found?)
                 _RuleSurface(
@@ -290,8 +559,9 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          l.routeUpdateChoice(found.name),
+                        OptionHelpLabel(
+                          title: l.routeUpdateChoice(found.name),
+                          message: l.tipRouteUpdate,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         Wrap(
@@ -379,6 +649,16 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
                     ),
                   ),
                 ),
+              if (remote case final address?)
+                _RoutingSourceControls(
+                  source: address,
+                  busy: busy,
+                  named:
+                      (match?.name ?? review.name).toLowerCase() ==
+                      review.source.name?.toLowerCase(),
+                  hours: hours,
+                  changed: (value) => setState(() => hours = value),
+                ),
               if (match == null)
                 Text(
                   l.routingImportReviewName(review.name),
@@ -395,13 +675,40 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
                 policy: review.source.policy,
               ),
               if (preserve != null) Text(l.routingImportPreserve(preserve)),
-              if (review.source.ignored.isNotEmpty)
+              if (online && review.source.androidDns != null)
                 _RuleSurface(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
-                    child: Text(
-                      l.routingImportIgnored(review.source.ignored.join(', ')),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        OptionHelp(
+                          title: l.androidDnsApprove,
+                          message: l.androidDnsOnlyApply,
+                          child: GlassSwitch(
+                            key: const Key('routing-import-dns'),
+                            title: Text(l.androidDnsApprove),
+                            value: useDns,
+                            onChanged: busy || !canApply
+                                ? null
+                                : (value) => setState(() => useDns = value),
+                          ),
+                        ),
+                        Text(l.androidDnsOnlyApply),
+                        if (useDns) ...[
+                          const SizedBox(height: 8),
+                          Text(l.androidDnsLocalHint),
+                          Text(_dnsReview(l, review.source.androidDns!)),
+                        ],
+                      ],
                     ),
+                  ),
+                ),
+              if (skipped.isNotEmpty)
+                _RuleSurface(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Text(l.routingImportIgnored(skipped.join(', '))),
                   ),
                 ),
               if (review.source.hasGeo) Text(l.routingImportGeo),
@@ -441,7 +748,7 @@ class _RoutingImportState extends ConsumerState<RoutingImportScreen> {
               if (match?.unchanged != true)
                 OutlinedButton(
                   key: const Key('routing-store'),
-                  onPressed: busy || !canSave
+                  onPressed: busy || !canSave || useDns
                       ? null
                       : () => save(review, apply: false),
                   child: Text(

@@ -66,11 +66,7 @@ class _StudioHomePreviewState extends ConsumerState<StudioHomePreview> {
     final rates =
         on && ref.watch(optionProvider('ui.showSpeed')).value != 'off';
     final statusColor = on
-        ? studioColor(
-            style,
-            'statusColor',
-            studioColor(style, 'onColor', colors.secondary),
-          )
+        ? studioStatusColor(style, colors)
         : colors.onSurfaceVariant;
     final timer = FittedBox(
       fit: BoxFit.scaleDown,
@@ -90,7 +86,7 @@ class _StudioHomePreviewState extends ConsumerState<StudioHomePreview> {
           Icon(
             on ? Icons.check_circle : Icons.info,
             size: 16,
-            color: on ? statusColor : const Color(0xfffedd55),
+            color: on ? statusColor : colors.secondary,
           ),
           const SizedBox(width: 7),
         ],

@@ -3,6 +3,7 @@ import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/private_display.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -52,18 +53,22 @@ class _FallbackAddressTileState extends State<FallbackAddressTile> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return ListTile(
-      key: const Key('subscription-fallback'),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-      leading: Icon(
-        Icons.alt_route_rounded,
-        size: 21,
-        color: Theme.of(context).colorScheme.secondary,
+    return OptionHelp(
+      title: l.fallbackTitle,
+      message: l.tipFallback,
+      child: ListTile(
+        key: const Key('subscription-fallback'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+        leading: Icon(
+          Icons.alt_route_rounded,
+          size: 21,
+          color: Theme.of(context).colorScheme.secondary,
+        ),
+        title: Text(l.fallbackTitle),
+        subtitle: Text(l.fallbackTile),
+        trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+        onTap: widget.enabled && !busy ? open : null,
       ),
-      title: Text(l.fallbackTitle),
-      subtitle: Text(l.fallbackTile),
-      trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-      onTap: widget.enabled && !busy ? open : null,
     );
   }
 }
@@ -90,6 +95,54 @@ class _FallbackEditorState extends State<_FallbackEditor> {
     super.dispose();
   }
 
+  Future<bool> confirmHost(String source, String destination) async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+    FocusScope.of(context).unfocus();
+    final l = AppLocalizations.of(context);
+    final allow = await showPrivateDialog<bool>(
+      context: context,
+      builder: (ctx) => SurfaceAlert(
+        title: Text(l.fallbackApproveTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (label, host) in [
+              (l.fallbackHost, source),
+              (l.fallbackOtherHost, destination),
+            ]) ...[
+              Text(label, style: Theme.of(ctx).textTheme.labelLarge),
+              Text(
+                host,
+                textDirection: TextDirection.ltr,
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+            ],
+            Text(l.fallbackApproveText),
+            const SizedBox(height: 8),
+            Text(l.fallbackApprovePrivacy),
+          ],
+        ),
+        actions: [
+          TextButton(
+            key: const Key('fallback-decline'),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
+          ),
+          FilledButton(
+            key: const Key('fallback-approve'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l.fallbackAllow),
+          ),
+        ],
+      ),
+    );
+    return allow == true &&
+        mounted &&
+        ModalRoute.of(context)?.isCurrent == true;
+  }
+
   Future<void> save() async {
     if (busy || choice == null) return;
     final l = AppLocalizations.of(context);
@@ -99,16 +152,20 @@ class _FallbackEditorState extends State<_FallbackEditor> {
         widget.source,
         address: choice == FallbackMode.manual ? input.text : null,
         disable: choice == FallbackMode.disabled,
+        confirmHost: confirmHost,
       );
       if (mounted) Navigator.pop(context, true);
     } on Object catch (failure) {
       if (!mounted) return;
       setState(() {
-        error =
-            failure is SubscriptionFailure &&
-                failure.code == SubscriptionFailureCode.invalidUrl
-            ? l.fallbackInvalid
-            : l.storageFailed;
+        error = switch (failure) {
+          SubscriptionFailure(code: SubscriptionFailureCode.cancelled) => null,
+          SubscriptionFailure(code: SubscriptionFailureCode.invalidUrl) =>
+            widget.status.android
+                ? l.fallbackAndroidInvalid
+                : l.fallbackInvalid,
+          _ => l.storageFailed,
+        };
         busy = false;
       });
     }
@@ -122,7 +179,7 @@ class _FallbackEditorState extends State<_FallbackEditor> {
     return PopScope(
       canPop: !busy,
       child: SurfaceAlert(
-        title: Text(l.fallbackTitle),
+        title: OptionHelpLabel(title: l.fallbackTitle, message: l.tipFallback),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -130,6 +187,15 @@ class _FallbackEditorState extends State<_FallbackEditor> {
             if (status.domain case final host?) ...[
               Text(l.fallbackHost, style: theme.textTheme.labelLarge),
               Text(host, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 8),
+            ],
+            if (status.otherDomain case final other?) ...[
+              Text(l.fallbackOtherHost, style: theme.textTheme.labelLarge),
+              Text(
+                other,
+                textDirection: TextDirection.ltr,
+                style: theme.textTheme.titleMedium,
+              ),
               const SizedBox(height: 8),
             ],
             Text(switch (status.mode) {
@@ -141,7 +207,10 @@ class _FallbackEditorState extends State<_FallbackEditor> {
             }),
             if (status.domain != null) ...[
               const SizedBox(height: 10),
-              Text(l.fallbackScope, style: theme.textTheme.bodySmall),
+              Text(
+                status.android ? l.fallbackAndroidScope : l.fallbackScope,
+                style: theme.textTheme.bodySmall,
+              ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 6,

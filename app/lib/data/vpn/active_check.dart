@@ -109,7 +109,7 @@ class ActiveCheck {
       issue = CheckIssue.invalid;
       return null;
     } on IOException {
-      issue = CheckIssue.noReply;
+      issue = valid() ? CheckIssue.noReply : CheckIssue.inactive;
       return null;
     } on Object {
       return null;
@@ -132,11 +132,7 @@ class ActiveCheck {
       return null;
     }
     final client = (createClient?.call() ?? HttpClient())
-      ..connectionTimeout = timeout
-      ..autoUncompress = false
-      ..userAgent = null
       ..findProxy = (_) => 'PROXY ${proxy.host}:${proxy.port}';
-    _client = client;
     if (proxy.user != null) {
       client.addProxyCredentials(
         proxy.host,
@@ -145,6 +141,19 @@ class ActiveCheck {
         HttpClientBasicCredentials(proxy.user!, proxy.password ?? ''),
       );
     }
+    return await _request(client, target, service, timeout);
+  }
+
+  Future<int?> _request(
+    HttpClient client,
+    Uri target,
+    String service,
+    Duration timeout,
+  ) async {
+    _client = client
+      ..connectionTimeout = timeout
+      ..autoUncompress = false
+      ..userAgent = null;
     Future<int?> once() async {
       final elapsed = Stopwatch()..start();
       final request = await client.getUrl(target);

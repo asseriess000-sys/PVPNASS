@@ -10,6 +10,7 @@ import 'package:pvpnass/data/subscription/subscription_headers.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/network_type.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_card.dart';
@@ -149,7 +150,12 @@ final class NetworkFilter {
     }
     if (!byNetwork || network.kind == NetworkKind.unknown) return null;
     final mark = _marks[row] ??= _classify(row);
-    if (network.kind == mark) return null;
+    // Метка only Wi-Fi объединяет беспроводной и проводной доступ.
+    // При этом в информации о сети сохраняется фактический тип Ethernet.
+    if (network.kind == mark ||
+        network.kind == NetworkKind.ethernet && mark == NetworkKind.wifi) {
+      return null;
+    }
     return switch (mark) {
       NetworkKind.wifi => _Reason.wifi,
       NetworkKind.cellular => _Reason.cellular,
@@ -234,20 +240,28 @@ class _FilterEditorState extends ConsumerState<_FilterEditor> {
               ],
             ),
             const SizedBox(height: 8),
-            GlassSwitch(
-              key: const Key(NetworkFilter.networkKey),
-              title: Text(l.networkFilterNetwork),
-              value: useNetwork,
-              onChanged: ready ? (v) => setState(() => network = v) : null,
+            OptionHelp(
+              title: l.networkFilterNetwork,
+              message: l.networkFilterNetworkHint,
+              child: GlassSwitch(
+                key: const Key(NetworkFilter.networkKey),
+                title: Text(l.networkFilterNetwork),
+                value: useNetwork,
+                onChanged: ready ? (v) => setState(() => network = v) : null,
+              ),
             ),
             Text(l.networkFilterNetworkHint, style: style),
             const Divider(height: 24),
           ],
-          GlassSwitch(
-            key: const Key(NetworkFilter.quotaKey),
-            title: Text(l.networkFilterQuota),
-            value: useQuota,
-            onChanged: ready ? (v) => setState(() => quota = v) : null,
+          OptionHelp(
+            title: l.networkFilterQuota,
+            message: l.networkFilterQuotaHint,
+            child: GlassSwitch(
+              key: const Key(NetworkFilter.quotaKey),
+              title: Text(l.networkFilterQuota),
+              value: useQuota,
+              onChanged: ready ? (v) => setState(() => quota = v) : null,
+            ),
           ),
           Text(l.networkFilterQuotaHint, style: style),
           const SizedBox(height: 12),

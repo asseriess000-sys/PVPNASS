@@ -18,7 +18,8 @@ internal enum class LocalDocumentKind(val limit: Int) {
         PICTURE -> pictures
         BACKUP -> backups
         QR -> qr
-        CONFIG, ROUTING -> documents
+        CONFIG -> documents + archives + profiles
+        ROUTING -> documents + "text/csv"
         THEME, SELECTORS, SETTINGS -> json
     }
 
@@ -36,6 +37,15 @@ internal enum class LocalDocumentKind(val limit: Int) {
         fun tag(text: String, offset: Int = 0) = data.size >= offset + text.length &&
             text.indices.all { text[it].code == data[it + offset].toInt() }
         if (this == BACKUP) return tag("PVPNASS")
+        if (this == CONFIG) {
+            // Сигнатура только для выбора обработчика в Dart. Ни одно
+            // имя из ZIP не передаётся в файловую систему Android.
+            if (signature(80, 75, 3, 4)) return type in generic || type in archives
+            if (tag("PVNODES") && data.size >= 8 && data[7].toInt() == 1) {
+                return type in generic || type in profiles
+            }
+            if (type in archives || type in profiles) return false
+        }
         if (this == CONFIG || this == ROUTING) {
             // Ссылки, списки, JSON, base64 и текстовые .conf. Полную проверку
             // кодировки и структуры выполняет существующий импорт в Dart.
@@ -66,6 +76,8 @@ internal enum class LocalDocumentKind(val limit: Int) {
         private val generic = setOf("application/octet-stream", "binary/octet-stream")
         private val json = setOf("application/json", "text/plain", "text/json")
         private val backups = setOf("application/x-pvpnass", "application/x-pvpnass-backup")
+        private val archives = setOf("application/zip", "application/x-zip-compressed")
+        private val profiles = setOf("application/x-pvpnass-nodes")
         private val documents = json + setOf(
             "text/x-config", "text/x-ini", "text/uri-list", "application/internet-shortcut",
             "application/x-config", "application/x-wireguard", "application/x-wireguard-profile",

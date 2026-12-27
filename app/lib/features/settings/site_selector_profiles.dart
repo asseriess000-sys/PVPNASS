@@ -574,15 +574,19 @@ class _ReviewState extends State<_Review> {
                     if (targets.containsKey(i) && widget.servers.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
-                        child: SurfaceDropdown<int>(
-                          key: ValueKey('binding-$i'),
-                          label: l.selDest,
-                          value: targets[i],
-                          items: {
-                            for (final e in widget.servers.entries)
-                              e.key: ServerName(e.value.name, maxLines: 1),
-                          },
-                          onChanged: (id) => setState(() => targets[i] = id),
+                        child: OptionHelp(
+                          title: l.selDest,
+                          message: l.tipSelectorTarget,
+                          child: SurfaceDropdown<int>(
+                            key: ValueKey('binding-$i'),
+                            label: l.selDest,
+                            value: targets[i],
+                            items: {
+                              for (final e in widget.servers.entries)
+                                e.key: ServerName(e.value.name, maxLines: 1),
+                            },
+                            onChanged: (id) => setState(() => targets[i] = id),
+                          ),
                         ),
                       ),
                     const SizedBox(height: 8),

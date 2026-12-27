@@ -90,6 +90,7 @@ class AppLogger {
 class TunnelRecorder {
   TunnelRecorder(this._logger, {required bool android})
     : _tag = android ? 'Android VPN' : 'Windows VPN';
+  TunnelRecorder.linux(this._logger) : _tag = 'Linux VPN';
 
   final AppLogger _logger;
   final String _tag;
@@ -99,6 +100,14 @@ class TunnelRecorder {
     final previous = _waitingAt;
     _waitingAt = session.waitingForReply ? session.receivedBytes : null;
     final step = switch (session.phase) {
+      VpnPhase.connecting
+          when session.error == VpnError.trafficBlocked ||
+              session.error == VpnError.switchUnconfirmed =>
+        TunnelStep.error,
+      VpnPhase.connecting when session.error == VpnError.networkUnavailable =>
+        TunnelStep.waiting,
+      VpnPhase.connecting when session.error == VpnError.coreRestarting =>
+        TunnelStep.recovering,
       VpnPhase.connecting when session.seconds > 0 => TunnelStep.recovering,
       VpnPhase.connecting => TunnelStep.connecting,
       VpnPhase.connected when session.waitingForReply => TunnelStep.waiting,

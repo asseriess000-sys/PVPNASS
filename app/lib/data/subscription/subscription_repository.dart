@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/db/daos/server_nodes_dao.dart';
 import 'package:pvpnass/data/parsers/json_utils.dart';
+import 'package:pvpnass/data/parsers/subscription_url.dart';
 import 'package:pvpnass/data/secure/secure_store.dart';
+import 'package:pvpnass/data/settings/provider_defaults.dart';
 import 'package:pvpnass/data/settings/provider_options.dart';
 import 'package:pvpnass/data/subscription/fallback_url.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
@@ -20,6 +22,7 @@ import 'package:pvpnass/domain/settings/server_sort.dart';
 import 'package:pvpnass/domain/subscription/subscription_entry.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/domain/subscription/subscription_metadata.dart';
+import 'package:pvpnass/domain/subscription/unsupported_link.dart';
 
 part 'subscription_replacement.dart';
 
@@ -35,6 +38,17 @@ typedef _RequestGuard = ({
   Future<bool> Function(Set<int> stale)? invalidate,
 });
 
+/// Живёт только в памяти. Метку конкретного ответа нельзя повторить
+/// после замены адреса, смены HWID, агента или обновления другим изолятом.
+typedef _Validator = ({
+  String secretKey,
+  String revision,
+  bool hwid,
+  String? agent,
+  String tag,
+  SubscriptionMetadata metadata,
+});
+
 Future<bool> _valid(_RequestGuard? guard) async =>
     guard == null ||
     !guard.cancel.isCancelled &&
@@ -43,9 +57,28 @@ Future<bool> _valid(_RequestGuard? guard) async =>
 
 enum ProviderMove { first, up, down, last }
 
+final class _AlreadyAdded implements Exception {
+  const _AlreadyAdded(this.id);
+  final int id;
+}
+
+/// Привязка осмотра к конкретному источнику в момент запроса. Время в
+/// SQLite имеет точность до секунды и может совпасть у двух обновлений.
+class SubscriptionInspection {
+  const SubscriptionInspection._(this.response, this._source, this._revision);
+  final SubscriptionResponse response;
+  final SubscriptionRow _source;
+  final String? _revision;
+}
+
 enum FallbackMode { unavailable, automatic, provider, manual, disabled }
 
-typedef FallbackStatus = ({String? domain, FallbackMode mode});
+typedef FallbackStatus = ({
+  String? domain,
+  FallbackMode mode,
+  String? otherDomain,
+  bool android,
+});
 
 /// Итог обновления подписки.
 class RefreshResult {
@@ -55,7 +88,11 @@ class RefreshResult {
     required this.metadata,
     required this.viaLocalProxy,
     this.viaFallback = false,
+    this.notModified = false,
+    this.newNotice = false,
+    this.accepted = 0,
     this.skipped = const [],
+    this.unsupported = const {},
   });
 
   final int subscriptionId;
@@ -63,13 +100,18 @@ class RefreshResult {
   final SubscriptionMetadata metadata;
   final bool viaLocalProxy;
   final bool viaFallback;
+  final bool notModified;
+  final bool newNotice;
+  final int accepted;
   final List<int> skipped;
+  final Set<UnsupportedLink> unsupported;
 }
 
 /// Вариант с балансировкой может содержать совершенно другие выходы.
 /// Никогда не подменяем им одиночную ссылку, даже если совпало название.
 class MissingProfiles {
-  const MissingProfiles._(this.attachments, this.variants);
+  const MissingProfiles._(this.attachments, this.variants, this._inspection);
+  final SubscriptionInspection _inspection;
   final Map<ServerNodeRow, String> attachments;
   final Map<ServerNodeRow, NodeEntry> variants;
   int get length => attachments.length + variants.length;
@@ -90,6 +132,8 @@ class SubscriptionRepository {
     required this._client,
     this.onRefreshed,
     this.invalidateProfile,
+    this.invalidateNodes,
+    this.canReplaceNodes,
     DateTime Function()? clock,
     Random? random,
   }) : _clock = clock ?? DateTime.now,
@@ -100,6 +144,33 @@ class SubscriptionRepository {
   final SubscriptionClient _client;
   final void Function(int)? onRefreshed;
   final Future<void> Function()? invalidateProfile;
+  final Future<bool> Function(Set<int> stale)? invalidateNodes;
+  final Future<bool> Function(Set<int> ids)? canReplaceNodes;
+
+  Future<void> _invalidate(Set<int> stale, {_RequestGuard? guard}) async {
+    final discard = guard?.invalidate ?? invalidateNodes;
+    if (stale.isEmpty || discard == null) return;
+    try {
+      if (await discard(stale)) return;
+    } on Object {
+      // Не подтверждаем замену, если плитка ещё может поднять старый сеанс.
+    }
+    throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+  }
+
+  Future<void> _ensureReplaceable(Set<int> ids) async {
+    if (ids.isEmpty || canReplaceNodes == null) return;
+    try {
+      if (await canReplaceNodes!(ids)) return;
+    } on Object {
+      // Не удалось установить, какие серверы обслуживают трафик.
+      throw const SubscriptionFailure(SubscriptionFailureCode.routeChanged);
+    }
+    throw const SubscriptionFailure(
+      SubscriptionFailureCode.activeProfileChanged,
+    );
+  }
+
   final DateTime Function() _clock;
   final Random _random;
   final _refreshing = <int, Future<RefreshResult>>{};
@@ -107,10 +178,47 @@ class SubscriptionRepository {
   final _replacing = <int, SubscriptionAddressChange>{};
   final _automatic = <CancelToken>{};
   final _adding = <String, Future<RefreshResult>>{};
+  final _validators = <int, _Validator>{};
+  // В сводке обновления достаточно признака нового сообщения. Ни адресов,
+  // ни названий, ни текста провайдера в системные уведомления не передаём.
+  final _newNotices = <int>{};
+  bool takeNewNotice(int id) => _newNotices.remove(id);
 
   /// Ключ настройки «выбранный сервер» (id строки server_nodes).
   static const selectedNodeKey = 'vpn.selectedNodeId';
   static String _profileCheck(int id) => 'subs.jsonChecked.$id';
+
+  // Ранее флаг содержал '1'. Значение остаётся непустым для старого
+  // кода, но различает две транзакции даже при секундной точности SQLite.
+  Future<String?> _revision(int id) => _db.settingsDao.get(_profileCheck(id));
+
+  Future<void> _advance(int id) async {
+    final old = int.tryParse(await _revision(id) ?? '') ?? 0;
+    await _db.settingsDao.put(_profileCheck(id), '${old + 1}');
+  }
+
+  void _remember(
+    RefreshResult result,
+    String? tag,
+    String? revision,
+    String secretKey,
+    bool hwid,
+    String? agent,
+  ) {
+    final id = result.subscriptionId;
+    if (tag == null || revision == null) {
+      _validators.remove(id);
+      return;
+    }
+    _validators[id] = (
+      secretKey: secretKey,
+      revision: revision,
+      hwid: hwid,
+      agent: agent,
+      tag: tag,
+      metadata: result.metadata,
+    );
+  }
 
   // Нужны лишь настройки запросов. Изображения и длинные списки правил
   // в эту выборку не попадают даже при большом числе подписок.
@@ -140,6 +248,11 @@ class SubscriptionRepository {
   /// ничего не попадает (бросается [SubscriptionFailure]). Та же ссылка
   /// повторно → обновляем существующую, а не создаём дубликат.
   Future<RefreshResult> add(String url, {String? name}) {
+    if (SubscriptionUrl.parse(url.trim()) == null) {
+      return Future.error(
+        const SubscriptionFailure(SubscriptionFailureCode.invalidUrl),
+      );
+    }
     final key = _normalizeUrl(url);
     if (_replacing.values.any((item) => item._normalized == key)) {
       return Future.error(
@@ -183,11 +296,24 @@ class SubscriptionRepository {
       response,
       imported: FallbackUrl.fromFragment(normalized),
     );
-    await _secrets.write(secretKey, FallbackUrl.primary(normalized));
+    var ownSecret = false;
     try {
-      if (next != null) await _secrets.write(fallbackKey, next);
-      if (extras != null) await _secrets.write(extrasKey, extras);
-      return await _db.transaction(() async {
+      final (result, revision) = await _db.transaction(() async {
+        // Пока загружался ответ, тот же URL могло добавить второе окно.
+        // Перепроверяем предпочтение и URL до записи собственных секретов.
+        if (await _db.settingsDao.get('subs.allowDuplicates') != 'on') {
+          final winner = await findByUrl(normalized);
+          if (winner != null) throw _AlreadyAdded(winner);
+        }
+        for (final key in [secretKey, fallbackKey, extrasKey]) {
+          if (await _secrets.contains(key)) {
+            throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+          }
+        }
+        ownSecret = true;
+        await _secrets.write(secretKey, FallbackUrl.primary(normalized));
+        if (next != null) await _secrets.write(fallbackKey, next);
+        if (extras != null) await _secrets.write(extrasKey, extras);
         final custom = FallbackUrl.label(name);
         final id = await _db.subscriptionsDao.insert(
           SubscriptionsCompanion.insert(
@@ -203,14 +329,20 @@ class SubscriptionRepository {
             sortOrder: Value(await _nextSortOrder()),
           ),
         );
-        return await _apply(
+        final result = await _apply(
           id,
           response,
           nameIsCustom: custom?.isNotEmpty ?? false,
         );
+        return (result, await _revision(id));
       });
+      _remember(result, response.etag, revision, secretKey, hwid, override);
+      return result;
+    } on _AlreadyAdded catch (winner) {
+      return await refresh(winner.id);
     } on Object {
       // Не оставляем «осиротевший» секрет, если запись в базу не удалась.
+      if (!ownSecret) rethrow;
       if (next != null) await _secrets.delete(fallbackKey);
       if (extras != null) await _secrets.delete(extrasKey);
       await _secrets.delete(secretKey);
@@ -254,14 +386,15 @@ class SubscriptionRepository {
         _replacing.containsKey(id)) {
       return false;
     }
-    await _sharedRefresh(
+    final result = await _sharedRefresh(
       id,
       active,
       expected: policy,
       guard: (cancel: cancel, allowed: allowed, invalidate: invalidate),
       notify: !scheduled,
     );
-    return true;
+    // Успешная проверка 304 уже сдвинула расписание, но новых данных нет.
+    return !result.notModified;
   }
 
   /// Не прерываем запрос, который пользователь начал вручную.
@@ -273,9 +406,9 @@ class SubscriptionRepository {
 
   /// Запрашиваем те же форматы, что при обновлении. Без записи даже
   /// времени попытки — просмотр не должен менять расписание и выбор.
-  Future<SubscriptionResponse> inspect(int id) => _inspect(id);
+  Future<SubscriptionInspection> inspect(int id) => _inspect(id);
 
-  Future<SubscriptionResponse> _inspect(
+  Future<SubscriptionInspection> _inspect(
     int id, {
     _RequestPolicy? expected,
     bool Function()? idle,
@@ -285,6 +418,7 @@ class SubscriptionRepository {
       throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
     }
     try {
+      final revision = await _revision(id);
       final row = await _db.subscriptionsDao.byId(id);
       final url = row == null ? null : await _secrets.read(row.urlSecretKey);
       if (row == null || url == null) {
@@ -295,7 +429,12 @@ class SubscriptionRepository {
         throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
       }
       final stored = await _secrets.read(FallbackUrl.key(row.urlSecretKey));
-      return await _request(row, url, stored, policy, idle, guard);
+      final response = await _request(row, url, stored, policy, idle, guard);
+      if (await _db.subscriptionsDao.byId(id) != row ||
+          await _revision(id) != revision) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+      }
+      return SubscriptionInspection._(response, row, revision);
     } finally {
       _inspecting.remove(id);
     }
@@ -325,15 +464,18 @@ class SubscriptionRepository {
     String? stored,
     _RequestPolicy policy,
     bool Function()? idle,
-    _RequestGuard? guard,
-  ) => _client
+    _RequestGuard? guard, {
+    String? tag,
+  }) => _client
       .withTimeout(policy.timeout)
       .fetch(
         FallbackUrl.primary(url),
+        ifNoneMatch: tag,
         cancelToken: guard?.cancel,
         sendHwid: row.hwidEnabled,
         userAgentOverride: row.userAgentOverride,
         fallbackUrl: FallbackUrl.active(url, stored)?.toString(),
+        crossOrigin: ConfirmedFallback.read(url, stored),
         mayFallback: () async {
           // Пока шли обычные попытки, человек мог удалить адрес, сменить
           // настройку HWID или отозвать разрешение на фоновое обновление.
@@ -411,11 +553,13 @@ class SubscriptionRepository {
   /// не заменяем адрес подписки, ссылки, метаданные или уже имеющийся JSON.
   static MissingProfiles missingProfiles(
     List<ServerNodeRow> rows,
-    SubscriptionResponse response,
+    SubscriptionInspection inspection,
   ) {
+    final response = inspection.response;
     if (response.parsed.failures.isNotEmpty ||
-        response.additionalFormat == null) {
-      return const MissingProfiles._({}, {});
+        response.additionalFormat == null ||
+        rows.any((row) => row.subscriptionId != inspection._source.id)) {
+      return MissingProfiles._(const {}, const {}, inspection);
     }
     final links = {
       for (final e in response.parsed.nodes)
@@ -447,7 +591,7 @@ class SubscriptionRepository {
         variants[row] = choice;
       }
     }
-    return MissingProfiles._(attach, variants);
+    return MissingProfiles._(attach, variants, inspection);
   }
 
   Future<void> fillMissing(
@@ -457,9 +601,16 @@ class SubscriptionRepository {
     String? initialSelection,
   }) => _db.transaction(() async {
     if (profiles.isEmpty ||
+        source != profiles._inspection._source ||
         await _db.subscriptionsDao.byId(source.id) != source) {
       throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
     }
+    final touched = {
+      for (final node in profiles.attachments.keys) node.id,
+      for (final node in profiles.variants.keys) node.id,
+    };
+    final stale = {for (final node in profiles.attachments.keys) node.id};
+    await _ensureReplaceable(touched);
     if (profiles.variants.isNotEmpty) {
       final dao = _db.serverNodesDao;
       final current = await dao.bySubscription(source.id);
@@ -486,16 +637,22 @@ class SubscriptionRepository {
         );
         // Ранее этого варианта не было. Выбираем его для того же сервера,
         // если включён приоритет JSON и выбор не менялся во время запроса.
-        if (preferJson &&
-            pair.value.node.isSupported &&
-            selected == row.id.toString() &&
-            (canRefresh == null || initialSelection == selected)) {
-          await _db.settingsDao.put(selectedNodeKey, variant.toString());
+        if (preferJson && pair.value.node.isSupported) {
+          stale.add(row.id);
+          if (selected == row.id.toString() &&
+              (canRefresh == null || initialSelection == selected)) {
+            await _db.settingsDao.put(selectedNodeKey, variant.toString());
+          }
         }
       }
     }
     await _db.serverNodesDao.attachProfiles(source.id, profiles.attachments);
-    await _db.settingsDao.put(_profileCheck(source.id), '1');
+    if (await _revision(source.id) != profiles._inspection._revision) {
+      throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+    }
+    await _advance(source.id);
+    await _invalidate(stale);
+    await _ensureReplaceable(touched);
     if (canRefresh?.call() == false) {
       throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
     }
@@ -516,6 +673,24 @@ class SubscriptionRepository {
         _replacing.containsKey(id)) {
       return false;
     }
+    // Быстрая проверка выше экономит чтение списка. Перед каждой записью
+    // проверяем те же условия внутри транзакции. Между чтением и ответом
+    // другой экземпляр приложения мог обновить ту же подписку.
+    Future<bool> current() async =>
+        idle() &&
+        !guard.cancel.isCancelled &&
+        !_refreshing.containsKey(id) &&
+        !_replacing.containsKey(id) &&
+        await _revision(id) == null &&
+        await _db.subscriptionsDao.byId(id) == source &&
+        await _policy(id) == policy &&
+        !guard.cancel.isCancelled &&
+        idle();
+
+    Future<void> markChecked() => _db.transaction(() async {
+      if (await current()) await _db.settingsDao.put(key, '1');
+    });
+
     final original = await _db.serverNodesDao.bySubscription(id);
     if (!original.any(
       (r) =>
@@ -523,7 +698,7 @@ class SubscriptionRepository {
           r.providerJson == null &&
           !r.rawSource.trimLeft().startsWith('{'),
     )) {
-      await _db.settingsDao.put(key, '1');
+      await markChecked();
       return false;
     }
     final selected = await _db.settingsDao.get(selectedNodeKey);
@@ -543,11 +718,7 @@ class SubscriptionRepository {
       final missing = missingProfiles(original, response);
       if (missing.isNotEmpty) {
         await _db.transaction(() async {
-          if (!idle() ||
-              guard.cancel.isCancelled ||
-              await _policy(id) != policy) {
-            return;
-          }
+          if (!await current()) return;
           await fillMissing(
             source,
             missing,
@@ -562,12 +733,7 @@ class SubscriptionRepository {
     }
     // Для недоступной панели следующие попытки идут по обычному расписанию.
     // Время ручного обновления не меняем.
-    if (!guard.cancel.isCancelled &&
-        idle() &&
-        await _policy(id) == policy &&
-        await _db.subscriptionsDao.byId(id) == source) {
-      await _db.settingsDao.put(key, '1');
-    }
+    await markChecked();
     return true;
   }
 
@@ -590,7 +756,8 @@ class SubscriptionRepository {
       id,
       () => _refresh(id, canRefresh, expected, guard)
           .then((result) {
-            if (notify) onRefreshed?.call(id);
+            if (result.newNotice) _newNotices.add(id);
+            if (notify && !result.notModified) onRefreshed?.call(id);
             return result;
           })
           .whenComplete(() {
@@ -610,10 +777,23 @@ class SubscriptionRepository {
       throw SubscriptionFailure(
         SubscriptionFailureCode.damagedRefresh,
         positions: response.parsed.failures.map((f) => f.position).toList(),
+        unsupported: UnsupportedLink.fromFailures(response.parsed.failures),
       );
     }
-    final old = await _db.serverNodesDao.bySubscription(id);
-    final entries = _matchVariants(response.parsed.entries, old);
+    final snapshot = await _db.serverNodesDao.bySubscription(id);
+    final entries = _matchVariants(response.parsed.entries, snapshot);
+    final renamedKeys = _nameTransitions(entries, snapshot);
+    // Сравнение правил и предварительный просмотр должны видеть то же
+    // соответствие, что и запись в БД. Для проверки гонок остаётся snapshot.
+    final old = renamedKeys.isEmpty
+        ? snapshot
+        : [
+            for (final row in snapshot)
+              if (renamedKeys[row.stableKey] case final next?)
+                row.copyWith(stableKey: next)
+              else
+                row,
+          ];
     final incoming = entries.whereType<NodeEntry>();
     final links = incoming
         .where((e) => e.node is LinkNode)
@@ -653,6 +833,19 @@ class SubscriptionRepository {
     }
 
     final oldGroups = _oldGroupLinks(old);
+    bool? anyRoutes;
+    // У панели может одновременно поменяться адрес узла и пропасть его
+    // правила. Правила ДРУГОГО узла не делают такой ответ безопасным.
+    // Имя годится только для отказа от обновления, не для переноса id.
+    late final lostRoutes = {
+      for (final entry in incoming)
+        if (!routed(
+          nextProfiles[entry.stableKey] ??
+              paired[entry.stableKey]?.node.rawSource ??
+              '',
+        ))
+          entry.node.name.trim(),
+    };
     for (final before in old) {
       final raw = before.providerJson ?? before.rawSource;
       if (!raw.trimLeft().startsWith('{')) continue;
@@ -663,33 +856,73 @@ class SubscriptionRepository {
           nextProfiles[before.stableKey];
       if (nextProfiles.isEmpty ||
           (links.contains(link) && next == null) ||
-          (next != null && routed(raw) && !routed(next))) {
+          routed(raw) &&
+              (next != null
+                  ? !routed(next)
+                  : lostRoutes.contains(before.name.trim()) ||
+                        !(anyRoutes ??= nextProfiles.values.any(routed)))) {
         throw const SubscriptionFailure(SubscriptionFailureCode.missingProfile);
       }
+    }
+    // У прикреплённого JSON собственный набор выходов и транспортов.
+    // Состояние укороченной ссылки не определяет доступность профиля.
+    if (nextProfiles.isEmpty &&
+        !incoming.any((e) => e.node.isSupported) &&
+        old.any((row) => NodeRows.toNode(row)?.isSupported == true)) {
+      throw const SubscriptionFailure(SubscriptionFailureCode.damagedRefresh);
     }
     // Переносим выбор между JSON при ссылке и отдельной группой.
     // Явно выбранная обычная ссылка в паре остаётся обычной ссылкой.
     String? follow;
+    final superseded = <int>{};
     if ((paired.isNotEmpty || oldGroups.isNotEmpty) &&
         await _db.settingsDao.get('vpn.useProfileRules') != 'off') {
       final selected = await _db.settingsDao.get(selectedNodeKey);
+      // Плитка помнит последний запущенный узел, даже если на экране
+      // уже выбрали другой. Учитываем все впервые полученные пары.
+      if (_client.osName == 'Android' && paired.isNotEmpty) {
+        final existing = oldGroups.values.toSet();
+        for (final row in old) {
+          // Имена сверены внутри нового ответа в _pairedProfiles. Сервер
+          // мог сменить название, сохранив свой уникальный ключ соединения.
+          final variant = paired[row.stableKey];
+          if (variant != null &&
+              variant.node.isSupported &&
+              !response.providerProfiles.containsKey(row.stableKey) &&
+              !existing.contains(row.stableKey)) {
+            superseded.add(row.id);
+          }
+        }
+      }
       final prior = old.where((n) => n.id.toString() == selected).firstOrNull;
       if (prior != null) {
         final link = oldGroups[prior.stableKey] ?? prior.stableKey;
         final changed = paired[link];
+        // Ранее панель могла временно не отдать JSON. Если пары ещё не
+        // было, выбор единственной ссылки не означает отказа от профиля.
         if (link != prior.stableKey &&
             response.providerProfiles.containsKey(link)) {
           follow = link;
-        } else if ((prior.providerJson != null || link != prior.stableKey) &&
+        } else if ((prior.providerJson != null ||
+                link != prior.stableKey ||
+                superseded.contains(prior.id)) &&
             changed != null &&
             changed.node.isSupported &&
             changed.stableKey != prior.stableKey &&
             !response.providerProfiles.containsKey(link)) {
           follow = changed.stableKey;
         }
+        if (follow != null) superseded.add(prior.id);
       }
     }
-    return (old: old, entries: entries, follow: follow);
+    return (
+      old: snapshot,
+      matched: old,
+      renamedKeys: renamedKeys,
+      entries: entries,
+      follow: follow,
+      superseded: superseded,
+    );
   }
 
   Future<RefreshResult> _commitSubscription(
@@ -704,6 +937,7 @@ class SubscriptionRepository {
       response,
       nameIsCustom: latest.nameIsCustom,
       entries: prepared.entries,
+      renamedKeys: prepared.renamedKeys,
     );
     if (follow != null) {
       final updated = await _db.serverNodesDao.bySubscription(id);
@@ -723,6 +957,7 @@ class SubscriptionRepository {
     _RequestPolicy? expected,
     _RequestGuard? guard,
   ) async {
+    final revision = await _revision(id);
     final row = await _db.subscriptionsDao.byId(id);
     if (row == null) {
       if (canRefresh != null || expected != null) {
@@ -744,19 +979,40 @@ class SubscriptionRepository {
       if (!await _valid(guard) || canRefresh?.call() == false) {
         throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
       }
-      final response = await _request(
-        row,
-        url,
-        stored,
-        policy,
-        canRefresh,
-        guard,
-      );
-      return await _db.transaction(() async {
+      final cached = _validators[id];
+      final tag =
+          cached != null &&
+              cached.secretKey == row.urlSecretKey &&
+              cached.revision == revision &&
+              cached.hwid == row.hwidEnabled &&
+              cached.agent == row.userAgentOverride
+          ? cached.tag
+          : null;
+      SubscriptionResponse? fetched;
+      SubscriptionNotModified? unchanged;
+      try {
+        fetched = await _request(
+          row,
+          url,
+          stored,
+          policy,
+          canRefresh,
+          guard,
+          tag: tag,
+        );
+      } on SubscriptionNotModified catch (result) {
+        if (tag == null) {
+          throw const SubscriptionFailure(SubscriptionFailureCode.httpError);
+        }
+        unchanged = result;
+      }
+      final response = fetched;
+      final (result, nextRevision) = await _db.transaction(() async {
         // Пока загружался ответ, владелец мог изменить имя или удалить запись.
         final latest = await _db.subscriptionsDao.byId(id);
         if (latest == null ||
             latest.urlSecretKey != row.urlSecretKey ||
+            await _revision(id) != revision ||
             latest.lastUpdatedAt != row.lastUpdatedAt ||
             latest.lastAttemptAt != row.lastAttemptAt ||
             await _secrets.read(fallbackKey) != stored ||
@@ -764,6 +1020,31 @@ class SubscriptionRepository {
             latest.hwidEnabled != row.hwidEnabled ||
             latest.userAgentOverride != row.userAgentOverride) {
           throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+        }
+        if (response == null) {
+          if (!await _valid(guard) || canRefresh?.call() == false) {
+            throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+          }
+          final now = _clock();
+          await _db.subscriptionsDao.patch(
+            id,
+            SubscriptionsCompanion(
+              lastUpdatedAt: Value(now),
+              lastAttemptAt: Value(now),
+              lastError: const Value(null),
+            ),
+          );
+          await _advance(id);
+          return (
+            RefreshResult(
+              subscriptionId: id,
+              sync: const NodeSyncResult(added: 0, updated: 0, removedIds: []),
+              metadata: cached!.metadata,
+              viaLocalProxy: unchanged!.viaLocalProxy,
+              notModified: true,
+            ),
+            await _revision(id),
+          );
         }
         final prepared = await _prepareSubscription(
           id,
@@ -773,35 +1054,71 @@ class SubscriptionRepository {
         if (!await _valid(guard) || canRefresh?.call() == false) {
           throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
         }
-        final result = await _commitSubscription(latest, response, prepared);
-        final old = prepared.old;
-        if (guard?.invalidate case final invalidate?) {
-          // При закрытом окне обычный наблюдатель за узлами не работает.
-          // Удаляем кэш шторки только при смене использованного профиля.
-          final stale = <int>{
-            ...result.sync.removedIds,
-            ...result.sync.changedIds,
-            for (final node in old)
-              if (node.providerJson !=
-                  response.providerProfiles[node.stableKey])
-                node.id,
+        final old = prepared.matched;
+        // Если активный профиль исчезнет, наблюдатель UI остановит VPN.
+        // Если изменятся только правила, UI покажет уже другой профиль.
+        // До записи учитываем также привязанные к правилам выходы.
+        if (canReplaceNodes != null) {
+          final next = {
+            for (final item in prepared.entries.whereType<NodeEntry>())
+              item.stableKey: item.node.rawSource,
           };
-          if (stale.isNotEmpty && !await invalidate(stale)) {
-            throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
-          }
+          await _ensureReplaceable({
+            ...prepared.superseded,
+            for (final node in old)
+              if (node.kind == NodeRows.kindServer &&
+                  (node.rawSource != next[node.stableKey] ||
+                      node.providerJson !=
+                          response.providerProfiles[node.stableKey]))
+                node.id,
+          });
         }
+        final result = await _commitSubscription(latest, response, prepared);
+        final stale = <int>{
+          // Идентификатор ссылки не изменился, но запуск из шторки
+          // теперь должен использовать полный профиль этой же пары.
+          ...prepared.superseded,
+          ...result.sync.removedIds,
+          ...result.sync.changedIds,
+          for (final node in old)
+            if (node.providerJson != response.providerProfiles[node.stableKey])
+              node.id,
+        };
+        // Простое добавление варианта не меняет исходную строку ссылки.
+        // Наблюдатель за обновлениями этой строки его не заметит.
+        await _invalidate(stale, guard: guard);
         if (!await _valid(guard) || canRefresh?.call() == false) {
           throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
         }
-        await _saveProviderData(latest, response, stored, canRefresh, guard);
-        return result;
+        await _saveProviderData(
+          latest,
+          url,
+          response,
+          stored,
+          canRefresh,
+          guard,
+          stale,
+        );
+        return (result, await _revision(id));
       });
+      _remember(
+        result,
+        response == null ? tag : response.etag,
+        nextRevision,
+        row.urlSecretKey,
+        row.hwidEnabled,
+        row.userAgentOverride,
+      );
+      return result;
     } on SubscriptionFailure catch (f) {
       if (f.code != SubscriptionFailureCode.cancelled) {
         await _db.transaction(() async {
           final latest = await _db.subscriptionsDao.byId(id);
           if (latest == null ||
               latest.urlSecretKey != row.urlSecretKey ||
+              latest.hwidEnabled != row.hwidEnabled ||
+              latest.userAgentOverride != row.userAgentOverride ||
+              await _revision(id) != revision ||
               latest.lastUpdatedAt != row.lastUpdatedAt ||
               latest.lastAttemptAt != row.lastAttemptAt ||
               expected != null && await _policy(id) != expected ||
@@ -810,6 +1127,7 @@ class SubscriptionRepository {
             throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
           }
           await _markFailed(id, f.code);
+          if (revision != null) await _advance(id);
         });
       }
       rethrow;
@@ -821,10 +1139,12 @@ class SubscriptionRepository {
   /// выхода из транзакции. Основной адрес подписки здесь не перезаписываем.
   Future<void> _saveProviderData(
     SubscriptionRow row,
+    String primary,
     SubscriptionResponse response,
     String? stored,
     bool Function()? canRefresh,
     _RequestGuard? guard,
+    Set<int> stale,
   ) async {
     final previous = <String, String?>{};
     Future<void> replace(String key, String? value) async {
@@ -843,10 +1163,26 @@ class SubscriptionRepository {
         await replace(key, next);
       }
       if (!response.viaFallback) {
-        final extras = response.extras.encode();
-        if (extras != null || row.routingHint != null) {
+        var extras = response.extras.encode();
+        final android = _client.osName == 'Android';
+        if (extras != null ||
+            row.routingHint != null ||
+            android && response.metadata.announce != null) {
           final key = ProviderExtras.key(row.urlSecretKey);
           final before = await _secrets.read(key);
+          if (android && before != null) {
+            var history = ProviderHistory.read(before);
+            if (history.enabled) {
+              if (!response.redirected) {
+                history = history.add(
+                  [response.extras.notice?.text, response.metadata.announce],
+                  primary,
+                  _clock(),
+                );
+              }
+              extras = history.attach(extras);
+            }
+          }
           if (before != extras) {
             previous[key] = before;
             await replace(key, extras);
@@ -857,6 +1193,9 @@ class SubscriptionRepository {
           (!await _valid(guard) || canRefresh?.call() == false)) {
         throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
       }
+      // Служба могла переключиться во время записи. В этом месте ещё
+      // можно вернуть и исходные настройки провайдера, и строки SQLite.
+      await _ensureReplaceable(stale);
     } on Object {
       var restored = true;
       for (final item in previous.entries) {
@@ -1017,15 +1356,31 @@ class SubscriptionRepository {
         return true;
       });
 
-  Future<void> setHwidEnabled(int id, {required bool enabled}) => _db
-      .subscriptionsDao
-      .patch(id, SubscriptionsCompanion(hwidEnabled: Value(enabled)));
+  Future<void> setHwidEnabled(int id, {required bool enabled}) async {
+    await _db.subscriptionsDao.patch(
+      id,
+      SubscriptionsCompanion(hwidEnabled: Value(enabled)),
+    );
+    _validators.remove(id);
+  }
 
   /// Удалить подписку, её серверы (каскад) и секрет.
   Future<void> remove(int id) async {
     final row = await _db.subscriptionsDao.byId(id);
     if (row == null) return;
     await _db.transaction(() async {
+      if (await _db.subscriptionsDao.byId(id) != row) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+      }
+      final nodes =
+          await (_db.selectOnly(_db.serverNodes)
+                ..addColumns([_db.serverNodes.id])
+                ..where(_db.serverNodes.subscriptionId.equals(id)))
+              .get();
+      final affected = {for (final row in nodes) row.read(_db.serverNodes.id)!};
+      // Дополнительный выход из этой подписки мог быть назначен
+      // приложению или сайту в совершенно другом активном профиле.
+      await _ensureReplaceable(affected);
       final selected = int.tryParse(
         await _db.settingsDao.get(selectedNodeKey) ?? '',
       );
@@ -1033,11 +1388,6 @@ class SubscriptionRepository {
           await _db.serverNodesDao.belongsTo(selected, id)) {
         await _db.settingsDao.remove(selectedNodeKey);
       }
-      final nodes =
-          await (_db.selectOnly(_db.serverNodes)
-                ..addColumns([_db.serverNodes.id])
-                ..where(_db.serverNodes.subscriptionId.equals(id)))
-              .get();
       await _db.subscriptionsDao.remove(id);
       await _db.settingsDao.remove(_profileCheck(id));
       await _db.settingsDao.remove(ProviderOptions.key(id));
@@ -1045,13 +1395,16 @@ class SubscriptionRepository {
       await _db.settingsDao.remove(SubscriptionHeaders.hideUrlKey(id));
       await _db.settingsDao.remove(SubscriptionHeaders.hideCheckKey(id));
       await _db.settingsDao.remove(SubscriptionHeaders.expiryKey(id));
+      await _db.settingsDao.remove(ProviderInbox.key(id));
+      await _db.settingsDao.remove(ProviderDefaults.key(id));
       await _db.settingsDao.remove(ServerSort.recommendation(id));
       await _db.settingsDao.remove(ProviderOptions.detachedKey(id));
-      await _checkTargets({
-        for (final row in nodes) row.read(_db.serverNodes.id)!,
-      });
+      await _checkTargets(affected);
       await _db.settingsDao.remove(ServerSort.forSubscription(id));
+      await _ensureReplaceable(affected);
     });
+    _validators.remove(id);
+    _newNotices.remove(id);
     await Future.wait([
       _secrets.delete(ProviderExtras.key(row.urlSecretKey)),
       _secrets.delete(FallbackUrl.key(row.urlSecretKey)),
@@ -1066,7 +1419,7 @@ class SubscriptionRepository {
   /// подписки нет. За время ожидания хранилища запись могли заменить.
   Future<ProviderExtras?> providerExtras(SubscriptionRow source) async {
     final actions = ProviderExtras.actions(source.routingHint);
-    if (!actions.routing && !actions.info) return null;
+    if (!actions.routing && !actions.info && !actions.banner) return null;
     Future<bool> current() async {
       final row = await _db.subscriptionsDao.byId(source.id);
       return row != null &&
@@ -1082,6 +1435,71 @@ class SubscriptionRepository {
     if (!await current()) return null;
     return ProviderExtras.restore(encoded, source.routingHint);
   }
+
+  /// Записываем согласие в ту же закрытую запись, что и текущий баннер.
+  /// Изменение из устаревшего окна не касается нового владельца id.
+  Future<ProviderHistory?> providerHistory(
+    SubscriptionRow source, {
+    ProviderHistory? expected,
+    bool? enable,
+  }) => _db.transaction(() async {
+    if (_client.osName != 'Android' ||
+        await _db.subscriptionsDao.byId(source.id) != source) {
+      return null;
+    }
+    final key = ProviderExtras.key(source.urlSecretKey);
+    final encoded = await _secrets.read(key);
+    final current = ProviderHistory.read(encoded);
+    if (enable == null) return current;
+    if (expected == null || !expected.same(current)) return null;
+    if (current.enabled == enable) return current;
+    var next = ProviderHistory.disabled;
+    if (enable) {
+      final primary = await _secrets.read(source.urlSecretKey);
+      if (primary == null || Uri.tryParse(primary)?.scheme != 'https') {
+        return null;
+      }
+      // Текущая карточка могла прийти до согласия или по резервной ссылке.
+      // История начинается со следующего успешного основного ответа.
+      next = ProviderHistory.empty;
+    }
+    final updated = next.attach(encoded);
+    if (updated == null) {
+      await _secrets.delete(key);
+    } else {
+      await _secrets.write(key, updated);
+    }
+    return next;
+  });
+
+  /// Старое окно и сообщение с тем же номером подписки не могут отметить
+  /// прочитанным новый баннер после обновления или замены адреса.
+  Future<bool> readNotice(SubscriptionRow source, NoticeRef expected) =>
+      _db.transaction(() async {
+        final row = await _db.subscriptionsDao.byId(source.id);
+        if (row == null ||
+            row.urlSecretKey != source.urlSecretKey ||
+            row.lastUpdatedAt != source.lastUpdatedAt ||
+            row.routingHint != source.routingHint) {
+          return false;
+        }
+        final key = ProviderInbox.key(row.id);
+        final current = await _db.settingsDao.get(key);
+        final visible = ProviderInbox.visible(
+          current,
+          nearExpiry:
+              !row.neverExpires &&
+              SubscriptionHeaders.showExpiry(row.expiresAt, _clock()),
+        );
+        if (visible?.digest != expected.digest ||
+            visible?.expiry != expected.expiry) {
+          return false;
+        }
+        final read = ProviderInbox.markRead(current, expected);
+        if (read == null) return false;
+        if (read != current) await _db.settingsDao.put(key, read);
+        return true;
+      });
 
   /// URL подписки (с токеном!) — только после явного выбора действия.
   /// Дополнительное подтверждение относится к одной передаче.
@@ -1111,16 +1529,23 @@ class SubscriptionRepository {
     final url = await _currentUrl(row);
     final stored = await _secrets.read(FallbackUrl.key(row.urlSecretKey));
     final domain = FallbackUrl.domain(url);
+    final android = _client.osName == 'Android';
+    final approved = android ? ConfirmedFallback.read(url, stored) : null;
     final mode = domain == null
         ? FallbackMode.unavailable
         : stored == FallbackUrl.disabled
         ? FallbackMode.disabled
-        : FallbackUrl.active(url, stored) == null
+        : approved == null && FallbackUrl.active(url, stored) == null
         ? FallbackMode.automatic
         : FallbackUrl.isManual(stored)
         ? FallbackMode.manual
         : FallbackMode.provider;
-    return (domain: domain, mode: mode);
+    return (
+      domain: domain,
+      mode: mode,
+      otherDomain: approved?.destination,
+      android: android,
+    );
   }
 
   Future<String> _currentUrl(SubscriptionRow expected) async {
@@ -1140,23 +1565,48 @@ class SubscriptionRepository {
     SubscriptionRow row, {
     String? address,
     bool disable = false,
-  }) => _db.transaction(() async {
+    Future<bool> Function(String source, String destination)? confirmHost,
+  }) async {
     final url = await _currentUrl(row);
     final key = FallbackUrl.key(row.urlSecretKey);
     final next = FallbackUrl.resolve(url, address?.trim());
-    if (address != null && (next == null || disable)) {
+    final previous = await _secrets.read(key);
+    ConfirmedFallback? approved;
+    if (address != null &&
+        next == null &&
+        !disable &&
+        _client.osName == 'Android' &&
+        confirmHost != null) {
+      final candidate = ConfirmedFallback.prepare(url, address.trim());
+      if (candidate != null) {
+        // Пока открыто окно, не удерживаем транзакцию базы.
+        if (!await confirmHost(candidate.source, candidate.destination)) {
+          throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+        }
+        approved = candidate;
+      }
+    }
+    if (address != null && (disable || next == null && approved == null)) {
       throw const SubscriptionFailure(SubscriptionFailureCode.invalidUrl);
     }
-    final clean = FallbackUrl.primary(url);
-    if (clean != url) await _secrets.write(row.urlSecretKey, clean);
-    if (disable) {
-      await _secrets.write(key, FallbackUrl.disabled);
-    } else if (next != null) {
-      await _secrets.write(key, FallbackUrl.manual(next));
-    } else {
-      await _secrets.delete(key);
-    }
-  });
+    await _db.transaction(() async {
+      if (await _currentUrl(row) != url ||
+          await _secrets.read(key) != previous) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.cancelled);
+      }
+      final clean = FallbackUrl.primary(url);
+      if (clean != url) await _secrets.write(row.urlSecretKey, clean);
+      if (disable) {
+        await _secrets.write(key, FallbackUrl.disabled);
+      } else if (next != null) {
+        await _secrets.write(key, FallbackUrl.manual(next));
+      } else if (approved case final other?) {
+        await _secrets.write(key, other.stored);
+      } else {
+        await _secrets.delete(key);
+      }
+    });
+  }
 
   Future<int?> findByUrl(String url) async {
     final target = _normalizeUrl(url);
@@ -1167,6 +1617,47 @@ class SubscriptionRepository {
     return null;
   }
 
+  // При добавлении второго имени StableKey переходит от ключа соединения
+  // к ключу с именем. Удаление этой строки до записи новой останавливало
+  // действующий VPN. Переносим только однозначную пару с тем же выходом и
+  // тем же именем в одной подписке. Обратный переход симметричен.
+  static Map<String, String> _nameTransitions(
+    List<SubscriptionEntry> entries,
+    List<ServerNodeRow> old,
+  ) {
+    if (!entries.any((e) => e.stableKey.startsWith('n1d:')) &&
+        !old.any((e) => e.stableKey.startsWith('n1d:'))) {
+      return const {};
+    }
+    final existing = {
+      for (final row in old)
+        if (row.kind == NodeRows.kindServer) row.stableKey: row,
+    };
+    final current = entries.map((e) => e.stableKey).toSet();
+    final changes = <String, String>{};
+    for (final item in entries.whereType<NodeEntry>()) {
+      final next = item.stableKey;
+      if (existing.containsKey(next)) continue;
+      final String prior;
+      if (next.startsWith('n1d:')) {
+        prior = StableKey.of(item.node);
+        final oldNode = existing[prior];
+        if (oldNode == null ||
+            StableKey.withName(prior, oldNode.name) != next) {
+          continue;
+        }
+      } else if (next.startsWith('n1:') || next.startsWith('j1:')) {
+        prior = StableKey.withName(next, item.node.name);
+      } else {
+        continue;
+      }
+      if (existing.containsKey(prior) && !current.contains(prior)) {
+        changes[prior] = next;
+      }
+    }
+    return changes;
+  }
+
   // В 1.0.6 у профилей с одним главным выходом общий базовый ключ.
   // Вначале возвращаем точным совпадениям их прежние id, чтобы смена
   // порядка в ответе не переключила избранное на другую маршрутизацию.
@@ -1174,8 +1665,21 @@ class SubscriptionRepository {
     List<SubscriptionEntry> entries,
     List<ServerNodeRow> old,
   ) {
-    if (!entries.any((e) => e.stableKey.startsWith('j1d:')) &&
-        !old.any((e) => e.stableKey.startsWith('j1d:'))) {
+    // После удаления одного из одноимённых вариантов в БД могут
+    // остаться только j1 и n1d. У них всё ещё важны полные правила JSON.
+    if (!entries.any(
+          (e) =>
+              e.stableKey.startsWith('j1d:') ||
+              e.stableKey.startsWith('n1d:') &&
+                  e is NodeEntry &&
+                  e.node is XrayJsonNode,
+        ) &&
+        !old.any(
+          (e) =>
+              e.stableKey.startsWith('j1d:') ||
+              e.stableKey.startsWith('n1d:') &&
+                  e.rawSource.trimLeft().startsWith('{'),
+        )) {
       return entries;
     }
     final previous = <String, String>{};
@@ -1253,45 +1757,53 @@ class SubscriptionRepository {
     SubscriptionResponse response, {
     required bool nameIsCustom,
     List<SubscriptionEntry>? entries,
+    Map<String, String> renamedKeys = const {},
   }) async {
     final m = response.metadata;
     final now = _clock();
     await _db.subscriptionsDao.patch(
       id,
-      SubscriptionsCompanion(
-        name: !nameIsCustom && m.displayTitle != null
-            ? Value(m.displayTitle!)
-            : const Value.absent(),
-        updateIntervalHours: Value(m.updateIntervalHours),
-        lastUpdatedAt: Value(now),
-        lastAttemptAt: Value(now),
-        lastError: const Value(null),
-        uploadBytes: Value(m.traffic?.uploadBytes),
-        downloadBytes: Value(m.traffic?.downloadBytes),
-        totalBytes: Value(m.traffic?.totalBytes),
-        expiresAt: Value(m.traffic?.expiresAt),
-        neverExpires: Value(m.traffic?.neverExpires ?? false),
-        refillAt: Value(m.refillAt),
-        supportUrl: Value(m.supportUrl),
-        webPageUrl: Value(m.webPageUrl),
-        announce: Value(m.announce),
-        routingHint: response.viaFallback
-            ? const Value.absent()
-            : Value(response.extras.hint),
-      ),
+      // Разрешение на другой домен касается только списка серверов.
+      response.externalFallback
+          ? SubscriptionsCompanion(
+              lastUpdatedAt: Value(now),
+              lastAttemptAt: Value(now),
+              lastError: const Value(null),
+            )
+          : SubscriptionsCompanion(
+              name: !nameIsCustom && m.displayTitle != null
+                  ? Value(m.displayTitle!)
+                  : const Value.absent(),
+              updateIntervalHours: Value(m.updateIntervalHours),
+              lastUpdatedAt: Value(now),
+              lastAttemptAt: Value(now),
+              lastError: const Value(null),
+              uploadBytes: Value(m.traffic?.uploadBytes),
+              downloadBytes: Value(m.traffic?.downloadBytes),
+              totalBytes: Value(m.traffic?.totalBytes),
+              expiresAt: Value(m.traffic?.expiresAt),
+              neverExpires: Value(m.traffic?.neverExpires ?? false),
+              refillAt: Value(m.refillAt),
+              supportUrl: Value(m.supportUrl),
+              webPageUrl: Value(m.webPageUrl),
+              announce: Value(m.announce),
+              routingHint: response.viaFallback
+                  ? const Value.absent()
+                  : Value(response.extras.hint),
+            ),
     );
     final sync = await _db.serverNodesDao.syncSubscription(id, [
       for (final e in entries ?? response.parsed.entries)
         NodeRows.toRow(
           e,
         ).copyWith(providerJson: Value(response.providerProfiles[e.stableKey])),
-    ]);
+    ], renamedKeys: renamedKeys);
     await _checkTargets({...sync.removedIds, ...sync.changedIds});
     await _clearSelectionIfIn(sync.removedIds);
     final filterKey = SubscriptionHeaders.filterKey(id);
-    if (response.filterDisabled) {
+    if (!response.externalFallback && response.filterDisabled) {
       await _db.settingsDao.put(filterKey, 'on');
-    } else {
+    } else if (!response.externalFallback) {
       await _db.settingsDao.remove(filterKey);
     }
     // Временный ответ с другого пути не может снять ранее запрошенное
@@ -1306,7 +1818,48 @@ class SubscriptionRepository {
         await _db.settingsDao.remove(key);
       }
     }
+    var changedNotice = false;
+    if (_client.osName == 'Android') {
+      final key = ProviderDefaults.key(id);
+      final defaults = response.viaFallback || response.redirected
+          ? null
+          : response.extras.defaults;
+      if (defaults == null) {
+        await _db.settingsDao.remove(key);
+      } else {
+        await _db.settingsDao.put(key, defaults.encode());
+      }
+    }
     if (!response.viaFallback) {
+      // Тот же коммит, что у серверов. 304, ошибка разбора и откат
+      // транзакции не создают новую метку или уведомление.
+      final banner = ProviderInbox.key(id);
+      final previous = await _db.settingsDao.get(banner);
+      final next = response.redirected
+          ? null
+          : ProviderInbox.updated(
+              previous,
+              response.extras,
+              dated:
+                  m.traffic?.expiresAt != null &&
+                  m.traffic?.neverExpires != true,
+            );
+      if (previous != next) {
+        final nearExpiry =
+            m.traffic?.neverExpires != true &&
+            SubscriptionHeaders.showExpiry(m.traffic?.expiresAt, now);
+        final before = ProviderInbox.visible(previous, nearExpiry: nearExpiry);
+        final after = ProviderInbox.visible(next, nearExpiry: nearExpiry);
+        changedNotice =
+            after != null &&
+            after.unread &&
+            (after.digest != before?.digest || after.expiry != before?.expiry);
+        if (next == null) {
+          await _db.settingsDao.remove(banner);
+        } else {
+          await _db.settingsDao.put(banner, next);
+        }
+      }
       for (final (key, value) in [
         (ServerSort.recommendation(id), response.extras.recommended?.value),
         (
@@ -1321,14 +1874,17 @@ class SubscriptionRepository {
         }
       }
     }
-    await _db.settingsDao.put(_profileCheck(id), '1');
+    await _advance(id);
     return RefreshResult(
       subscriptionId: id,
       sync: sync,
       metadata: m,
+      newNotice: changedNotice,
       viaLocalProxy: response.viaLocalProxy,
       viaFallback: response.viaFallback,
+      accepted: response.parsed.nodes.length,
       skipped: response.parsed.failures.map((f) => f.position).toList(),
+      unsupported: UnsupportedLink.fromFailures(response.parsed.failures),
     );
   }
 
@@ -1359,15 +1915,18 @@ class SubscriptionRepository {
   );
 
   Future<void> removeNode(int id) => _db.transaction(() async {
+    await _ensureReplaceable({id});
     await _db.serverNodesDao.remove(id);
     await _checkTargets({id});
     await _clearSelectionIfIn([id]);
+    await _ensureReplaceable({id});
   });
 
   Future<bool> editManualNode(int id, ServerNode node) => _db.transaction(
     () async {
       final old = await _db.serverNodesDao.byId(id);
       if (old == null || old.subscriptionId != null) return false;
+      await _ensureReplaceable({id});
       final key = _manualKey(node);
       final existing = await _db.serverNodesDao.bySubscription(null);
       if (existing.any((r) => r.id != id && _storedKey(r) == key)) return false;
@@ -1382,6 +1941,7 @@ class SubscriptionRepository {
         ),
       );
       if (old.rawSource != node.rawSource) await _checkTargets({id});
+      await _ensureReplaceable({id});
       return true;
     },
   );

@@ -12,7 +12,7 @@ import java.io.InputStream
 import java.util.concurrent.Executors
 
 /**
- * Проверяем только два встроенных файла и распакованные копии текущего APK.
+ * Проверяем встроенные файлы и рабочий комплект, выбранный Android.
  * Не вызываем VpnState.assets(), не занимаем очередь ядра и не меняем его файлы.
  */
 internal class GeoDataChannel(context: Context, messenger: BinaryMessenger) :
@@ -20,6 +20,7 @@ internal class GeoDataChannel(context: Context, messenger: BinaryMessenger) :
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val channel = EventChannel(messenger, "pvpnass/geodata")
+    private val updates = GeoUpdateChannel(app, messenger)
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "pvpnass-geo-check").apply { isDaemon = true }
     }
@@ -44,9 +45,10 @@ internal class GeoDataChannel(context: Context, messenger: BinaryMessenger) :
             }
             try {
                 for (runtime in listOf(false, true)) {
-                    val ready = !runtime || prepared()
+                    val chosen = if (runtime) GeoRuntime.copy(app) else null
                     for (name in listOf("geoip.dat", "geosite.dat")) {
                         if (!active()) return@execute
+                        val expected = chosen?.release?.file(name)
                         fun send(state: String, bytes: Int = 0, sha: String? = null) {
                             post {
                                 sink.success(mapOf(
@@ -54,17 +56,20 @@ internal class GeoDataChannel(context: Context, messenger: BinaryMessenger) :
                                     "runtime" to runtime,
                                     "state" to state,
                                     "bytes" to bytes,
-                                    "sha" to sha
+                                    "sha" to sha,
+                                    "tag" to chosen?.release?.tag,
+                                    "expectedBytes" to expected?.bytes,
+                                    "expectedSha" to expected?.sha
                                 ))
                             }
                         }
-                        if (!ready) {
+                        if (chosen?.ready == false) {
                             send("pending")
                             continue
                         }
                         try {
                             send("reading")
-                            val result = open(name, runtime).use {
+                            val result = open(name, chosen).use {
                                 GeoDigest.read(it, ::active) { count -> send("reading", count) }
                             } ?: return@execute
                             send("complete", result.bytes, result.sha)
@@ -81,15 +86,9 @@ internal class GeoDataChannel(context: Context, messenger: BinaryMessenger) :
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun prepared(): Boolean {
-        val revision = app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
-        return LastSession.prefs(app).getLong("geo.updated", -1) == revision
-    }
-
-    private fun open(name: String, runtime: Boolean): InputStream {
-        if (!runtime) return app.assets.open(name)
-        val root = File(app.noBackupFilesDir, "geo")
+    private fun open(name: String, chosen: GeoRuntime.Copy?): InputStream {
+        if (chosen == null) return app.assets.open(name)
+        val root = chosen.directory
         check(OsConstants.S_ISDIR(Os.lstat(root.path).st_mode))
         val file = File(root, name)
         val stat = Os.lstat(file.path)
@@ -103,6 +102,7 @@ internal class GeoDataChannel(context: Context, messenger: BinaryMessenger) :
 
     fun detach() {
         current = null
+        updates.detach()
         channel.setStreamHandler(null)
         worker.shutdownNow()
     }

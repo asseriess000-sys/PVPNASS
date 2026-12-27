@@ -10,7 +10,9 @@ import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 
 bool canServiceSubscriptions(VpnSession session) =>
     session.phase == VpnPhase.disconnected ||
-    session.phase == VpnPhase.error && session.error != VpnError.cleanupFailed;
+    session.phase == VpnPhase.error &&
+        session.error != VpnError.cleanupFailed &&
+        session.error != VpnError.otherVpn;
 
 /// Время для экрана, активного приложения и системной задачи вычисляется
 /// одинаково. Выключенное обновление и ещё не загруженный источник различны.
@@ -43,6 +45,7 @@ final class SubscriptionDue {
 abstract final class SubscriptionSchedule {
   static const background = 'subs.background';
   static const unmetered = 'subs.unmetered';
+  static const expiryReminder = 'subs.expiryReminder';
   static const Set<String> fields = {
     background,
     unmetered,
@@ -50,6 +53,7 @@ abstract final class SubscriptionSchedule {
     'subs.timeout',
     'subs.startup',
     'subs.notify',
+    expiryReminder,
     'subs.pingStart',
     'subs.okHttp',
     'ui.language',

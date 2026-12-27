@@ -1,0 +1,8 @@
+{
+  "host": "edge.example.invalid",
+  "User-Agent": "Sample/1.0 (desktop)",
+  "accept": "*/*",
+  "Accept-Language": "en, ru;q=0.8",
+  "Cache-Control": "no-cache",
+  "Pragma": "no-cache"
+}

@@ -56,6 +56,54 @@ class AppLocalizationsRu extends AppLocalizations {
   String get routeUpdateInactive => 'Общие правила останутся прежними.';
 
   @override
+  String get pairServerPrepare => 'Принять сервер';
+
+  @override
+  String get pairServerOnly => 'Только один сервер';
+
+  @override
+  String get pairServerGuide =>
+      'На телефоне откройте меню сервера и выберите «Ссылка, QR и отправка» → «На телефон или Android TV».';
+
+  @override
+  String get pairServerScan =>
+      'На втором устройстве откройте импорт по QR, нажмите «С другого устройства» и выберите «Только один сервер». Оба устройства должны быть в одной сети без VPN.';
+
+  @override
+  String pairServerAllow(String address) {
+    return 'Отправить исходную конфигурацию сервера на $address? Сверьте цифры под QR. Получатель получит ключи доступа. Ссылка подписки и отдельные настройки провайдера не передаются.';
+  }
+
+  @override
+  String get pairServerSent =>
+      'Сервер передан. Подтвердите добавление на втором устройстве.';
+
+  @override
+  String pairServerReceived(String protocol) {
+    return 'Получен сервер $protocol. Добавляйте его, только если доверяете отправителю. Подключение останется выключенным.';
+  }
+
+  @override
+  String get pairServerRejected =>
+      'Нужна поддерживаемая ссылка или JSON одного сервера до 60 КБ. Профили с несколькими серверами и входящими подключениями не передаются.';
+
+  @override
+  String get pairWrongKind =>
+      'Типы данных не совпадают. На втором устройстве выберите приём сервера или подписки и покажите новый QR.';
+
+  @override
+  String get nodeExportClipboard =>
+      'Другие приложения и синхронизированные устройства могут прочитать буфер обмена.';
+
+  @override
+  String get nodeExportSystem =>
+      'Выбранное приложение получит исходную конфигурацию и сможет её сохранить.';
+
+  @override
+  String get nodeExportQr =>
+      'Любой, кто увидит код, сможет скопировать настройки. Код скроется через две минуты или при сворачивании приложения.';
+
+  @override
   String get pairReceive => 'С другого устройства';
 
   @override
@@ -695,6 +743,153 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get geoDataHelp =>
       'Геобазы обновляются вместе с приложением. Для проверки и установки используйте раздел обновлений PVPNASS.';
+
+  @override
+  String get geoOnlineTitle => 'Обновить GeoIP и GeoSite';
+
+  @override
+  String get geoOnlineSource =>
+      'Источник — XTLS/Xray-rules-dat на GitHub. GeoIP Lite и GeoSite Standard загружаются вместе.';
+
+  @override
+  String get geoOnlineHelp =>
+      'GeoIP и GeoSite помогают выбрать маршрут для сети или сайта. Приложение проверяет размер, SHA-256 и наличие категорий встроенного каталога.';
+
+  @override
+  String get geoOnlineHint =>
+      'Проверить выпуск XTLS, обновить обе базы или вернуться к предыдущему комплекту.';
+
+  @override
+  String get geoOnlineCheckHint =>
+      'Проверка сверяет размер и SHA-256. Встроенные файлы сравниваются с комплектом приложения, рабочие — с выбранным выпуском. Подключение сохраняется.';
+
+  @override
+  String get geoOnlineMismatch => 'Файл отличается от выбранного выпуска';
+
+  @override
+  String get geoOnlineApp =>
+      'Встроенный комплект меняется при обновлении приложения.';
+
+  @override
+  String get geoOnlineBundled => 'Выбран встроенный комплект';
+
+  @override
+  String get geoOnlineSelected => 'Выбран выпуск от';
+
+  @override
+  String get geoOnlinePrevious => 'Предыдущий выпуск от';
+
+  @override
+  String get geoOnlineOffered => 'Доступен выпуск от';
+
+  @override
+  String get geoOnlineCheck => 'Проверить геобазы на GitHub';
+
+  @override
+  String get geoOnlineChecking => 'Проверка выпуска XTLS…';
+
+  @override
+  String get geoOnlineInstalling => 'Загрузка и проверка обеих баз…';
+
+  @override
+  String get geoOnlineInstall => 'Скачать и выбрать';
+
+  @override
+  String get geoOnlineApprove =>
+      'Обновление может изменить маршруты для отдельных сайтов и сетей. При активном соединении запросы пройдут через текущий профиль. Новая пара вступит в силу при следующем подключении.';
+
+  @override
+  String get geoOnlineRestore => 'Вернуть предыдущую пару';
+
+  @override
+  String get geoOnlineReset => 'Вернуть встроенные базы';
+
+  @override
+  String get geoOnlineUndoHint =>
+      'Изменение коснётся обеих баз со следующего подключения. Текущий сеанс продолжит работать. Возврат отключит автоматическое обновление геобаз.';
+
+  @override
+  String get geoOnlinePending =>
+      'Текущий сеанс продолжает использовать прежние файлы. Подключитесь снова, когда будете готовы.';
+
+  @override
+  String get geoOnlineFallback =>
+      'Выбранная пара не прошла проверку. Приложение вернулось к резервному комплекту.';
+
+  @override
+  String get geoOnlineSaved => 'Выбор сохранён';
+
+  @override
+  String get geoOnlineCurrent => 'Более нового подходящего выпуска нет';
+
+  @override
+  String get geoOnlineCancelled => 'Операция отменена. Выбор не изменён.';
+
+  @override
+  String get geoOnlineBusy =>
+      'Соединение или версия изменились. Дождитесь завершения переключения и проверьте выпуск снова.';
+
+  @override
+  String get geoOnlineInvalid =>
+      'Не удалось подтвердить выпуск или целостность файлов. Прежняя пара сохранена.';
+
+  @override
+  String get geoOnlineIncompatible =>
+      'В выпуске отсутствует категория из встроенного каталога. Прежняя пара сохранена.';
+
+  @override
+  String get geoOnlineNetwork =>
+      'Не удалось завершить проверку. Проверьте соединение и повторите попытку.';
+
+  @override
+  String get geoOnlineStorage =>
+      'Не удалось сохранить обе базы. Проверьте доступное место и повторите попытку.';
+
+  @override
+  String get geoSchedule => 'Автообновление геобаз';
+
+  @override
+  String get geoScheduleHelp =>
+      'Android может отложить обновление из-за экономии заряда или ограничений сети. Возврат прежней пары отключит расписание геобаз и сохранит настройки подписок.';
+
+  @override
+  String get geoScheduleOff => 'Выключено';
+
+  @override
+  String get geoScheduleDay => 'Каждый день';
+
+  @override
+  String get geoScheduleThree => 'Каждые 3 дня';
+
+  @override
+  String get geoScheduleWeek => 'Каждые 7 дней';
+
+  @override
+  String get geoScheduleMonth => 'Каждые 30 дней';
+
+  @override
+  String get geoSchedulePrompt =>
+      'PVPNASS будет проверять GitHub и автоматически выбирать новые проверенные базы XTLS. Для загрузки нужна безлимитная сеть. При активном соединении запросы пройдут через текущий профиль. Когда VPN выключен, приложение обратится к GitHub напрямую. Новые правила маршрутизации вступят в силу при следующем подключении.';
+
+  @override
+  String get geoScheduleAccept => 'Включить расписание';
+
+  @override
+  String get geoScheduleLast => 'Последняя проверка по расписанию';
+
+  @override
+  String get geoScheduleBusy => 'Идёт фоновая проверка геобаз';
+
+  @override
+  String get geoScheduleError =>
+      'Не удалось сохранить настройку. Откройте раздел снова и проверьте расписание.';
+
+  @override
+  String get geoAgent => 'Короткий User-Agent';
+
+  @override
+  String get geoAgentHelp =>
+      'Короткий вариант скрывает от GitHub название системы. Обе строки исключают HWID, модель телефона и данные подписки.';
 
   @override
   String get geoDataTitle => 'Геобазы Xray';
@@ -1362,6 +1557,14 @@ class AppLocalizationsRu extends AppLocalizations {
       'Для этой подписки действуют общие настройки.';
 
   @override
+  String get androidChoiceHint =>
+      'Случайный и самый быстрый сервер выбираются в активной подписке по успешным замерам за последние 5 минут. Если подходящих нет, останется текущий.';
+
+  @override
+  String get androidChoiceHelp =>
+      'При запуске можно оставить последний сервер или выбрать случайный либо самый быстрый. Для выбора используются только готовые успешные замеры совместимых серверов этой подписки за последние 5 минут.';
+
+  @override
   String get startChoice => 'Сервер при запуске';
 
   @override
@@ -1692,6 +1895,85 @@ class AppLocalizationsRu extends AppLocalizations {
   String get routingImportTitle => 'Импорт маршрутов';
 
   @override
+  String get routingSourceHint =>
+      'Можно вставить HTTPS-ссылку на файл .json или .deeplink. Сначала подтвердите адрес сайта.';
+
+  @override
+  String routingSourceAsk(String host) {
+    return 'Скачать правила с $host?';
+  }
+
+  @override
+  String get routingSourceNotice =>
+      'Прямой запрос без VPN. Сайт увидит ваш IP-адрес. Проверьте, что доверяете источнику. Правила можно будет изучить перед сохранением.';
+
+  @override
+  String get routingSourceDownload => 'Скачать';
+
+  @override
+  String get routingSourceBlocked =>
+      'Прямая загрузка доступна только в открытом приложении при отключённом VPN. Если защита включена, выберите местный файл.';
+
+  @override
+  String get routingSourceFailed =>
+      'Не удалось получить правила. Проверьте HTTPS-адрес и формат файла. Переходы на другой адрес запрещены.';
+
+  @override
+  String get routingSourceWatch => 'Проверять изменения';
+
+  @override
+  String get routingSourceHelp =>
+      'По умолчанию сайт проверяется только в открытом приложении с выключенным VPN. На экране импорта можно отдельно разрешить фоновые проверки или отвязать сайт. Новые правила применяются с вашего согласия.';
+
+  @override
+  String get routingBackground => 'Проверять в фоне';
+
+  @override
+  String get routingBackgroundHelp =>
+      'Фоновая проверка идёт напрямую при выключенном VPN в сети, которую Android считает безлимитной. Сайт видит ваш IP. Android может отложить проверку. Для замены правил потребуется ваше подтверждение.';
+
+  @override
+  String routingBackgroundConsent(String host, String period) {
+    return 'Разрешить проверять $host каждые $period, даже когда приложение закрыто?';
+  }
+
+  @override
+  String get routingBackgroundFailed =>
+      'Не удалось включить фоновую проверку. Проверьте источник и повторите попытку.';
+
+  @override
+  String routingSourceConsent(String host, String period) {
+    return 'Разрешить прямую проверку на $host каждые $period при открытом приложении и отключённом VPN. Если у набора был другой источник, он будет отвязан.';
+  }
+
+  @override
+  String get routingSourceName =>
+      'Для проверки изменений нужен профиль с собственным именем. При совпадении имён выберите существующий набор.';
+
+  @override
+  String get routingSourceRemove => 'Отвязать источник';
+
+  @override
+  String routingSourceKeep(String name) {
+    return 'Автопроверки для «$name» прекратятся. Сохранённые правила останутся на устройстве.';
+  }
+
+  @override
+  String get routingSourceChanged => 'Есть изменения. Проверьте новые правила.';
+
+  @override
+  String get routingSourceSame => 'Изменений нет';
+
+  @override
+  String routingSourceChecked(String date) {
+    return 'Последняя проверка $date';
+  }
+
+  @override
+  String get routingSourceAuto =>
+      'Источник предлагает автопроверку. Выберите интервал, если хотите её включить.';
+
+  @override
   String get routingImportHint =>
       'Вставьте ссылку Happ, INCY или PVPNASS либо откройте файл JSON. Перед сохранением проверьте все правила.';
 
@@ -1933,6 +2215,51 @@ class AppLocalizationsRu extends AppLocalizations {
   String get backupShort => 'Из копии';
 
   @override
+  String get profileFileAction => 'Серверы без ссылки на подписку';
+
+  @override
+  String get profileFileHint =>
+      'Сохранить файл с паролем для другого устройства Android.';
+
+  @override
+  String profileFileSummary(int count, int profiles) {
+    return 'Серверов для переноса · $count. Из них полных профилей Xray · $profiles.';
+  }
+
+  @override
+  String get profileFileWarning =>
+      'В файл войдут ключи доступа к серверам и правила маршрутизации. Ими сможет воспользоваться любой, у кого есть файл и пароль. Храните пароль отдельно. На другом устройстве выберите «Импорт серверов» → «Открыть файл».';
+
+  @override
+  String get profileFileLocal =>
+      'Серверы добавятся без автообновления. Подписки и настройки останутся прежними.';
+
+  @override
+  String get profileFilePassword => 'Пароль файла';
+
+  @override
+  String get profileFileOpen => 'Открыть файл серверов';
+
+  @override
+  String get profileFilePreview => 'Проверить серверы';
+
+  @override
+  String get profileFileBlocked =>
+      'Не удалось безопасно сохранить файл. Проверьте, нет ли в профилях вложенных ссылок, данных доступа к подписке или неподдерживаемых параметров.';
+
+  @override
+  String get profileFileLarge =>
+      'В файл помещается до 4096 серверов. Размер файла должен быть меньше 5 МиБ.';
+
+  @override
+  String get profileFileInvalid =>
+      'Не удалось прочитать набор серверов. Выберите файл серверов, сохранённый в PVPNASS.';
+
+  @override
+  String get configZipInvalid =>
+      'Не удалось открыть ZIP. Выберите до 64 файлов настроек без папок и паролей. Упакуйте ссылки HTTPS отдельно от серверов. Пределы размера — 5 МиБ для архива и 10 МиБ для содержимого.';
+
+  @override
   String get backupPassword => 'Пароль копии';
 
   @override
@@ -2121,10 +2448,17 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get providerDisabledAlerts =>
-      'Системные уведомления отключены. Покажем результат в приложении.';
+      'Результат виден в приложении. Чтобы получать уведомления, разрешите их в настройках Android.';
 
   @override
   String get providerOnStart => 'Обновлять при запуске';
+
+  @override
+  String get expiryReminderSetting => 'Напоминать об окончании подписок';
+
+  @override
+  String get expiryReminderHint =>
+      'Приблизительно за три дня до сохранённой даты Android покажет напоминание без имени провайдера и адреса. Интернет не нужен, время доставки зависит от настроек телефона.';
 
   @override
   String get providerNotice => 'Уведомлять об обновлении подписок';
@@ -2392,6 +2726,11 @@ class AppLocalizationsRu extends AppLocalizations {
   String get partialProfile => 'Часть записей пропущена.';
 
   @override
+  String importAccepted(int accepted, int rejected) {
+    return 'Сохранено серверов — $accepted. Пропущено записей — $rejected.';
+  }
+
+  @override
   String get previewFailed =>
       'Не удалось подготовить профиль. Проверьте настройки маршрутов и формат JSON.';
 
@@ -2437,6 +2776,508 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get settingsStyleTitle => 'Интерфейс';
+
+  @override
+  String get tipWallpaper =>
+      'Приложение возьмёт основной цвет из обоев телефона. При смене обоев оттенок может измениться.';
+
+  @override
+  String get tipHaptic =>
+      'Телефон слегка вибрирует при нажатии важных кнопок. Отключите отклик, если он отвлекает.';
+
+  @override
+  String get tipFolders =>
+      'Выберите папки над списком серверов и расставьте их в удобном порядке. Сами серверы останутся на месте.';
+
+  @override
+  String get tipFilter =>
+      'Скрывайте неподходящие серверы в списке по выбранным условиям. Активное соединение сохранится.';
+
+  @override
+  String get tipSwipeFolders =>
+      'Переходите между папками жестом влево или вправо по списку серверов.';
+
+  @override
+  String get tipPowerSize =>
+      'Компактная кнопка освободит больше места для сведений о подключении и списка серверов.';
+
+  @override
+  String get tipExpanded =>
+      'Сводка подписки останется открытой, чтобы сразу видеть лимит и срок действия, если их передал провайдер.';
+
+  @override
+  String get tipInline =>
+      'Список серверов появится под кнопкой подключения. Эта настройка удобна, если вы часто меняете сервер.';
+
+  @override
+  String get tipGlass =>
+      'Чем выше качество, тем сильнее нагрузка на графику. Если прокрутка замедляется, снизьте качество или выберите автоматическую настройку.';
+
+  @override
+  String get tipMotion =>
+      'Панели и экраны будут плавно сменять друг друга. Выключите анимации, если движение мешает.';
+
+  @override
+  String get tipAndroidMode =>
+      'VPN направляет трафик выбранных программ через туннель. В режиме «Только прокси» соединение используют лишь программы, в которых вы настроили прокси.';
+
+  @override
+  String get tipWindowsMode =>
+      'Системный прокси работает с программами, которые учитывают его настройки. Для перехвата трафика других программ выберите TUN, для ручной настройки программ используйте порты.';
+
+  @override
+  String get tipSocks =>
+      'Включает локальный прокси SOCKS5 для программ на этом устройстве. Укажите его адрес, порт и пароль в нужной программе.';
+
+  @override
+  String get tipHttp =>
+      'Отдельный порт HTTP пригодится для программы, которая поддерживает только этот вид прокси. Для него можно задать свой пароль.';
+
+  @override
+  String get tipSocksPort =>
+      'Программа должна подключаться к этому порту SOCKS5. Выберите свободный номер, отличный от порта HTTP.';
+
+  @override
+  String get tipHttpPort =>
+      'Укажите этот порт в программе с поддержкой HTTP-прокси. Выберите свободный номер, отличный от порта SOCKS5.';
+
+  @override
+  String get tipAutoConnect =>
+      'При открытии приложение попробует подключиться к выбранному серверу. Проверьте выбор сервера перед включением.';
+
+  @override
+  String get tipStartChoice =>
+      'При запуске можно оставить последний сервер, выбрать случайный или самый быстрый в подписке. Без свежего замера для быстрого выбора останется текущий сервер.';
+
+  @override
+  String get tipConfirmSwitch =>
+      'Приложение спросит разрешение перед сменой активного сервера. Пока соединение меняется, трафик может идти напрямую.';
+
+  @override
+  String get tipRestoreSwitch =>
+      'Если новый сервер не запустится, приложение попробует снова подключиться к предыдущему. Возврат тоже может не сработать.';
+
+  @override
+  String get tipMtu =>
+      'Это наибольший размер пакета в туннеле. Если часть сайтов не загружается, попробуйте автоматический выбор или меньшее значение.';
+
+  @override
+  String get tipMetered =>
+      'Android сообщит программам, что трафик ограничен. Некоторые программы станут реже обновляться в фоне.';
+
+  @override
+  String get tipStartup =>
+      'Приложение откроется после входа в Windows. Чтобы оно также подключалось к серверу, включите автоподключение.';
+
+  @override
+  String get tipTray =>
+      'Оставляет соединение активным и убирает окно в область уведомлений. Чтобы вернуться, нажмите значок приложения.';
+
+  @override
+  String get tipRegisterLinks =>
+      'Разрешает Windows открывать ссылки PVPNASS в этом приложении. Проверяйте источник ссылки перед импортом.';
+
+  @override
+  String get tipHelper =>
+      'Служба нужна для работы TUN в Windows. При установке система попросит разрешение администратора.';
+
+  @override
+  String get tipPingMethod =>
+      'GET и HEAD проверяют ответ сайта через сервер. TCP и ICMP проверяют доступность самого сервера и не гарантируют работу сайтов.';
+
+  @override
+  String get tipPingService =>
+      'Выберите сайт, по ответу которого приложение сравнит серверы. Если сайт недоступен, замер может не получиться даже на рабочем сервере.';
+
+  @override
+  String get tipPingMode =>
+      'Выберите, когда открывать новое соединение для замера. Повторное использование соединения помогает оценить задержку без времени на запуск.';
+
+  @override
+  String get tipPingSamples =>
+      'Несколько измерений помогают сгладить случайные скачки задержки. Чем больше запросов, тем дольше проверка и выше расход трафика.';
+
+  @override
+  String get tipPingTimeout =>
+      'Это время ожидания всей серии запросов к одному серверу. Слишком короткий срок может скрыть медленные серверы.';
+
+  @override
+  String get tipPingDisplay =>
+      'Выберите, как отмечать задержку и доступность в списке. Способ измерения останется прежним.';
+
+  @override
+  String get tipPingTime =>
+      'Рядом с результатом будет видно, когда прошла проверка. Так проще заметить устаревшие измерения.';
+
+  @override
+  String get tipActiveCheck =>
+      'Добавляет на главный экран проверку одного сайта через действующее соединение. Запрос отправляется при нажатии и расходует трафик.';
+
+  @override
+  String get tipProfileRules =>
+      'Правила из JSON профиля определяют, какие сайты открываются через VPN, какие напрямую, а какие блокируются. Включите их, если провайдер настроил маршруты для вас.';
+
+  @override
+  String get tipLocalRules =>
+      'Применяет ваши правила к подходящему трафику. Можно временно отключить их без удаления.';
+
+  @override
+  String get tipDefaultDirect =>
+      'Соединения без совпадений пойдут в обход VPN, если действуют ваши правила. Укажите нужные сайты в правилах для прокси до включения.';
+
+  @override
+  String get tipSelectors =>
+      'Выберите, какие сайты открывать через прокси, какие напрямую, а какие блокировать. Ошибка в правиле может отправить трафик в обход VPN.';
+
+  @override
+  String get tipBlockAds =>
+      'Блокирует известные рекламные домены по списку GeoSite. Некоторые сайты могут перестать работать правильно.';
+
+  @override
+  String get tipBlockUdp =>
+      'Блокирует пакеты UDP, кроме DNS на порту 53, даже при использовании правил подписки. Звонки, видео и игры могут перестать работать.';
+
+  @override
+  String get tipRouteOnly =>
+      'Xray использует распознанное имя сайта для выбора маршрута, сохраняя исходный IP. Если выключить, адрес назначения может измениться.';
+
+  @override
+  String get tipResolveRoutes =>
+      'Выберите, когда искать IP сайта для проверки правил. Дополнительные запросы DNS могут замедлить открытие сайта.';
+
+  @override
+  String get tipDefaultRoutes =>
+      'Выберите, какие адреса смогут идти напрямую при использовании правил приложения. Напрямую означает, что эти соединения обойдут VPN.';
+
+  @override
+  String get tipLan =>
+      'Укажите, как открывать адреса домашней или рабочей сети. Прямой доступ обходит прокси и может понадобиться для принтера или роутера.';
+
+  @override
+  String get tipDirectProcesses =>
+      'Перечислите имена программ Windows по одному в строке. Их соединения будут обходить VPN.';
+
+  @override
+  String get tipServerIp =>
+      'При поиске IP сервера по имени Xray сначала попробует выбранный тип адреса. Сохраните автоматический выбор, если не знаете, какой тип доступен в сети.';
+
+  @override
+  String get tipResolveServer =>
+      'Xray сам найдёт IP сервера через прямой DNS. Это полезно, если другие программы на устройстве не могут определить адрес.';
+
+  @override
+  String get tipDnsPort =>
+      'На этот локальный порт программы отправят запросы DNS. Укажите свободный номер, отличный от портов прокси.';
+
+  @override
+  String get tipDnsQuery =>
+      'Задаёт, какие адреса сайтов запрашивать у DNS. Выбор одного типа может сделать часть сайтов недоступной.';
+
+  @override
+  String get tipDnsPresets =>
+      'Выбранный вариант заменит список DNS для VPN. Обычный UDP не шифрует запросы.';
+
+  @override
+  String get tipDirectDns =>
+      'Этот сервер DNS обрабатывает запросы напрямую, в том числе для поиска адреса VPN. Выбирайте доверенную службу.';
+
+  @override
+  String get tipRemoteDns =>
+      'Укажите по одному серверу DNS для туннеля в строке. Если эти серверы недоступны, сайты по имени могут не открыться.';
+
+  @override
+  String get tipWidget =>
+      'Виджет открывает выбранный экран без подключения. Кнопка справа останавливает VPN или прокси на разблокированном телефоне, а постоянным VPN управляет Android.';
+
+  @override
+  String get tipNotificationServer =>
+      'Имя сервера будет видно в уведомлении. Выключите, если не хотите показывать его на экране блокировки.';
+
+  @override
+  String get tipNotificationSpeed =>
+      'Показывает в уведомлении текущую скорость приёма и передачи данных. Так можно проверить активность, не открывая приложение.';
+
+  @override
+  String get tipSpeedIcon =>
+      'Суммарная скорость появится на значке в строке состояния. На маленьком экране цифры могут быть плохо видны.';
+
+  @override
+  String get tipNotificationDelay =>
+      'Показывает в уведомлении последний измеренный пинг. Включение не запускает новые замеры.';
+
+  @override
+  String get tipNotificationSwitch =>
+      'Добавляет в уведомление действие для смены сервера. При смене соединение может ненадолго прерваться.';
+
+  @override
+  String get tipBoot =>
+      'После перезагрузки телефона приложение попробует восстановить VPN. Для этого Android должен разрешать работу в фоне.';
+
+  @override
+  String get tipInterval =>
+      'Приложение само проверит, изменился ли список серверов, и обновит его. Более частые проверки расходуют больше трафика.';
+
+  @override
+  String get tipTimeout =>
+      'Столько секунд приложение ждёт ответ при загрузке подписки. Если сеть медленная, попробуйте увеличить время.';
+
+  @override
+  String get tipRefreshStart =>
+      'Приложение проверит список серверов при запуске. Это расходует трафик даже без подключения к VPN.';
+
+  @override
+  String get tipSubscriptionNotices =>
+      'Показывает результат фонового обновления подписок. Так вы узнаете об изменениях или сбое загрузки.';
+
+  @override
+  String get tipTestStart =>
+      'При запуске приложение проверит задержку серверов, если VPN выключен. Проверка расходует трафик.';
+
+  @override
+  String get tipTestRefresh =>
+      'После обновления серверов приложение проверит их задержку при выключенном VPN. Проверка расходует трафик.';
+
+  @override
+  String get tipSort =>
+      'Выберите порядок по имени, задержке или списку провайдера. Смена порядка сохранит выбранный сервер.';
+
+  @override
+  String get tipHwid =>
+      'При получении подписки провайдер увидит идентификатор устройства. Без него некоторые провайдеры отклоняют запрос.';
+
+  @override
+  String get tipAgent =>
+      'Это имя программы в запросах подписки. Меняйте его по инструкции провайдера, чтобы получить подходящий формат списка.';
+
+  @override
+  String get tipIdle =>
+      'Через указанное число секунд без передачи данных Xray закроет неактивное соединение. Слишком малое значение может прерывать работу программ.';
+
+  @override
+  String get tipMemory =>
+      'Показывает в приложении, сколько памяти занимает работающее ядро. Здесь можно заметить рост потребления во время соединения.';
+
+  @override
+  String get tipPort =>
+      'Windows будет использовать этот порт локального прокси. Укажите ноль, чтобы приложение выбрало свободный порт само.';
+
+  @override
+  String get tipFragment =>
+      'Xray разделит начало защищённого соединения на части для поддерживаемых серверов. Если подключение ухудшилось, выключите опцию и переподключитесь.';
+
+  @override
+  String get tipFragmentBytes =>
+      'Размер части можно указать числом или диапазоном. Очень мелкие части могут замедлить подключение.';
+
+  @override
+  String get tipFragmentDelay =>
+      'Укажите паузу в миллисекундах между частями. Большая пауза увеличивает время подключения.';
+
+  @override
+  String get tipMux =>
+      'Объединяет несколько потоков в одном соединении с поддерживаемым сервером. Если загрузки замедлятся, выключите и переподключитесь.';
+
+  @override
+  String get tipMuxTcp =>
+      'Ограничивает число потоков TCP в одном соединении. При большой нагрузке потоки могут мешать друг другу.';
+
+  @override
+  String get tipMuxUdp =>
+      'Потоки UDP можно объединить с TCP, вести отдельно или оставить без объединения. Если звонки прерываются, попробуйте отключить объединение UDP.';
+
+  @override
+  String get tipMuxUdpLimit =>
+      'Ограничивает число потоков UDP в одном соединении. Чем их больше, тем сильнее на них повлияет обрыв соединения.';
+
+  @override
+  String get tipMuxQuic =>
+      'Выберите, как передавать UDP на порту 443, которым часто пользуются браузеры. Блокировка может замедлить или нарушить загрузку сайтов.';
+
+  @override
+  String get tipLog =>
+      'Подробный журнал помогает разобраться в сбоях, но может содержать адреса. После проверки верните обычный уровень.';
+
+  @override
+  String get settingsNetworkGroup => 'Сеть и проверка связи';
+
+  @override
+  String get tipAdvancedNetwork =>
+      'Откройте настройки задержки, маршрутов и DNS. Изменения сетевых правил применятся при следующем подключении.';
+
+  @override
+  String get tipOkHttp =>
+      'При ошибке прямой загрузки попробуйте HTTP/1.1. При включённом VPN запросы идут через активный профиль.';
+
+  @override
+  String get tipAndroidApps =>
+      'Выберите, какие приложения используют VPN. Приложения вне списка защиты могут отправлять данные напрямую.';
+
+  @override
+  String get tipAndroidAppsMode =>
+      'Можно пропускать через VPN все приложения, только отмеченные или все кроме отмеченных. Проверьте режим перед сохранением.';
+
+  @override
+  String get tipAndroidSystem =>
+      'В списке появятся системные приложения Android. Меняйте их маршрут осторожно, чтобы службы телефона не перестали работать.';
+
+  @override
+  String get tipNativeLimits =>
+      'Ограничьте память ядра и число открытых соединений, если телефон перегружен. Слишком низкие значения могут замедлить связь.';
+
+  @override
+  String get tipMemoryLimit =>
+      'Ядро будет стараться уложиться в этот объём памяти. Лимит можно превысить, а слишком низкое значение замедлит работу.';
+
+  @override
+  String get tipFlowLimit =>
+      'При достижении лимита новые соединения этого типа будут отклонены. Введите ноль, чтобы снять ограничение.';
+
+  @override
+  String get tipScreenStop =>
+      'Когда экран блокируется, VPN отключится и трафик сможет идти напрямую. После разблокировки подключитесь снова вручную.';
+
+  @override
+  String get tipTile =>
+      'Плитка в шторке позволяет управлять VPN без открытия приложения. Если Android не добавляет её автоматически, перетащите плитку в меню изменения быстрых настроек.';
+
+  @override
+  String get tipTileDetails =>
+      'Имя сервера и состояние соединения будут видны в шторке. Выключите эту настройку, чтобы скрыть их.';
+
+  @override
+  String get tipPinWidget =>
+      'Виджет даёт быстрый доступ к VPN с главного экрана. Если телефон не предложит установить его, добавьте его через меню виджетов.';
+
+  @override
+  String get tipAutomation =>
+      'Tasker сможет включать и выключать VPN без подтверждения. Ссылки команд содержат секретный ключ, храните их в тайне.';
+
+  @override
+  String get tipSeparateAuth =>
+      'Для SOCKS5 и HTTP можно задать разные данные доступа. Для остальных портов приложение создаёт пароль автоматически.';
+
+  @override
+  String get tipManualAuth =>
+      'Задайте собственные логин и пароль для прокси. Не используйте пароль от другой учётной записи.';
+
+  @override
+  String get tipProxyUser =>
+      'Введите это имя в программе, которая подключится к прокси. Оно должно совпадать с сохранённым здесь.';
+
+  @override
+  String get tipProxyPassword =>
+      'Этот пароль потребуется программам для доступа к прокси. Используйте генератор, если нужен новый пароль.';
+
+  @override
+  String get tipSchedule =>
+      'Здесь видно, когда обновятся подписки и какие попытки отложены. Можно сразу обновить выбранные подписки.';
+
+  @override
+  String get tipRefreshBackground =>
+      'Android сможет проверять подписки, пока приложение закрыто. Ограничения питания могут отложить проверку.';
+
+  @override
+  String get tipDensity =>
+      'Измените высоту строк, чтобы видеть больше серверов или сделать нажатие удобнее.';
+
+  @override
+  String get tipSeason =>
+      'Приложение может менять оформление по календарю или показывать выбранную сцену постоянно. Выключите оформление, чтобы оставить только основную тему.';
+
+  @override
+  String get tipSeasonLevel =>
+      'Выберите, сколько деталей появится в сцене. Если прокрутка замедлится, уменьшите их количество.';
+
+  @override
+  String get tipSeasonMotion =>
+      'Включает движение деталей сцены. Для неподвижного фона выключите эффект или используйте уменьшение движения в системе.';
+
+  @override
+  String get tipRecord =>
+      'Выберите, какие события приложение сохранит в журнале. Подробные записи могут содержать адреса, проверьте их перед отправкой.';
+
+  @override
+  String get tipRetention =>
+      'Выберите, как долго хранить историю событий. При сокращении срока старые записи удалятся после подтверждения.';
+
+  @override
+  String get tipFallback =>
+      'При временной ошибке приложение сможет запросить подписку по другому адресу. Задайте его только по инструкции провайдера.';
+
+  @override
+  String get tipOrder =>
+      'Измените место подписки в списке. Текущий сервер и подключение сохранятся.';
+
+  @override
+  String get tipHiddenHome =>
+      'Скрывает сводку и встроенный список этой подписки. Её серверы остаются доступны через общий список.';
+
+  @override
+  String get tipSelectorEnabled =>
+      'Включайте или приостанавливайте эту группу, сохраняя адреса и выбранное действие. При совпадении важен порядок групп.';
+
+  @override
+  String get tipSelectorName =>
+      'Дайте группе понятное название, чтобы найти её среди других правил. Название применяется только для отображения.';
+
+  @override
+  String get tipSelectorAction =>
+      'Задайте действие для адресов этой группы. Прямой доступ отправляет трафик в обход VPN.';
+
+  @override
+  String get tipSelectorTarget =>
+      'Для этих адресов будет использоваться выбранный сервер. Если он исчезнет из подписки, проверьте правило перед подключением.';
+
+  @override
+  String get tipSelectorSites =>
+      'Укажите сайты, IP или категории по одному в строке. Перед подключением проверьте совпадение на примере адреса.';
+
+  @override
+  String get tipSelectorProfile =>
+      'Выберите набор правил для этой подписки. Если приоритет JSON включён, сначала действуют правила профиля.';
+
+  @override
+  String get tipProxyPeer =>
+      'Укажите IPv4 доверенного устройства в этой сети, чтобы разрешить ему доступ на 15 минут. Используйте защищённую сеть, поскольку пароль прокси передаётся без шифрования.';
+
+  @override
+  String get tipGateway =>
+      'Найдите шлюз в сведениях о Wi-Fi на втором устройстве. Ошибка в адресе помешает использовать точку доступа.';
+
+  @override
+  String get tipRouteUpdate =>
+      'Сохраните копию, если хотите сначала проверить новые правила. При замене изменения затронут подписки, использующие этот набор.';
+
+  @override
+  String get tipPreferences =>
+      'Сохраните настройки интерфейса и замеров или перенесите их на другое устройство. В этот файл не входят подписки и адреса серверов.';
+
+  @override
+  String get tipLockedProfile =>
+      'Для изменения или удаления этого профиля сначала отключитесь от сервера.';
+
+  @override
+  String get tipBusyPing =>
+      'Проверка станет доступна, когда завершится текущий замер или обновление.';
+
+  @override
+  String optionHelpTitle(String title) {
+    return 'Справка о «$title»';
+  }
+
+  @override
+  String get connectionRetry => 'Повторить';
+
+  @override
+  String get connectionFix => 'Исправить';
+
+  @override
+  String get androidPreviousUnsupported =>
+      'Параметры предыдущего сервера не поддерживаются. Повторите подключение с выбранным сервером.';
+
+  @override
+  String get androidRecentResults =>
+      'Для выбора используются замеры за последние 5 минут.';
 
   @override
   String get settingsSystemTitle => 'Система';
@@ -2521,7 +3362,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get installFallback =>
-      'Автоматическая установка не удалась. Открыть проверенный файл в системном установщике? Повторно скачивать его не придётся.';
+      'Android не смог начать установку. Открыть проверенный файл в системном установщике? Повторно скачивать его не придётся.';
 
   @override
   String get forgetSub => 'Удалить подписку';
@@ -2638,7 +3479,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get releaseFetching => 'Скачивание обновления…';
 
   @override
-  String get releaseVerified => 'SHA-256 совпала. Установка обновления…';
+  String get releaseVerified => 'Файл проверен. Ждём ответа установщика…';
 
   @override
   String get themePackIn => 'Импорт темы';
@@ -3213,6 +4054,335 @@ class AppLocalizationsRu extends AppLocalizations {
   String get batteryPage => 'Оптимизация батареи';
 
   @override
+  String get backgroundWorkTitle => 'Работа в фоне';
+
+  @override
+  String get backgroundWorkHint => 'Разрешения, батарея и состояние службы';
+
+  @override
+  String get backgroundWorkHelp =>
+      'Если VPN отключается при блокировке экрана, проверьте, разрешает ли телефон приложению работать в фоне.';
+
+  @override
+  String get backgroundVpn => 'Согласие на VPN';
+
+  @override
+  String get backgroundVpnHelp =>
+      'При подключении Android может попросить разрешение и отключить другой VPN. Здесь можно открыть системные настройки VPN.';
+
+  @override
+  String get backgroundVpnActive => 'Получено для текущего туннеля';
+
+  @override
+  String get backgroundVpnDenied =>
+      'Последний запрос отклонён или доступ отозван. Подключитесь снова.';
+
+  @override
+  String get backgroundVpnPending => 'Android проверит доступ при подключении';
+
+  @override
+  String get backgroundNotificationsHelp =>
+      'Уведомление позволяет отключить VPN из шторки. Даже если его скрыть, служба может продолжить работу.';
+
+  @override
+  String get backgroundNotificationsOff => 'Уведомления приложения отключены';
+
+  @override
+  String get backgroundNotificationsOn => 'Уведомления разрешены';
+
+  @override
+  String get backgroundChannelOff => 'Канал уведомлений VPN отключён';
+
+  @override
+  String get backgroundBatteryHelp =>
+      'Энергосбережение может ограничить работу VPN во сне. Снятие ограничений увеличивает расход батареи.';
+
+  @override
+  String get backgroundOptimized => 'Оптимизация Android действует';
+
+  @override
+  String get backgroundRestricted => 'Android ограничивает работу в фоне';
+
+  @override
+  String get backgroundExempt => 'Исключение из оптимизации Android';
+
+  @override
+  String get backgroundBatteryXiaomi =>
+      'На Xiaomi откройте «Питание» → «Сведения о батарее» → «Контроль активности». Проверьте режим «Нет ограничений».';
+
+  @override
+  String get backgroundPowerSaving => 'Включена экономия энергии';
+
+  @override
+  String get backgroundAutostart => 'Автозапуск';
+
+  @override
+  String get backgroundAutostartHelp =>
+      'Прошивка может запрещать запуск приложения в фоне. Для восстановления VPN после перезагрузки отдельно включите эту настройку в PVPNASS.';
+
+  @override
+  String get backgroundXiaomiStart =>
+      'На Xiaomi найдите PVPNASS в списке «Автозапуск в фоновом режиме».';
+
+  @override
+  String get backgroundCheckSettings => 'Проверить в настройках';
+
+  @override
+  String get backgroundFallback =>
+      'Открыты сведения о PVPNASS. Проверьте параметр вручную.';
+
+  @override
+  String get backgroundUnavailable =>
+      'Android не вернул данные. Повторите проверку или откройте нужную настройку.';
+
+  @override
+  String get backgroundLoading => 'Чтение настроек Android…';
+
+  @override
+  String get backgroundDiagnostics => 'Состояние VPN';
+
+  @override
+  String get backgroundSampled => 'Данные на';
+
+  @override
+  String get backgroundWifiTitle => 'Предлагать смену сервера по Wi-Fi';
+
+  @override
+  String get backgroundWifiHelp =>
+      'После перехода с мобильной сети на Wi-Fi нажмите на подсказку в шторке, чтобы открыть список серверов. Решение о смене принимаете вы.';
+
+  @override
+  String get backgroundWifiHint =>
+      'Только уведомление при переходе с мобильной сети на Wi-Fi';
+
+  @override
+  String get backgroundWifiDenied => 'Для подсказок разрешите уведомления VPN';
+
+  @override
+  String get reserveTitle => 'Резервный сервер';
+
+  @override
+  String get reserveHelp =>
+      'Для текущего VPN можно выбрать один сервер из той же подписки. Ручная остановка или смена сервера отменяет разрешение.';
+
+  @override
+  String get reserveDisabled =>
+      'Выключено. Подключите VPN из подписки без локальных портов.';
+
+  @override
+  String get reserveOff => 'Выключено. Выбрать для этого сеанса';
+
+  @override
+  String get reserveEmpty => 'В этой подписке нет другого подходящего сервера.';
+
+  @override
+  String get reserveWifi => 'Перейти при устойчивом Wi-Fi';
+
+  @override
+  String get reserveWifiHelp =>
+      'Отсчёт начинается, когда Android подтверждает доступ к интернету по Wi-Fi, в том числе если телефон уже подключён. При потере или смене сети отсчёт начнётся заново.';
+
+  @override
+  String get reserveDelay => 'Ожидание на Wi-Fi';
+
+  @override
+  String get reserveDelayHelp =>
+      'Выберите от 1 до 20 минут непрерывного Wi-Fi. При спящем экране Android может отложить проверку.';
+
+  @override
+  String get reserveRecovery => 'Перейти при сбое Xray';
+
+  @override
+  String get reserveRecoveryHelp =>
+      'Сервер сменится после четырёх неудачных попыток восстановить Xray при доступной сети. Медленный сайт или пропажа сигнала сами по себе смену не вызывают.';
+
+  @override
+  String get reserveConsent => 'Разрешить одну автоматическую попытку';
+
+  @override
+  String get reserveEffect =>
+      'Будут действовать правила выбранного профиля. При неудаче приложение попытается вернуть рабочий сервер или оставит трафик VPN заблокированным.';
+
+  @override
+  String get reserveDuration =>
+      'Разрешение действует до первой попытки или остановки VPN. При новом подключении останется прежний выбор.';
+
+  @override
+  String get reserveArm => 'Разрешить на один раз';
+
+  @override
+  String get reserveCancel => 'Отменить автопереход';
+
+  @override
+  String get reserveFailed =>
+      'Автопереход не выполнен. Проверьте состояние VPN.';
+
+  @override
+  String get reserveUsedWifi => 'Выбран резервный сервер по Wi-Fi';
+
+  @override
+  String get reserveUsedRecovery => 'Xray запущен с резервным сервером';
+
+  @override
+  String get reserveWifiOnly => 'Сервер подходит только для Wi-Fi.';
+
+  @override
+  String get reservePending => 'Смена сервера уже запланирована';
+
+  @override
+  String get backgroundExcludedHelp =>
+      'Исключённое приложение выходит в интернет напрямую и может потерять доступ к сети при системной блокировке.';
+
+  @override
+  String get androidCleanupFailed =>
+      'Не удалось подтвердить остановку. Откройте сведения о PVPNASS, нажмите «Остановить» и заново откройте приложение.';
+
+  @override
+  String get androidOtherVpn =>
+      'Проверьте, не подключён ли другой VPN. PVPNASS не отключает его автоматически.';
+
+  @override
+  String get androidSwitchIncompatible =>
+      'Настройки подключения изменились. Чтобы применить их, отключите VPN или прокси вручную и подключитесь заново.';
+
+  @override
+  String get androidSwitchUnconfirmed =>
+      'Android не подтвердил смену сервера. Проверьте состояние VPN перед новой попыткой.';
+
+  @override
+  String get backgroundDiagnosticHelp =>
+      'Здесь показано состояние телефона, а ответ сайта через профиль можно проверить кнопкой «Проверить соединение» на главном экране. Если кнопки нет, включите её в разделе «Пинг серверов».';
+
+  @override
+  String get backgroundService => 'Служба VPN';
+
+  @override
+  String get backgroundCore => 'Ядро Xray';
+
+  @override
+  String get backgroundTunnel => 'Интерфейс TUN';
+
+  @override
+  String get backgroundNetwork => 'Сеть для туннеля';
+
+  @override
+  String get backgroundNotification => 'Уведомление в системе';
+
+  @override
+  String get backgroundRunning => 'Работает';
+
+  @override
+  String get backgroundStopped => 'Остановлено';
+
+  @override
+  String get backgroundOpen => 'Открыт';
+
+  @override
+  String get backgroundClosed => 'Закрыт';
+
+  @override
+  String get backgroundReady => 'Выбрана';
+
+  @override
+  String get backgroundWaiting => 'Ожидание сети';
+
+  @override
+  String get backgroundPosted => 'Зарегистрировано';
+
+  @override
+  String get backgroundNotPosted => 'Уведомления нет';
+
+  @override
+  String get backgroundUnknown => 'Нет данных';
+
+  @override
+  String get backgroundEvents => 'События за последний час';
+
+  @override
+  String get backgroundEventsHelp =>
+      'Здесь остаются до 16 событий, пока работает процесс приложения. Ссылки и адреса не записываются.';
+
+  @override
+  String get backgroundLastExit =>
+      'Последнее завершение приложения по данным Android';
+
+  @override
+  String get backgroundStarted => 'Туннель и Xray запущены';
+
+  @override
+  String get backgroundOffline => 'Потеря сети или запуск без сети';
+
+  @override
+  String get backgroundRetry => 'Перезапуск ядра';
+
+  @override
+  String get backgroundCoreLost => 'Ядро не ответило';
+
+  @override
+  String get backgroundTunLost => 'Интерфейс TUN потерян';
+
+  @override
+  String get backgroundRevoked => 'Android отозвал VPN';
+
+  @override
+  String get backgroundManualStop => 'Команда отключить VPN';
+
+  @override
+  String get backgroundScreenStop => 'Остановка по блокировке экрана';
+
+  @override
+  String get backgroundRemoved => 'Окно убрано из недавних';
+
+  @override
+  String get backgroundDestroyed => 'Android остановил службу';
+
+  @override
+  String get backgroundNotifyFailed => 'Не удалось обновить уведомление';
+
+  @override
+  String get backgroundStartFailed => 'Не удалось запустить службу';
+
+  @override
+  String get backgroundCheckOk => 'Сайт ответил при ручной проверке';
+
+  @override
+  String get backgroundCheckFailed =>
+      'Ручная проверка не подтвердила ответ сайта';
+
+  @override
+  String get backgroundCheckDirect =>
+      'Проверка остановлена из-за прямого маршрута';
+
+  @override
+  String get backgroundCheckBlocked => 'Проверку заблокировали правила';
+
+  @override
+  String get backgroundRestoreSkipped =>
+      'Автоматическое восстановление отменено';
+
+  @override
+  String get backgroundExitMemory => 'Android освободил память';
+
+  @override
+  String get backgroundExitCrash => 'Сбой приложения';
+
+  @override
+  String get backgroundExitHang => 'Приложение не отвечало';
+
+  @override
+  String get backgroundExitPermission => 'Изменились разрешения';
+
+  @override
+  String get backgroundExitUpdate => 'Установка обновления';
+
+  @override
+  String get backgroundExitUser =>
+      'По запросу пользователя или при замене приложения';
+
+  @override
+  String get backgroundExitOther => 'Другая или неизвестная причина';
+
+  @override
   String get batteryHelp => 'Открыть настройки энергосбережения Android';
 
   @override
@@ -3370,6 +4540,64 @@ class AppLocalizationsRu extends AppLocalizations {
   String get dnsV6 => 'Только IPv6';
 
   @override
+  String get androidDnsBootstrap => 'DNS для имени VPN-сервера';
+
+  @override
+  String get androidDnsBootstrapHint =>
+      'Введите публичный IP или адрес DoH с IP и путём /dns-query. Запрос идёт напрямую до установки туннеля, а пустое поле возвращает обычный выбор DNS.';
+
+  @override
+  String get androidDnsSplit => 'Прямой DNS для прямых сайтов';
+
+  @override
+  String get androidDnsSplitHint =>
+      'Для явно указанных прямых доменов запросы пойдут напрямую, по умолчанию через 77.88.8.8. При конфликте с правилами VPN или блокировки запрос останется в туннеле.';
+
+  @override
+  String get androidDnsHosts => 'Локальные DNS-записи';
+
+  @override
+  String get androidDnsHostsHint =>
+      'В каждой строке введите точное имя сайта и публичный IP через пробел, до 32 строк. Не указывайте имя самого VPN-сервера.';
+
+  @override
+  String get androidDnsFake => 'Виртуальные адреса FakeDNS';
+
+  @override
+  String get androidDnsFakeHint =>
+      'В режиме VPN без локального прокси и DNS-порта Xray подставляет временные адреса для определения домена. После отключения VPN часть сайтов может быть недоступна до очистки кеша DNS.';
+
+  @override
+  String get androidDnsFakeOff =>
+      'FakeDNS действует только в режиме VPN без локальных портов.';
+
+  @override
+  String get androidDnsLocalHint =>
+      'Раздельный DNS и FakeDNS работают с локальными правилами. По умолчанию полный JSON подписки сохраняет свои DNS и правила.';
+
+  @override
+  String get androidDnsImported => 'Отключить DNS из импорта';
+
+  @override
+  String get androidDnsImportedHint =>
+      'Импортированные адреса действуют только с подтверждённым набором правил. Изменение личных адресов DNS также отменит это разрешение.';
+
+  @override
+  String get androidDnsApprove => 'Применить DNS вместе с правилами';
+
+  @override
+  String get androidDnsConsent =>
+      'Выбранные службы DNS увидят запрашиваемые имена, а локальные записи могут менять адреса сайтов. Проверьте значения до применения, особенно адреса прямых запросов.';
+
+  @override
+  String get androidDnsOnlyApply =>
+      'DNS действует только с этим набором при применении. Сохранение копии без активации не переносит настройки DNS.';
+
+  @override
+  String get androidDnsRevoke =>
+      'При применении прежнее разрешение на DNS из импорта будет сброшено.';
+
+  @override
   String get dnsScope =>
       'Эти параметры определяют, где искать адреса сайтов. Выбор IPv4 или IPv6 для DNS не блокирует соединения по другим IP.';
 
@@ -3488,6 +4716,161 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get themePreview => 'Предпросмотр темы';
+
+  @override
+  String get appearanceHueHelp =>
+      'Выберите оттенок на полосе цветов. Для точного совпадения можно ввести шесть цифр и букв от A до F в поле HEX.';
+
+  @override
+  String get appearanceSaturationHelp =>
+      'Уменьшайте насыщенность, чтобы приблизить цвет к серому. Увеличивайте её, чтобы сделать его сочнее.';
+
+  @override
+  String get appearanceLightnessHelp =>
+      'Чем меньше значение, тем ближе цвет к чёрному. Для белого выберите 100 % яркости и 0 % насыщенности.';
+
+  @override
+  String get appearancePositionHelp =>
+      'Ползунки двигают видимую область фотографии. При 50 % она расположена по центру. Сначала увеличьте масштаб, если края уже видны.';
+
+  @override
+  String get reduceTransparency => 'Уменьшить прозрачность';
+
+  @override
+  String get opaqueSurfaceHelp =>
+      'Карточки, подсказки и меню станут непрозрачными, чтобы текст было легче читать. Выключите эту настройку, чтобы вернуть прозрачность выбранной темы.';
+
+  @override
+  String get resetAppearance => 'Сбросить оформление';
+
+  @override
+  String get resetAppearanceConfirm =>
+      'Вернуть тёмную «Ауру», обычный размер текста и стандартные эффекты? Язык, значок, подписки, правила и библиотека тем сохранятся.';
+
+  @override
+  String get resetAppearanceDone => 'Стандартное оформление восстановлено';
+
+  @override
+  String get appearanceLanguageHelp =>
+      'Выберите язык приложения. В системном режиме он следует языку устройства.';
+
+  @override
+  String get appearanceBrightnessHelp =>
+      'Выберите постоянную яркость, режим устройства или расписание. В студии можно подготовить разные темы для дня и ночи.';
+
+  @override
+  String get appearanceScheduleHelp =>
+      'Укажите, когда начинать светлую и тёмную тему по местному времени. Время начала дня и ночи должно различаться.';
+
+  @override
+  String get appearanceSizeHelp =>
+      'Размер меняется только в приложении и учитывает увеличение текста в системе. На маленьком экране крупные подписи могут занять несколько строк.';
+
+  @override
+  String get appearanceStudioHelp =>
+      'Сравните темы на примере главного экрана. Изменения применятся после сохранения.';
+
+  @override
+  String get appearanceAccentHelp =>
+      'Выберите цвет кнопок и выделения. Для читаемости подпись может быть немного светлее или темнее.';
+
+  @override
+  String get appearanceAccentOverride =>
+      'Сейчас используется цвет устройства. Отключите системный акцент в оформлении, чтобы увидеть выбранный цвет в приложении.';
+
+  @override
+  String get appearanceOpacityOverride =>
+      'Карточки останутся непрозрачными, пока включено уменьшение прозрачности или выбран минимальный уровень эффектов.';
+
+  @override
+  String get appearanceMotionOverride =>
+      'Движение отключено. Проверьте анимации в настройках устройства и уровень эффектов в приложении.';
+
+  @override
+  String get appearanceColorHelp =>
+      'Задайте цвет активного подключения или подписи. Проверьте, как он выглядит на светлом и тёмном фоне.';
+
+  @override
+  String get appearanceBlackHelp =>
+      'В тёмном режиме основа станет чёрной. Чтобы также скрыть рисунок, включите чёрный фон в оформлении.';
+
+  @override
+  String get appearanceCardsHelp =>
+      'Выберите материал для карточек и меню. Матовые поверхности остаются непрозрачными даже на ярких обоях.';
+
+  @override
+  String get appearanceRadiusHelp =>
+      'Настройте форму карточек, меню и диалогов. Скругление не меняет размер кнопок.';
+
+  @override
+  String get appearanceBlurHelp =>
+      'Упрощённое размытие заменяет стекло непрозрачной поверхностью. Попробуйте его, если прокрутка замедляется.';
+
+  @override
+  String get appearanceGlassHelp =>
+      'Чем выше значение, тем заметнее фон сквозь карточки. Уменьшите прозрачность, если текст трудно прочитать.';
+
+  @override
+  String get appearanceImageHelp =>
+      'Выберите свой фон или готовую сцену. Проверьте подписи и кнопку на полном экране.';
+
+  @override
+  String get appearanceGradientHelp =>
+      'Подберите два цвета, направление и насыщенность заливки. В светлом режиме фон дополнительно осветляется.';
+
+  @override
+  String get appearancePictureHelp =>
+      'Сдвиг и масштаб меняют кадр, а затемнение помогает прочитать подписи. Исходная картинка сохранится.';
+
+  @override
+  String get appearanceAnimationHelp =>
+      'Движение видно при работе с приложением. В покое и при отключённых анимациях рисунок остаётся неподвижным.';
+
+  @override
+  String get appearancePowerHelp =>
+      'Выберите вид и размер кнопки подключения. В предпросмотре её можно нажать без запуска VPN.';
+
+  @override
+  String get appearanceFrameHelp =>
+      'Выберите рамку и масштаб изображения кнопки. Осмотрите все три состояния перед сохранением.';
+
+  @override
+  String get appearanceBadgeHelp =>
+      'В праздничные дни на кнопке появится украшение выбранного сезона. Отключите его, если оно закрывает рисунок.';
+
+  @override
+  String get appearanceDynamicHelp =>
+      'Пока VPN выключен, персонаж остаётся серым. Цвет вернётся при подключении.';
+
+  @override
+  String get appearanceLayoutHelp =>
+      'Выберите главную с большой кнопкой или с отдельными панелями. Можно вернуться к прежнему виду в любой момент.';
+
+  @override
+  String get appearanceHomeHelp =>
+      'Показывает этот элемент на главном экране. Скрытие меняет только вид и не влияет на подключение.';
+
+  @override
+  String get appearanceTimerHelp =>
+      'Задаёт вид цифр на таймере текущего сеанса. Время подключения от этого не меняется.';
+
+  @override
+  String get appearancePairHelp =>
+      'Можно настроить день и ночь отдельно. Для автоматической смены укажите расписание или выберите режим устройства.';
+
+  @override
+  String get appearanceThemePrevious => 'Предыдущая тема';
+
+  @override
+  String get appearanceThemeNext => 'Следующая тема';
+
+  @override
+  String get appearanceThemeDraft => 'Моя настройка';
+
+  @override
+  String appearanceThemeLabels(String scene, String power) {
+    return 'Фон «$scene», кнопка «$power»';
+  }
 
   @override
   String get themeWallpaper => 'Фоновое изображение или видео';
@@ -3709,7 +5092,15 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get proxySwap =>
-      'При смене сервера изменится пароль прокси и закроется доступ по Wi-Fi.';
+      'При смене сервера закроется доступ к прокси по Wi-Fi. Если пароль создавался автоматически, он сменится.';
+
+  @override
+  String get androidProxyConfirm =>
+      'Приложение спросит разрешение перед сменой сервера. Это поможет случайно не прервать доступ к прокси.';
+
+  @override
+  String get androidSwitchFaq =>
+      'При смене совместимых серверов VPN-туннель остаётся открытым, но данные могут ненадолго перестать передаваться. Включите подтверждение смены, чтобы случайно не переключиться. Можно разрешить одну попытку возврата к прежнему серверу при ошибке. Если изменились системные параметры VPN, приложение предложит отключиться и подключиться заново. В режиме «Только прокси» VPN-туннеля нет.';
 
   @override
   String get proxyStart => 'Запустить прокси';
@@ -3722,8 +5113,72 @@ class AppLocalizationsRu extends AppLocalizations {
       'Разреши VPN в системном окне и повтори подключение.';
 
   @override
+  String get androidRevoked =>
+      'Android отозвал разрешение VPN. Проверьте другой VPN или системные настройки и подключитесь снова.';
+
+  @override
   String get androidMissing =>
       'Обнови список приложений для VPN. Одно из них удалено.';
+
+  @override
+  String get androidListImport => 'Импорт списка приложений';
+
+  @override
+  String get androidListHint =>
+      'Вставьте имена пакетов через запятую или с новой строки. Подойдут TXT, CSV, Base64 с префиксом base64: и HTTPS-ссылка на файл TXT или CSV.';
+
+  @override
+  String get androidListHelp =>
+      'Добавление сохранит прежние отметки, а замена оставит только приложения из списка. «Обратный выбор» отметит все доступные приложения вне списка, включая системные, без смены режима VPN.';
+
+  @override
+  String get androidListBad =>
+      'Проверьте имена пакетов и режим VPN. Допускаются до 512 записей и 64 КиБ. Весь список отклонён.';
+
+  @override
+  String get androidListMissing =>
+      'Android не видит часть пакетов. Список не применён. Проверьте установку приложений и повторите попытку.';
+
+  @override
+  String get androidListAllow =>
+      'Только отмеченные приложения пойдут через VPN. Остальные окажутся вне туннеля.';
+
+  @override
+  String get androidListDeny =>
+      'Отмеченные приложения окажутся вне туннеля. Все остальные пойдут через VPN.';
+
+  @override
+  String get androidListSet => 'Заменить';
+
+  @override
+  String get androidListInvert => 'Обратный выбор';
+
+  @override
+  String get androidListChange => 'Изменить выбор';
+
+  @override
+  String get androidListDraft =>
+      'Проверьте выбор и нажмите «Сохранить». Изменения вступят в силу при следующем подключении.';
+
+  @override
+  String androidListDownload(String host) {
+    return 'Скачать список с $host?';
+  }
+
+  @override
+  String androidListAddCount(String count) {
+    return 'Будут отмечены ($count)';
+  }
+
+  @override
+  String androidListRemoveCount(String count) {
+    return 'Будут сняты отметки ($count)';
+  }
+
+  @override
+  String androidListTotal(String count, String system) {
+    return 'Всего выбрано $count, из них системных $system';
+  }
 
   @override
   String get androidApps => 'Приложения для VPN';
@@ -3857,7 +5312,133 @@ class AppLocalizationsRu extends AppLocalizations {
   String get updateCheck => 'Проверить обновления';
 
   @override
-  String get updateBeta => 'Включать бета-версии';
+  String get updateBeta => 'Получать бета-версии';
+
+  @override
+  String get updateBetaHelp =>
+      'Попробуйте новые функции раньше. В тестовых версиях чаще встречаются ошибки.';
+
+  @override
+  String get updateAutoHelp =>
+      'PVPNASS периодически проверяет выпуски на GitHub. Скачать и установить их можно только по вашей команде.';
+
+  @override
+  String get releaseStable => 'Стабильная версия';
+
+  @override
+  String get releasePreview => 'Тестовая версия';
+
+  @override
+  String get releaseAwaitStable =>
+      'У вас тестовая версия. Мы оставим её до выхода следующей подходящей стабильной версии.';
+
+  @override
+  String releaseSize(String size) {
+    return '$size МБ';
+  }
+
+  @override
+  String get releaseLater => 'Позже';
+
+  @override
+  String get releaseConfirm => 'Установить обновление?';
+
+  @override
+  String get releaseConfirmed =>
+      'Подпись APK, версия и SHA-256 проверены. Установку нужно подтвердить в Android.';
+
+  @override
+  String get releasePermission =>
+      'Чтобы продолжить, разрешите установку из PVPNASS в настройках Android. После этого вернитесь в приложение.';
+
+  @override
+  String get releaseInterruption =>
+      'При замене приложения Android может прервать VPN. Пока VPN выключен, трафик может идти напрямую. Чтобы сохранить непрерывную защиту, выберите «Позже».';
+
+  @override
+  String get releaseProtected =>
+      'Пока Android обновляет приложение, соединение может пропасть. Системная блокировка трафика без VPN останется включённой.';
+
+  @override
+  String get releaseProxyInterruption =>
+      'Во время обновления прокси может остановиться. Проверьте подключение в использующих его приложениях или выберите «Позже».';
+
+  @override
+  String get releaseDisconnected =>
+      'VPN выключен и после обновления останется выключенным.';
+
+  @override
+  String get releaseChannelChanged =>
+      'Канал или файл изменился. Проверьте обновления ещё раз.';
+
+  @override
+  String get releaseStateChanged =>
+      'Состояние VPN изменилось. Дождитесь окончания переключения и повторите попытку.';
+
+  @override
+  String get releaseSpace =>
+      'Недостаточно места для обновления. Освободите место и повторите попытку.';
+
+  @override
+  String get releaseSigner =>
+      'Подпись APK не подходит для обновления этого приложения. Не устанавливайте файл.';
+
+  @override
+  String get releasePackage =>
+      'Этот файл не подходит для установленной версии PVPNASS. Проверьте обновления снова.';
+
+  @override
+  String get releaseSystem =>
+      'Системный установщик недоступен. Проверьте настройки установки приложений.';
+
+  @override
+  String get releaseNoAccess =>
+      'Android не разрешил установку из PVPNASS. Сменить это разрешение можно в настройках приложения.';
+
+  @override
+  String get releaseCancelled =>
+      'Установка отменена. Можно повторить попытку позже.';
+
+  @override
+  String get releaseResultUnknown =>
+      'Установка не подтверждена. Проверьте номер версии перед повторной попыткой.';
+
+  @override
+  String get releaseRestored =>
+      'Обновление установлено. Проверили профили, правила, тему и канал обновлений.';
+
+  @override
+  String get releaseChanged =>
+      'После обновления данные отличаются. Проверьте сервер, маршруты, оформление и канал обновлений перед подключением.';
+
+  @override
+  String get releaseReconnect => 'Подключиться снова';
+
+  @override
+  String get releaseStopped =>
+      'Во время обновления соединение прервалось. Подключиться к прежнему серверу?';
+
+  @override
+  String get releaseLinuxHint =>
+      'После проверки SHA-256 PVPNASS откроет пакет DEB в системном приложении. Завершите установку там и перезапустите PVPNASS.';
+
+  @override
+  String get releaseLinuxInstall =>
+      'Перед открытием пакета PVPNASS отключит VPN. Трафик сможет идти напрямую. Если пакет не откроется, приложение попробует восстановить сеанс. Если нужна непрерывная защита, выберите «Позже».';
+
+  @override
+  String get releaseLinuxUnavailable =>
+      'Не удалось открыть пакет DEB. Установите средство для работы с пакетами или скачайте файл с GitHub.';
+
+  @override
+  String get releaseLinuxActive =>
+      'Не удалось безопасно завершить сеанс VPN. Проверьте состояние подключения и защиту при сбое. Установка отложена.';
+
+  @override
+  String get releaseAndroidRetry => 'Проверить и повторить';
+
+  @override
+  String get releaseTransfer => 'Скачать обновление';
 
   @override
   String get updateFailed => 'Не удалось проверить GitHub. Повторите позже.';
@@ -3909,7 +5490,85 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get providerDetailsSkipped =>
-      'Часть указаний пропущена. Можно открыть до 5 встроенных профилей общим объёмом до 64 КиБ. Внешние ссылки и команды отключения не выполняются.';
+      'Часть указаний пропущена. Принимается до 5 предложений общим объёмом до 64 КиБ. Для загрузки файла нужно подтверждение. Команды отключения игнорируются.';
+
+  @override
+  String get providerBannerNew => 'Новое сообщение провайдера';
+
+  @override
+  String get providerBannerOpen => 'Открыть сообщение';
+
+  @override
+  String get providerBannerAction => 'Открыть в браузере';
+
+  @override
+  String get providerHttpWarning =>
+      'Этот сайт использует HTTP. Данные при передаче не шифруются.';
+
+  @override
+  String get providerBannerWarning =>
+      'Ссылка от провайдера откроется во внешнем браузере. Проверьте адрес перед переходом.';
+
+  @override
+  String get providerBannerExpiry => 'Напоминание о сроке подписки';
+
+  @override
+  String get providerProposalOrder => 'Порядок из подписки';
+
+  @override
+  String get providerProposalInterval => 'Период из подписки';
+
+  @override
+  String get providerProposalOrderHelp =>
+      'Закрепляет предложенный порядок только для этой подписки. Его можно изменить в меню сортировки серверов.';
+
+  @override
+  String get providerProposalIntervalHelp =>
+      'Закрепляет предложенный период только для этой подписки и меняет расписание сетевых запросов. Чтобы следовать будущим изменениям, выберите «По данным провайдера».';
+
+  @override
+  String providerProposalReview(String current, String proposed) {
+    return 'Текущее значение — $current. Закрепить «$proposed» для этой подписки?';
+  }
+
+  @override
+  String get providerProposalPin => 'Закрепить';
+
+  @override
+  String get providerProposalManual =>
+      'В ручном режиме период из подписки не используется.';
+
+  @override
+  String get replaceMessages =>
+      'История объявлений старого адреса удалится. Для нового её можно включить заново.';
+
+  @override
+  String get providerProposalSaved => 'Значение сохранено для этой подписки';
+
+  @override
+  String get providerHistoryTitle => 'История объявлений';
+
+  @override
+  String get providerHistoryHint =>
+      'Со следующего обновления хранить на этом устройстве до десяти последних объявлений основной HTTPS-подписки? В историю попадает только текст без ссылок и кнопок.';
+
+  @override
+  String get providerHistoryEnable => 'Начать сохранять';
+
+  @override
+  String get providerHistoryOff => 'Отключить и очистить';
+
+  @override
+  String get providerHistoryRemove =>
+      'Удалить сохранённые объявления этой подписки и больше их не записывать? Текущий баннер останется в карточке.';
+
+  @override
+  String get providerHistoryEmpty =>
+      'Пока нет подходящих объявлений. История пополнится при следующем обновлении подписки.';
+
+  @override
+  String get providerHistoryChanged =>
+      'Подписка изменилась или получена без HTTPS. Закройте окно и проверьте источник.';
 
   @override
   String get providerDetailsInfo => 'Сведения провайдера';
@@ -3953,6 +5612,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get wireguardInvalid => 'Не удалось прочитать профиль WireGuard';
+
+  @override
+  String get wireguardBatchPreview =>
+      'Каждый профиль WireGuard добавит отдельный сервер. AllowedIPs ограничивает адреса внутри его туннеля. Каждый сервер использует DNS из своего профиля или настройки ядра по умолчанию.';
 
   @override
   String get wireguardCorrect =>
@@ -4243,6 +5906,31 @@ class AppLocalizationsRu extends AppLocalizations {
   String get providerPrivateOnce => 'Продолжить один раз';
 
   @override
+  String get fallbackAndroidScope =>
+      'Введите полную ссылку HTTPS. Другой домен работает только при отключённом VPN. Ошибка сертификата или отказ в доступе исключают повторный запрос.';
+
+  @override
+  String get fallbackAndroidInvalid =>
+      'Нужна полная ссылка HTTPS без имени, пароля и фрагмента после #. Для другого домена используйте обычное публичное имя и порт 443.';
+
+  @override
+  String get fallbackOtherHost => 'Запасной домен';
+
+  @override
+  String get fallbackApproveTitle => 'Доверять второму домену?';
+
+  @override
+  String get fallbackApproveText =>
+      'При временном сбое приложение сможет запросить введённую ссылку, в том числе при автообновлении. Второй сайт увидит её целиком и сможет заменить серверы и их правила. Проверьте адрес у владельца подписки.';
+
+  @override
+  String get fallbackApprovePrivacy =>
+      'Основная ссылка, идентификатор устройства и личные заголовки не передаются. Резерв работает только при отключённом VPN. Разрешение можно отозвать здесь.';
+
+  @override
+  String get fallbackAllow => 'Разрешить';
+
+  @override
   String get fallbackTitle => 'Запасной адрес подписки';
 
   @override
@@ -4451,6 +6139,22 @@ class AppLocalizationsRu extends AppLocalizations {
   String get helpSubtitle => 'Инструкции и переход к настройкам без интернета';
 
   @override
+  String get androidHelpIntro =>
+      'Задайте вопрос своими словами. Ответы и переходы к настройкам доступны без интернета.';
+
+  @override
+  String get androidHelpAsk => 'Найти ответ без интернета';
+
+  @override
+  String get androidHelpSearch => 'Спросить или найти';
+
+  @override
+  String get androidHelpAnswer => 'Ответ из справки на устройстве';
+
+  @override
+  String get androidHelpClarify => 'Подходят несколько тем. Выберите нужную.';
+
+  @override
   String get helpSearch => 'Поиск по вопросам и ответам';
 
   @override
@@ -4582,7 +6286,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get helpJsonAnswer =>
-      'Удерживайте строку сервера или нажмите её правой кнопкой мыши. Выберите «Посмотреть JSON». Если доступны обе версии, сравните «Исходный JSON профиля» и «Конфигурация для Xray». Вторая показывает параметры следующего запуска. В тексте могут быть ключи доступа.';
+      'Нажмите значок информации в строке сервера или удерживайте строку. Выберите «Посмотреть JSON». Если доступны обе версии, сравните «Исходный JSON профиля» и «Конфигурация для Xray». Вторая показывает параметры следующего запуска. В тексте могут быть ключи доступа.';
 
   @override
   String get helpFoldersQuestion => 'Как вернуть исчезнувшую папку серверов?';
@@ -4657,7 +6361,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get helpScreenAnswer =>
-      'Проверьте «Отключать VPN при блокировке экрана». После такой остановки разблокировка сама VPN не запускает. Если проблема возникает только в фоне, проверьте ещё «Оптимизация батареи» в разделе «Система». Режим «Не давать процессору засыпать» повышает расход батареи.';
+      'Проверьте «Отключать VPN при блокировке экрана». Разблокировка сама VPN не запускает. В разделе «Система → Работа в фоне» проверьте батарею, автозапуск и состояние службы. Удержание процессора действует до 10 минут после подключения и повышает расход батареи.';
 
   @override
   String get helpShareQuestion =>
@@ -4757,7 +6461,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get helpReleaseAnswer =>
-      'Вернитесь в «О приложении» и нажмите «Проверить обновления». Для проверки нужен интернет. Чтобы видеть только стабильные выпуски, выключите «Включать бета-версии». Обновление списка серверов выполняется отдельно, в карточке подписки.';
+      'Откройте «Обновления приложения» и нажмите «Проверить обновления». Для проверки нужен интернет. Чтобы видеть только стабильные выпуски, выключите «Получать бета-версии». Список серверов обновляется отдельно в карточке подписки.';
 
   @override
   String get helpSeasonsQuestion =>
@@ -5162,14 +6866,14 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
-  String get nativeWake => 'Не давать процессору засыпать';
+  String get nativeWake => 'Удерживать процессор до 10 минут';
 
   @override
   String get nativeScreenStop => 'Отключать VPN при блокировке экрана';
 
   @override
   String get nativeWakeHint =>
-      'Во время работы VPN экран сможет погаснуть, а процессор продолжит работать. Батарея будет расходоваться быстрее. На Xiaomi режим экономии энергии может по-прежнему ограничивать приложение.';
+      'В первые 10 минут после подключения процессор сможет работать при погашенном экране. Батарея разрядится быстрее, а ограничения Android сохранятся.';
 
   @override
   String get nativeScreenWarning =>
@@ -5302,7 +7006,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get okHttpHint =>
-      'Если подписка не загружается обычным способом, попробуйте клиент Android с HTTP/1.1. Меняется только прямая загрузка. Повтор через локальный прокси работает как прежде.';
+      'Для прямой загрузки подписок использовать только HTTP/1.1. При включённом VPN действует маршрут активного профиля.';
 
   @override
   String get nativeSocksEnabled => 'Включить порт SOCKS5';
@@ -5341,7 +7045,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get nativeWidgetRequest =>
-      'Android попросит подтвердить добавление. Виджет открывает приложение без подключения.';
+      'Android попросит подтвердить добавление. Виджет показывает последний известный статус и открывает приложение без подключения.';
 
   @override
   String get nativeWidgetManual =>
@@ -5358,7 +7062,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get networkFilterNetworkHint =>
-      'Метки only WiFi и only Mobile в названии или тегах ограничивают показ сервера. Если сеть неизвестна, метки не скрывают серверы.';
+      'В названии или тегах only WiFi означает Wi-Fi и Ethernet, а only Mobile — мобильную сеть. Если тип сети неизвестен, видны оба варианта.';
 
   @override
   String get networkFilterQuota => 'Скрывать серверы с исчерпанным лимитом';
@@ -5500,6 +7204,10 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get pickRecentHint =>
       'Уже подключено. Выбор по замерам за последние 5 минут. Смена сервера ненадолго прервёт соединение.';
+
+  @override
+  String get serverListChanged =>
+      'Список серверов изменился. Выберите сервер ещё раз.';
 
   @override
   String get pickNoRecent =>
@@ -5868,7 +7576,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get releaseHint =>
-      'PVPNASS проверит SHA-256 и подпись APK и начнёт установку. Если Android запросит разрешение, разрешите установку из PVPNASS и вернитесь в приложение.';
+      'PVPNASS проверит SHA-256, подпись и совместимость APK. После загрузки вы сможете установить обновление или отложить его.';
 
   @override
   String get appTitle => 'PVPNASS';
@@ -5877,7 +7585,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get appSubtitle => 'Прокси клиент';
 
   @override
-  String get homeEmptyTitle => 'Добавьте подписку';
+  String get homeEmptyTitle => 'Добавить подписку';
 
   @override
   String get homeEmptyBody =>
@@ -6017,6 +7725,36 @@ class AppLocalizationsRu extends AppLocalizations {
       'Скопируйте именно ссылку подписки (для VPN-приложений), а не адрес страницы.';
 
   @override
+  String get failSubEncryptedTitle =>
+      'Провайдер прислал зашифрованную подписку';
+
+  @override
+  String get failSubRouteTitle => 'Маршрут подписки изменился или недоступен';
+
+  @override
+  String get failSubRedirectTitle => 'Небезопасное перенаправление подписки';
+
+  @override
+  String get failSubRedirectAction =>
+      'Переход передал бы ссылку или пароль другому сайту. Попросите у провайдера прямую ссылку.';
+
+  @override
+  String get failSubActiveTitle =>
+      'Обновление затрагивает активное подключение';
+
+  @override
+  String get failSubActiveAction =>
+      'Текущий профиль сохранён. Отключите VPN, когда будете готовы, и обновите подписку ещё раз.';
+
+  @override
+  String get failSubRouteAction =>
+      'Дождитесь завершения переключения VPN и повторите загрузку. Для активного профиля нужна публичная HTTPS-ссылка.';
+
+  @override
+  String get failSubEncryptedAction =>
+      'Попросите у провайдера обычную ссылку для Xray или открытый JSON.';
+
+  @override
   String get failSubUnknownFormatTitle => 'Неизвестный формат подписки';
 
   @override
@@ -6087,6 +7825,15 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get failImportEmptyAction =>
       'Скопируйте ссылку подписки или сервера и попробуйте снова.';
+
+  @override
+  String importUnsupportedSchemes(String names) {
+    return 'Эта версия Xray не поддерживает $names. Попросите у провайдера ссылку для совместимого протокола.';
+  }
+
+  @override
+  String get importUnsupportedHysteria =>
+      'Для Hysteria 2 нужна отдельная ссылка от провайдера.';
 
   @override
   String get failImportUnsupportedLinkTitle =>
@@ -6171,4 +7918,108 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get prefsRestored => 'Настройки применены';
+
+  @override
+  String get linuxHelperProtocol => 'Протокол помощника TUN';
+
+  @override
+  String get linuxLicensesSummary =>
+      'Клиент и помощник · GPL-3.0-or-later / Xray · MPL-2.0';
+
+  @override
+  String get linuxTunnelInfo =>
+      'Системный туннель работает с IPv4 и IPv6. Подтвердите запрос polkit, чтобы помощник настроил маршруты и DNS.';
+
+  @override
+  String get linuxProtectOnCrash => 'Блокировать трафик при сбое ядра';
+
+  @override
+  String get linuxProtectHint =>
+      'Если Xray не перезапустится, трафик останется заблокированным до отключения. Выход из приложения снимет защиту.';
+
+  @override
+  String get linuxLaunch => 'Запускать при входе в систему';
+
+  @override
+  String get linuxLaunchHint =>
+      'Окно PVPNASS откроется после входа в систему. Для запуска VPN включите автоподключение отдельно.';
+
+  @override
+  String get linuxTrayHint =>
+      'Сворачивание сохраняет подключение. Откройте окно из трея или меню приложений. Закрытие окна и команда «Выход» отключают VPN.';
+
+  @override
+  String get linuxNoTray =>
+      'Системный трей не найден. Сверните окно на панель задач и откройте его из меню приложений. Закрытие окна отключает VPN.';
+
+  @override
+  String get linuxPerAppInfo =>
+      'Правила по приложениям требуют доступа к чужим процессам. Используйте правила для сайтов и IP-адресов.';
+
+  @override
+  String get linuxDnsInfo =>
+      'Для DNS укажите IP-адреса, в том числе в ссылках HTTPS. Так запросы не замкнутся внутри туннеля.';
+
+  @override
+  String get linuxMissing =>
+      'Помощник TUN не найден. Переустановите пакет PVPNASS и polkit.';
+
+  @override
+  String get linuxDenied =>
+      'Система не дала разрешение. Проверьте запрос polkit и повторите подключение.';
+
+  @override
+  String get linuxBusy =>
+      'Туннель или сетевое правило уже заняты. Проверьте другие VPN перед повторной попыткой.';
+
+  @override
+  String get linuxNoTun =>
+      'Туннель недоступен. Проверьте доступ к /dev/net/tun.';
+
+  @override
+  String get linuxNoDns =>
+      'Не удалось настроить DNS. Проверьте systemd-resolved и DNS профиля.';
+
+  @override
+  String get linuxCleanupFailed =>
+      'Остановка туннеля не подтверждена. Проверьте маршруты и DNS перед новым подключением.';
+
+  @override
+  String get linuxUnsupported =>
+      'Часть правил профиля не поддерживается. Проверьте DNS и правила по приложениям или выберите другой сервер.';
+
+  @override
+  String get linuxWaiting => 'Нет сети. Ожидаем восстановления связи…';
+
+  @override
+  String get linuxRecovering => 'Восстанавливаем работу ядра VPN…';
+
+  @override
+  String get linuxBlocked =>
+      'Трафик заблокирован после сбоя. Отключите VPN, чтобы снять блокировку.';
+
+  @override
+  String get linuxHelpTunnel => 'Как включить системный туннель?';
+
+  @override
+  String get linuxHelpWindow => 'Что произойдёт при закрытии окна?';
+
+  @override
+  String get linuxHelpRouting => 'Какие правила можно выбрать?';
+
+  @override
+  String get linuxSwitchHint =>
+      'При смене сервера VPN-туннель остаётся открытым. Передача данных может ненадолго приостановиться.';
+
+  @override
+  String get linuxConfirmSwitch =>
+      'Приложение спросит разрешение перед сменой сервера. Пока новый сервер запускается, VPN-туннель остаётся открытым.';
+
+  @override
+  String get linuxRestoreSwitch =>
+      'Если новый сервер не запустится, приложение один раз попробует вернуть прежний. Если ни один сервер не работает, трафик останется заблокированным до отключения.';
+
+  @override
+  String get linuxSwitchUnconfirmed =>
+      'Помощник не подтвердил смену сервера. Отключите VPN перед новой попыткой.';
 }

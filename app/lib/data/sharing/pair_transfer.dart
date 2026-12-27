@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:pvpnass/data/sharing/pair_invite.dart';
+import 'package:pvpnass/data/sharing/pair_server.dart';
 
 /// Стороны обмениваются только тремя ограниченными сообщениями. Прочитанный
 /// QR не даёт разрешения ни отправить ссылку, ни добавить её в приложение.
@@ -16,7 +17,7 @@ final class PairTransfer {
   }) : _input = StreamIterator(input);
 
   static const timeout = Duration(seconds: 8);
-  static const _frameLimit = 8400;
+  int get _frameLimit => invite.kind.frameLimit;
   final PairInvite invite;
   final Future<void> Function() verify;
   final Future<void> Function(Uint8List) _write;
@@ -24,10 +25,11 @@ final class PairTransfer {
   bool _began = false;
   bool _closed = false;
 
-  static bool supported(String text) {
+  static bool supported(String text, {PairKind kind = PairKind.subscription}) {
+    if (kind == PairKind.server) return PairServer.preview(text) != null;
     if (!text.startsWith('https://') ||
-        text.length > 8192 ||
-        utf8.encode(text).length > 8192 ||
+        text.length > kind.limit ||
+        utf8.encode(text).length > kind.limit ||
         text.contains(
           RegExp(r'[\s\\\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]|://[^/?#]*@'),
         )) {
@@ -93,14 +95,14 @@ final class PairTransfer {
 
   Future<void> send(String link) async {
     _start();
-    if (!supported(link)) throw PairProblem.rejected;
+    if (!supported(link, kind: invite.kind)) throw PairProblem.rejected;
     // До ответа устройства, показавшего QR, ничего не передаём в сокет.
     final challenge = await _read(PairStage.ready);
     if (challenge.length != 16) throw PairProblem.invalid;
     final bytes = utf8.encode(link);
     try {
       await _send(
-        await invite.seal(PairStage.subscription, bytes, challenge: challenge),
+        await invite.seal(invite.kind.stage, bytes, challenge: challenge),
       );
     } finally {
       bytes.fillRange(0, bytes.length, 0);
@@ -114,11 +116,11 @@ final class PairTransfer {
     final r = Random.secure();
     final challenge = List.generate(16, (_) => r.nextInt(256));
     await _send(await invite.seal(PairStage.ready, challenge));
-    final data = await _read(PairStage.subscription, challenge: challenge);
+    final data = await _read(invite.kind.stage, challenge: challenge);
     late final String link;
     try {
       link = utf8.decode(data);
-      if (!supported(link)) throw PairProblem.rejected;
+      if (!supported(link, kind: invite.kind)) throw PairProblem.rejected;
     } finally {
       if (data is Uint8List) data.fillRange(0, data.length, 0);
     }

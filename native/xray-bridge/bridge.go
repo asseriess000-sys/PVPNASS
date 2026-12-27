@@ -31,10 +31,33 @@ var running *core.Instance
 var mobile *mobilePool
 var invalid = errors.New("profile")
 var probes sync.Map
+var errCleanup = errors.New("cleanupFailed")
+var cleanupFailed bool
+
+// Под mu. Xray выставляет IsRunning=false до закрытия отдельных компонентов.
+// Повторное закрытие уже частично закрытого экземпляра небезопасно. После
+// ошибки или паники запускаем новое ядро только в новом процессе.
+func closeComponent(f func() error) (err error) {
+	defer func() {
+		if recover() != nil || err != nil {
+			cleanupFailed = true
+			err = errCleanup
+		}
+	}()
+	return f()
+}
 
 func Version() string { return xray.XrayVersion() }
 
-func SetAssets(path string) error { return os.Setenv("XRAY_LOCATION_ASSET", path) }
+// Статус экземпляра не запускает сбор счётчиков и не меняет выбор выхода.
+// Наличие работающего ядра само по себе не подтверждает доставку трафика.
+func IsRunning() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return running != nil && running.IsRunning()
+}
+
+func SetAssets(path string) error { return selectGeoDirectory(path) }
 
 // Profile живёт ровно один сеанс службы. До получения TUN возможен только
 // разбор. На смене сети копируем protobuf, чтобы заново не читать JSON
@@ -51,9 +74,12 @@ func Prepare(config string) (p *Profile) {
 			p = nil
 		}
 	}()
+	if !safeDocument(config) || !quietDocument(config, false) {
+		return nil
+	}
 	c, err := core.LoadConfig("json", strings.NewReader(config))
 	if err != nil || c == nil || len(c.Outbound) == 0 ||
-		(len(c.Inbound) != 0 && (!sessionRoot(config) || !sessionInput(c))) {
+		(len(c.Inbound) != 0 && !sessionInput(c)) {
 		return nil
 	}
 	return &Profile{config: c}
@@ -142,7 +168,7 @@ func open(ctx context.Context, c *core.Config, adaptive, providerFirst bool) (*c
 	// и при ошибке, и при панике внутри обработчика стороннего профиля.
 	defer func() {
 		if !started {
-			_ = s.Close()
+			_ = closeComponent(s.Close)
 		}
 	}()
 	m, _ := s.GetFeature(outbound.ManagerType()).(outbound.Manager)
@@ -184,7 +210,13 @@ func (p *Profile) Start(fd int, adaptive, providerFirst bool) (err error) {
 		if recover() != nil {
 			err = invalid
 		}
+		if cleanupFailed {
+			err = errCleanup
+		}
 	}()
+	if cleanupFailed {
+		return errCleanup
+	}
 	if running != nil || fd <= 0 || p == nil || p.config == nil || !sessionInput(p.config) {
 		return invalid
 	}
@@ -211,8 +243,15 @@ func (p *Profile) Start(fd int, adaptive, providerFirst bool) (err error) {
 func Stop() error {
 	mu.Lock()
 	defer mu.Unlock()
+	if cleanupFailed {
+		return errCleanup
+	}
 	if currentLimits != nil {
 		currentLimits.check.Cancel()
+		for p := range currentLimits.updates {
+			// Закрытие HTTP-ответа выполняется вне mu через context.AfterFunc.
+			p.cancel()
+		}
 	}
 	defer currentLimits.close()
 	currentLimits = nil
@@ -226,10 +265,7 @@ func Stop() error {
 		cancelSession()
 		cancelSession = nil
 	}
-	if s.Close() != nil {
-		return errors.New("stop")
-	}
-	return nil
+	return closeComponent(s.Close)
 }
 
 // Считаем только входы. Балансировщики и цепочки выходов не удваивают байты.
@@ -319,14 +355,14 @@ func MeasureDelay(config, tag, method, service, mode string, balanced bool, samp
 	// временных экземпляров в одном процессе, в том числе при отмене.
 	mu.Lock()
 	defer mu.Unlock()
-	if running != nil || ctx.Err() != nil {
+	if cleanupFailed || running != nil || ctx.Err() != nil {
 		return -1
 	}
 	s, _, err := open(context.Background(), profile.config, false, false)
 	if err != nil {
 		return -1
 	}
-	defer s.Close()
+	defer closeComponent(s.Close)
 	transport := &http.Transport{DisableKeepAlives: mode == "fresh", MaxResponseHeaderBytes: 32 << 10, MaxConnsPerHost: 1, DisableCompression: true,
 		DialContext: func(c context.Context, network, addr string) (net.Conn, error) {
 			dest, err := xnet.ParseDestination("tcp:" + addr)

@@ -14,7 +14,6 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import bridge.Bridge
 import org.json.JSONObject
-import java.io.File
 import java.util.concurrent.Executors
 
 private const val MEASURE = 1
@@ -36,6 +35,7 @@ class ProbeService : Service() {
         val ticket = generation
         // Message возвращается в пул сразу после handleMessage.
         val id = msg.arg1
+        val geo = msg.data.getString("geo")
         val reply = msg.replyTo
         if (input != null) worker.execute {
             val ms = runCatching {
@@ -43,7 +43,7 @@ class ProbeService : Service() {
                     if (ticket != generation) return@use null
                     JSONObject(it.readText())
                 } ?: return@runCatching -1L
-                Bridge.setAssets(File(noBackupFilesDir, "geo").path)
+                Bridge.setAssets(GeoRuntime.probeDirectory(this, geo).path)
                 if (ticket != generation) return@runCatching -1L
                 Bridge.measureDelay(json.getString("config"), json.getString("tag"),
                     json.getString("method"), json.getString("service"), json.getString("mode"),
@@ -74,7 +74,9 @@ class ProbeService : Service() {
 // анонимного канала, чтобы большой JSON не превысил лимит транзакции.
 // Содержимое не записывается в файл, Intent, журнал или SharedPreferences.
 internal class ProbeClient(private val context: Context) {
-    private class Request(val id: Int, val args: Map<*, *>, val answer: (Long) -> Unit)
+    private class Request(val id: Int, val args: Map<*, *>, val answer: (Long) -> Unit) {
+        var geo: String? = null
+    }
     private val main = VpnState.main
     private var nextId = 0
     private val queue = ArrayDeque<Request>()
@@ -111,7 +113,7 @@ internal class ProbeClient(private val context: Context) {
         main.postDelayed(timeout, seconds * 1000L + 8000L)
         VpnState.probes.execute {
             // Геобазы обновляет только основной процесс.
-            val ready = runCatching { VpnState.assets(context) }.isSuccess
+            val ready = runCatching { request.geo = VpnState.assets(context) }.isSuccess
             main.post {
                 if (active !== request) return@post
                 if (!ready) finish(-1L)
@@ -153,6 +155,7 @@ internal class ProbeClient(private val context: Context) {
             output = writer
             pipe[0].use { reader ->
                 val msg = Message.obtain(null, MEASURE, request.id, 0, reader)
+                msg.data.putString("geo", request.geo)
                 msg.replyTo = reply
                 checkNotNull(remote).send(msg)
             }

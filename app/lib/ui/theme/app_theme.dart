@@ -1,13 +1,42 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/domain/settings/app_preferences.dart';
+import 'package:pvpnass/ui/theme/appearance_cycle.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 
 /// Темы приложения, собранные из токенов.
 ///
-/// Material 3 даёт нам готовые кнопки, поля, переключатели, а мы
-/// перекрашиваем их в фирменные цвета. Стеклянные виджеты — Этап 3.1.
+/// Одна типографика, форма элементов и шкала цвета действуют также в окнах
+/// импорта, настройках и состоянии ошибки, независимо от фона пользователя.
 abstract final class AppTheme {
   static const fontFamily = 'Inter';
+
+  /// Первое окно Flutter уже учитывает выбранную палитру. Нативную
+  /// заставку, которая предшествует запуску Flutter, рисует сама ОС.
+  static Color loadingBackground({
+    required ThemePreference mode,
+    required Map<String, String> appearance,
+    required Brightness platform,
+    required DateTime now,
+  }) {
+    final day = switch (mode) {
+      ThemePreference.light => true,
+      ThemePreference.dark => false,
+      ThemePreference.system => platform == Brightness.light,
+      ThemePreference.scheduled => dayAt(
+        now,
+        readSchedule(appearance['ui.daySchedule']),
+      ),
+    };
+    final style = savedStudioStyle(
+      cycle: appearance[studioCycleKey],
+      raw: appearance[studioKey],
+      day: () => day,
+    );
+    if (day) return light(style).scaffoldBackgroundColor;
+    if (appearance['ui.amoled'] == 'on') return Colors.black;
+    return dark(style).scaffoldBackgroundColor;
+  }
 
   static ThemeData dark([Map<String, String> style = const {}]) {
     const scheme = ColorScheme(
@@ -81,7 +110,7 @@ abstract final class AppTheme {
     }
 
     final primary = tone(.06, .14);
-    final accent = dark ? tone(.34, 1) : tone(0, .13);
+    final accent = dark ? tone(.40, 1) : tone(0, .105);
     Color tint(Color c, double a) =>
         Color.alphaBlend(color.withValues(alpha: a), c);
     final surface = dark ? tint(const Color(0xff141419), .055) : Colors.white;
@@ -114,33 +143,95 @@ abstract final class AppTheme {
       colorScheme: scheme,
       fontFamily: fontFamily,
       scaffoldBackgroundColor: background,
-      splashFactory: InkSparkle.splashFactory,
+      splashFactory: NoSplash.splashFactory,
+      hoverColor: scheme.secondary.withValues(alpha: .08),
+      highlightColor: scheme.secondary.withValues(alpha: .12),
+      focusColor: scheme.secondary.withValues(alpha: .23),
     );
     final text = base.textTheme.apply(
       bodyColor: scheme.onSurface,
       displayColor: scheme.onSurface,
     );
+    final type = text.copyWith(
+      headlineLarge: text.headlineLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+        fontSize: 32,
+        height: 1.12,
+        letterSpacing: -.85,
+      ),
+      headlineMedium: text.headlineMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+        fontSize: 27,
+        height: 1.18,
+        letterSpacing: -.62,
+      ),
+      titleLarge: text.titleLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+        fontSize: 21,
+        height: 1.2,
+        letterSpacing: -.42,
+      ),
+      titleMedium: text.titleMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+        height: 1.3,
+        letterSpacing: -.16,
+      ),
+      titleSmall: text.titleSmall?.copyWith(
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0,
+        height: 1.32,
+      ),
+      labelLarge: text.labelLarge?.copyWith(
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0,
+      ),
+      labelMedium: text.labelMedium?.copyWith(
+        fontWeight: FontWeight.w500,
+        letterSpacing: 0,
+      ),
+      bodyLarge: text.bodyLarge?.copyWith(letterSpacing: -.10, height: 1.35),
+      bodySmall: text.bodySmall?.copyWith(
+        color: scheme.onSurfaceVariant,
+        fontSize: 13,
+        letterSpacing: 0,
+      ),
+      bodyMedium: text.bodyMedium?.copyWith(
+        color: scheme.onSurfaceVariant,
+        letterSpacing: 0,
+        height: 1.36,
+      ),
+    );
     return base.copyWith(
-      textTheme: text.copyWith(
-        headlineMedium: text.headlineMedium?.copyWith(
-          fontWeight: FontWeight.w700,
-          fontSize: 26,
-          letterSpacing: -0.7,
+      textTheme: type,
+      appBarTheme: AppBarThemeData(
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        backgroundColor: background,
+        foregroundColor: scheme.onSurface,
+        titleTextStyle: type.titleLarge,
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? scheme.onSurface.withValues(alpha: .35)
+              : Colors.white,
         ),
-        titleLarge: text.titleLarge?.copyWith(
-          fontWeight: FontWeight.w700,
-          fontSize: 20,
-          letterSpacing: -0.45,
-        ),
-        bodySmall: text.bodySmall?.copyWith(
-          color: scheme.onSurfaceVariant,
-          fontSize: 13,
-          letterSpacing: 0,
-        ),
-        bodyMedium: text.bodyMedium?.copyWith(
-          color: scheme.onSurfaceVariant,
-          height: 1.4,
-        ),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return scheme.onSurface.withValues(alpha: .08);
+          }
+          return states.contains(WidgetState.selected)
+              ? scheme.primary
+              : scheme.onSurface.withValues(alpha: .19);
+        }),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: scheme.secondary,
+        thumbColor: scheme.secondary,
+        inactiveTrackColor: scheme.onSurface.withValues(alpha: .13),
+        overlayColor: scheme.secondary.withValues(alpha: .10),
+        trackHeight: 4,
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: scheme.surface,
@@ -148,7 +239,7 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(PvRadii.lg),
           side: BorderSide(color: scheme.outlineVariant),
         ),
-        titleTextStyle: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+        titleTextStyle: type.titleLarge,
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerHighest,
@@ -163,9 +254,7 @@ abstract final class AppTheme {
         selectedColor: scheme.secondaryContainer,
         checkmarkColor: scheme.onSecondaryContainer,
         side: BorderSide(color: scheme.outlineVariant),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PvRadii.sm),
-        ),
+        shape: const StadiumBorder(),
       ),
       dividerTheme: DividerThemeData(
         color: scheme.outlineVariant,
@@ -181,21 +270,26 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
-        hintStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-        fillColor: background,
+        hintStyle: type.bodyMedium,
+        fillColor: Color.alphaBlend(
+          scheme.onSurface.withValues(alpha: .048),
+          scheme.surface,
+        ),
         enabledBorder: OutlineInputBorder(
           borderSide: BorderSide(color: scheme.outlineVariant),
-          borderRadius: BorderRadius.circular(PvRadii.sm),
+          borderRadius: BorderRadius.circular(PvRadii.lg),
         ),
         focusedBorder: OutlineInputBorder(
-          borderSide: BorderSide(color: scheme.secondary),
-          borderRadius: BorderRadius.circular(PvRadii.sm),
+          borderSide: BorderSide(color: scheme.secondary, width: 1.5),
+          borderRadius: BorderRadius.circular(PvRadii.lg),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          textStyle: type.labelLarge,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PvRadii.sm),
+            borderRadius: BorderRadius.circular(PvRadii.lg),
           ),
         ),
       ),
@@ -210,7 +304,7 @@ abstract final class AppTheme {
         style: ButtonStyle(
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(PvRadii.sm),
+              borderRadius: BorderRadius.circular(PvRadii.lg),
             ),
           ),
         ),
@@ -220,9 +314,10 @@ abstract final class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          minimumSize: const Size(48, 48),
           foregroundColor: scheme.secondary,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PvRadii.md),
+            borderRadius: BorderRadius.circular(PvRadii.lg),
           ),
         ),
       ),
@@ -235,7 +330,7 @@ abstract final class AppTheme {
         margin: const EdgeInsets.only(top: 12),
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(PvRadii.md),
+          borderRadius: BorderRadius.circular(PvRadii.lg),
           side: BorderSide(color: scheme.outlineVariant),
         ),
       ),

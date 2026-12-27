@@ -1,0 +1,145 @@
+{
+  "log": {
+    "loglevel": "warning",
+    "access": "none",
+    "maskAddress": "half"
+  },
+  "dns": {
+    "servers": [
+      {
+        "address": "77.88.8.8",
+        "domains": [
+          "full:json.example.com"
+        ],
+        "skipFallback": true,
+        "tag": "pvpnass-bootstrap"
+      },
+      "https://8.8.8.8/dns-query"
+    ]
+  },
+  "outbounds": [
+    {
+      "tag": "proxy",
+      "protocol": "vless",
+      "settings": {
+        "vnext": [
+          {
+            "address": "json.example.com",
+            "port": 443,
+            "users": [
+              {
+                "id": "d3ee0e18-a3dd-4f32-9b5a-d665e2e44fad",
+                "encryption": "none",
+                "flow": "xtls-rprx-vision"
+              }
+            ]
+          }
+        ]
+      },
+      "streamSettings": {
+        "network": "raw",
+        "security": "reality",
+        "realitySettings": {
+          "serverName": "www.example.com",
+          "fingerprint": "chrome",
+          "publicKey": "HUMciOvIjko-VxkwHYGud4ANiLMPHq2kmegbjUFxTQE",
+          "shortId": "a1"
+        },
+        "sockopt": {
+          "domainStrategy": "UseIP"
+        }
+      }
+    },
+    {
+      "tag": "direct",
+      "protocol": "freedom"
+    },
+    {
+      "tag": "pvpnass-freedom",
+      "protocol": "freedom"
+    },
+    {
+      "tag": "pvpnass-dns",
+      "protocol": "dns"
+    }
+  ],
+  "routing": {
+    "rules": [
+      {
+        "inboundTag": [
+          "tun-in"
+        ],
+        "ip": [
+          "172.19.0.2/32"
+        ],
+        "port": "53",
+        "outboundTag": "pvpnass-dns"
+      },
+      {
+        "inboundTag": [
+          "pvpnass-bootstrap"
+        ],
+        "outboundTag": "pvpnass-freedom"
+      },
+      {
+        "inboundTag": [
+          "tun-in"
+        ],
+        "domain": [
+          "geosite:private"
+        ],
+        "outboundTag": "direct"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "tag": "tun-in",
+      "protocol": "tun",
+      "settings": {
+        "name": "pvpnass-tun",
+        "desc": "PVPNASS",
+        "mtu": 1500,
+        "gateway": [
+          "172.19.0.1/30",
+          "fdfe:dcba:9876::1/126"
+        ],
+        "dns": [
+          "172.19.0.2"
+        ],
+        "autoSystemRoutingTable": [
+          "0.0.0.0/0",
+          "::/0"
+        ],
+        "autoOutboundsInterface": "auto",
+        "autoSystemWfpBlockLeak": [
+          "dns",
+          "misconfigtun"
+        ]
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": true
+      }
+    }
+  ],
+  "stats": {},
+  "api": {
+    "tag": "api",
+    "listen": "127.0.0.1:20810",
+    "services": [
+      "StatsService"
+    ]
+  },
+  "policy": {
+    "system": {
+      "statsOutboundUplink": true,
+      "statsOutboundDownlink": true
+    }
+  }
+}

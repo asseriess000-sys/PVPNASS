@@ -13,7 +13,6 @@ import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/nodes/node_name.dart';
-import 'package:pvpnass/domain/nodes/server_description.dart';
 import 'package:pvpnass/domain/settings/home_actions.dart';
 import 'package:pvpnass/domain/settings/server_sort.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
@@ -112,7 +111,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     child:
                         servers.hasError ||
                             ref.watch(subscriptionsProvider).hasError
-                        ? Text(l.storageFailed)
+                        ? const _StorageFailure()
                         : const CircularProgressIndicator(),
                   )
           : GlowBackground(
@@ -160,44 +159,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 Expanded(
                                   child: hideBrand
                                       ? const SizedBox.shrink()
-                                      : aura
-                                      ? Wrap(
-                                          crossAxisAlignment:
-                                              WrapCrossAlignment.center,
-                                          spacing: 6,
-                                          children: [
-                                            Text(
-                                              l.appTitle,
-                                              style: theme.textTheme.titleMedium
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.w600,
-                                                    letterSpacing: phone
-                                                        ? .92
-                                                        : .6,
-                                                    fontSize: phone ? 15 : null,
-                                                  ),
-                                            ),
-                                            Text(
-                                              ref.watch(displayVersionProvider),
-                                              style: theme.textTheme.bodySmall
-                                                  ?.copyWith(fontSize: 11),
-                                            ),
-                                          ],
-                                        )
-                                      : Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              l.appTitle,
-                                              style: theme.textTheme.titleLarge
-                                                  ?.copyWith(fontSize: 22),
-                                            ),
-                                            Text(
-                                              l.appSubtitle,
-                                              style: theme.textTheme.bodySmall,
-                                            ),
-                                          ],
+                                      : Text(
+                                          l.appTitle,
+                                          style: theme.textTheme.titleMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                letterSpacing: .6,
+                                                fontSize: phone ? 16 : 20,
+                                              ),
                                         ),
                                 ),
                                 if (ref.watch(
@@ -254,7 +223,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           Expanded(
                             child: servers.when(
                               error: (_, _) =>
-                                  Center(child: Text(l.storageFailed)),
+                                  const Center(child: _StorageFailure()),
                               loading: () => const Center(
                                 child: CircularProgressIndicator(),
                               ),
@@ -274,6 +243,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
             ),
+    );
+  }
+}
+
+class _StorageFailure extends ConsumerWidget {
+  const _StorageFailure();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(l.storageFailed, textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          FilledButton.tonalIcon(
+            onPressed: () {
+              ref
+                ..invalidate(serverListProvider)
+                ..invalidate(subscriptionsProvider);
+            },
+            icon: const Icon(Icons.refresh_rounded),
+            label: Text(l.connectionRetry),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -351,9 +348,20 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         id,
         () => ProviderOptions.effective(settings, id),
       );
-      final count = ids.where((id) => prefs(id)['subs.notify'] == 'on').length;
+      final repo = ref.read(subscriptionRepositoryProvider);
+      var newNotice = false;
+      var count = 0;
+      for (final id in ids) {
+        final changed = repo.takeNewNotice(id);
+        if (prefs(id)['subs.notify'] != 'on') continue;
+        count++;
+        newNotice = newNotice || changed;
+      }
       if (count > 0) {
-        final message = l.providerRefreshDone(count);
+        final message = [
+          l.providerRefreshDone(count),
+          if (newNotice) l.providerBannerNew,
+        ].join('\n');
         var delivered = false;
         if (engine is AndroidVpnEngine) {
           try {
@@ -411,6 +419,41 @@ class _DashboardState extends ConsumerState<_Dashboard> {
   int _tab = 0;
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
+  final _listController = ScrollController();
+  final GlobalKey _searchAnchor = GlobalKey();
+  double? _beforeSearch;
+
+  void _updateSearch(String raw) {
+    final next = raw.trim().toLowerCase();
+    if (_query.isEmpty && next.isNotEmpty) {
+      _beforeSearch ??= _listController.hasClients ? _listController.offset : 0;
+    }
+    final restore = next.isEmpty ? _beforeSearch : 0.0;
+    if (next.isEmpty) _beforeSearch = null;
+    setState(() => _query = next);
+    // После фильтрации короткий список теряет прежнее смещение.
+    // Возвращаем его, когда все строки снова участвуют в разметке.
+    if (restore == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _query != next || !_listController.hasClients) return;
+      final position = _listController.position;
+      position.jumpTo(
+        restore.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    });
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    _updateSearch('');
+  }
+
+  void _dismissSearch() {
+    if (_search.text.isNotEmpty || _beforeSearch != null) _clearSearch();
+    _searchFocus.unfocus();
+    if (_filters) setState(() => _filters = false);
+  }
+
   late List<ServerGroup> _groups = ServerGroup.collect(widget.rows);
   late Map<int, ServerNodeRow> _byId = {
     for (final row in widget.rows) row.id: row,
@@ -445,6 +488,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     _probes?.cancelMeasurements();
     _search.dispose();
     _searchFocus.dispose();
+    _listController.dispose();
     super.dispose();
   }
 
@@ -497,7 +541,8 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       if (mounted) {
         notice(
           context,
-          '${error.title} ${error.action}',
+          error.title,
+          nextStep: error.action,
           kind: NoticeKind.error,
         );
       }
@@ -676,6 +721,43 @@ class _DashboardState extends ConsumerState<_Dashboard> {
         phase == VpnPhase.disconnecting;
     final selectedId = active ? engine.current.nodeId : selected;
     final current = _byId[selectedId];
+    final recentHint =
+        active && engine is AndroidVpnEngine && engine.sessionMode == 'android'
+        ? '${l.androidRecentResults}\n${l.linuxSwitchHint}'
+        : l.pickRecentHint;
+    // У сохранённой подписки могут остаться только заголовки групп.
+    // Кнопка остановки активного сеанса доступна и без строки сервера.
+    if (phase == VpnPhase.disconnected &&
+        !widget.rows.any((row) => row.kind == NodeRows.kindServer)) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.dns_outlined,
+                size: 40,
+                color: Theme.of(context).colorScheme.secondary,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                l.noResults,
+                style: Theme.of(context).textTheme.titleLarge,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                key: const Key('empty-add-subscription'),
+                icon: const Icon(Icons.add_rounded),
+                onPressed: widget.onImport,
+                label: Text(l.subAdd, textAlign: TextAlign.center),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final subs = ref.watch(subscriptionsProvider).value ?? [];
     final filter = NetworkFilter.watch(
       ref,
@@ -815,6 +897,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     final automatic = AutomaticChoice(
       current: current,
       preferJson: preferJson,
+      protectPairs: theme.platform == TargetPlatform.android,
       runningProfile: active && engine is SessionEngine
           ? engine.profileRules
           : null,
@@ -823,6 +906,8 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     final options = <int, ServerGroup>{};
     final candidates = <ServerNodeRow>[];
     final targets = <ServerNodeRow>[];
+    final profileCaptions =
+        Theme.of(context).platform == TargetPlatform.android;
     var networkHidden = 0;
     for (final group in ProviderOptions.ordered(
       _groups,
@@ -856,7 +941,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                 _query.isEmpty ||
                 [
                   _name(v.name).display,
-                  ?ServerDescription.fromLink(v.rawSource),
+                  ?NodeRows.description(v, metadata: profileCaptions),
                   v.protocol,
                   ?v.network,
                   ..._name(v.name).countryCodes,
@@ -877,7 +962,10 @@ class _DashboardState extends ConsumerState<_Dashboard> {
               (recent(a) ?? 0x7fffffff).compareTo(recent(b) ?? 0x7fffffff),
         );
       }
-      final row = _tab == 2
+      final preferred = automatic.preferredVariant(group);
+      final row = preferred != null && matches.any((r) => r.id == preferred)
+          ? matches.firstWhere((r) => r.id == preferred)
+          : _tab == 2
           ? matches.first
           : matches.where((r) => r.id == selectedId).firstOrNull ??
                 matches.where((r) => r.isFavorite).firstOrNull ??
@@ -1024,7 +1112,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
           return;
         }
         if (!context.mounted) return;
-        await chooseServer(context, ref, winner.id, () {
+        await chooseServer(context, ref, winner, () {
           if (!mounted) return;
           if (widget.listOpen) {
             widget.closeServers();
@@ -1170,7 +1258,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
               _byId[alternative.id]?.rawSource != alternative.rawSource) {
             return;
           }
-          await chooseServer(context, ref, alternative.id, null);
+          await chooseServer(context, ref, alternative, null);
         };
       }
     }
@@ -1185,11 +1273,23 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     final shortcuts = style['shortcuts'] == 'on';
     final showFolders = style['folders'] == 'on' && homeOnly && !inline;
     void startSearch() {
+      if (_searchAnchor.currentContext == null && _listController.hasClients) {
+        _beforeSearch ??= _listController.offset;
+        _listController.jumpTo(0);
+      }
       setState(() => _filters = true);
       if (homeOnly && !inline) widget.openServers?.call();
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _searchFocus.context != null) {
+        if (_searchAnchor.currentContext case final field? when mounted) {
           _searchFocus.requestFocus();
+          Scrollable.ensureVisible(
+            field,
+            duration: MediaQuery.disableAnimationsOf(field)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          );
         }
       });
     }
@@ -1271,6 +1371,17 @@ class _DashboardState extends ConsumerState<_Dashboard> {
     );
     final unpin =
         inline && ref.watch(optionProvider('ui.unpinPower')).value == 'on';
+    if (inline) {
+      // При переносе кнопки из закреплённой области внутрь списка она
+      // должна остаться видимой, даже если список был прокручен.
+      ref.listen(optionProvider('ui.unpinPower'), (before, after) {
+        if (before?.value != 'on' &&
+            after.value == 'on' &&
+            _listController.hasClients) {
+          _listController.jumpTo(0);
+        }
+      });
+    }
     if (homeOnly && !inline) {
       return Reveal(
         back: true,
@@ -1336,7 +1447,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
               if (widget.listOpen || desktopListActions) actions,
               if (!wide && !widget.listOpen)
                 IconButton(
-                  onPressed: () => setState(() => _filters = !_filters),
+                  onPressed: _filters ? _dismissSearch : startSearch,
                   icon: Icon(
                     Icons.search,
                     semanticLabel: l.searchServers,
@@ -1391,9 +1502,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                       ? null
                       : (
                           title: active ? l.bestMeasured : l.measureAndPick,
-                          hint: active
-                              ? l.pickRecentHint
-                              : l.measureAndPickHint,
+                          hint: active ? recentHint : l.measureAndPickHint,
                           run: pick,
                         ),
                   fast: _tab == 2,
@@ -1500,61 +1609,80 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                 onChanged: (i) => setState(() => _tab = i),
               ),
             SizedBox(height: widget.listOpen ? 13 : 12),
-            TextField(
-              key: const Key('server-search'),
-              controller: _search,
-              focusNode: _searchFocus,
-              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurface,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding: EdgeInsets.symmetric(
-                  vertical: widget.listOpen ? 16 : 12,
-                ),
-                fillColor: theme.colorScheme.surface.withValues(alpha: .21),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(26),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(26),
-                  borderSide: BorderSide(
-                    color: theme.colorScheme.onSurface.withValues(alpha: .22),
+            KeyedSubtree(
+              key: _searchAnchor,
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape):
+                      _dismissSearch,
+                },
+                child: TextField(
+                  key: const Key('server-search'),
+                  controller: _search,
+                  focusNode: _searchFocus,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  textInputAction: TextInputAction.search,
+                  onChanged: _updateSearch,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurface,
                   ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(26),
-                  borderSide: BorderSide(color: theme.colorScheme.secondary),
-                ),
-                hintText: widget.listOpen ? l.queryHint : l.searchServers,
-                hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                  letterSpacing: .8,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                prefixIcon: const Icon(Icons.search, size: 20),
-                prefixIconConstraints: const BoxConstraints(minWidth: 46),
-                suffixIcon: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_search.text.isNotEmpty)
-                      IconButton(
-                        icon: Icon(
-                          Icons.close,
-                          size: 18,
-                          semanticLabel: MaterialLocalizations.of(context)
-                              .clearButtonTooltip,
-                        ),
-                        onPressed: () => setState(() {
-                          _search.clear();
-                          _query = '';
-                        }),
-                      ),
-                    LatencyFilterButton(
-                      filter: _latencyFilter,
-                      onChanged: (v) => setState(() => _latencyFilter = v),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      vertical: widget.listOpen ? 16 : 12,
                     ),
-                  ],
+                    fillColor: theme.colorScheme.surface.withValues(alpha: .21),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(26),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(26),
+                      borderSide: BorderSide(
+                        color: theme.colorScheme.onSurface.withValues(
+                          alpha: .22,
+                        ),
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(26),
+                      borderSide: BorderSide(
+                        color: theme.colorScheme.secondary,
+                      ),
+                    ),
+                    hintText: widget.listOpen ? l.queryHint : l.searchServers,
+                    hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                      letterSpacing: .8,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    prefixIcon: IconButton(
+                      key: const Key('focus-server-search'),
+                      tooltip: l.searchServers,
+                      onPressed: startSearch,
+                      icon: const Icon(Icons.search, size: 20),
+                    ),
+                    prefixIconConstraints: const BoxConstraints(minWidth: 48),
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_search.text.isNotEmpty)
+                          IconButton(
+                            key: const Key('clear-server-search'),
+                            icon: Icon(
+                              Icons.close,
+                              size: 18,
+                              semanticLabel: MaterialLocalizations.of(context)
+                                  .clearButtonTooltip,
+                            ),
+                            onPressed: _clearSearch,
+                          ),
+                        LatencyFilterButton(
+                          filter: _latencyFilter,
+                          onChanged: (v) => setState(() => _latencyFilter = v),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1576,7 +1704,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     ServerName(best.name, maxLines: 1),
-                    if (active) Text(l.pickRecentHint),
+                    if (active) Text(recentHint),
                   ],
                 ),
           trailing: best == null
@@ -1717,11 +1845,13 @@ class _DashboardState extends ConsumerState<_Dashboard> {
           },
           child: LayoutBuilder(
             builder: (context, box) {
+              final keyboard = MediaQuery.viewInsetsOf(context).bottom;
               final fixed =
-                  box.maxHeight - bottom > 460 &&
+                  box.maxHeight - bottom > (keyboard > 0 ? 300 : 460) &&
                   MediaQuery.textScalerOf(context).scale(14) <= 18;
               final list = CustomScrollView(
                 key: const PageStorageKey('server-list'),
+                controller: _listController,
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 slivers: [
@@ -1748,56 +1878,67 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       );
     }
     if (wide) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: LayoutBuilder(
-              builder: (_, box) => SingleChildScrollView(
-                primary: false,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: box.maxHeight),
-                  child: connection,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 20),
-          Expanded(
-            child: Frost(
-              radius: 28,
-              child: BackdropGroup(
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+              startSearch,
+        },
+        child: Focus(
+          autofocus: true,
+          skipTraversal: true,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
                 child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final fixed =
-                        constraints.maxHeight > 450 &&
-                        MediaQuery.textScalerOf(context).scale(14) <= 18;
-                    final list = CustomScrollView(
-                      slivers: [
-                        if (!fixed) SliverToBoxAdapter(child: header),
-                        if (filter.active)
-                          SliverToBoxAdapter(child: networkNotice),
-                        if (best != null && _tab >= 2) bestOption,
-                        SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
-                          sliver: rows,
-                        ),
-                      ],
-                    );
-                    return fixed
-                        ? Column(
-                            children: [
-                              header,
-                              Expanded(child: list),
-                            ],
-                          )
-                        : list;
-                  },
+                  builder: (_, box) => SingleChildScrollView(
+                    primary: false,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: box.maxHeight),
+                      child: connection,
+                    ),
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 20),
+              Expanded(
+                child: Frost(
+                  radius: 28,
+                  child: BackdropGroup(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final fixed =
+                            constraints.maxHeight > 450 &&
+                            MediaQuery.textScalerOf(context).scale(14) <= 18;
+                        final list = CustomScrollView(
+                          controller: _listController,
+                          slivers: [
+                            if (!fixed) SliverToBoxAdapter(child: header),
+                            if (filter.active)
+                              SliverToBoxAdapter(child: networkNotice),
+                            if (best != null && _tab >= 2) bestOption,
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                              sliver: rows,
+                            ),
+                          ],
+                        );
+                        return fixed
+                            ? Column(
+                                children: [
+                                  header,
+                                  Expanded(child: list),
+                                ],
+                              )
+                            : list;
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       );
     }
     // Отдельная область прокрутки для длинного объявления и крупного шрифта.
@@ -1806,11 +1947,18 @@ class _DashboardState extends ConsumerState<_Dashboard> {
       builder: (context, box) {
         final bottom = MediaQuery.paddingOf(context).bottom;
         final available = box.maxHeight - bottom;
+        final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+        // В низком окне Android нет места двум областям прокрутки.
+        // Оставляем управление VPN достижимым в начале списка.
+        final scrollTogether =
+            unpin ||
+            (engine is AndroidVpnEngine && available < 230 && !keyboard);
         final list = CustomScrollView(
           key: const PageStorageKey('server-list'),
+          controller: _listController,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
-            if (unpin) SliverToBoxAdapter(child: connection),
+            if (scrollTogether) SliverToBoxAdapter(child: connection),
             SliverToBoxAdapter(child: header),
             if (filter.active) SliverToBoxAdapter(child: networkNotice),
             if (best != null && _tab >= 2) bestOption,
@@ -1818,9 +1966,7 @@ class _DashboardState extends ConsumerState<_Dashboard> {
             SliverToBoxAdapter(child: SizedBox(height: bottom + 6)),
           ],
         );
-        if (unpin ||
-            available < 230 ||
-            MediaQuery.viewInsetsOf(context).bottom > 0) {
+        if (scrollTogether || available < 230 || keyboard) {
           return list;
         }
         return Column(

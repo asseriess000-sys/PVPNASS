@@ -1,0 +1,4 @@
+<resources>
+    <string name="subscription_expiry_title">Срок подписки</string>
+    <string name="subscription_expiry_reminder">До окончания подписки осталось не больше трёх дней. Проверьте сохранённую дату в приложении.</string>
+</resources>

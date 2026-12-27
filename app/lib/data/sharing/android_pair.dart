@@ -78,7 +78,9 @@ final class AndroidPairSender implements PairSender {
     if (_started || _closed) throw PairProblem.cancelled;
     _started = true;
     try {
-      if (!PairTransfer.supported(link)) throw PairProblem.rejected;
+      if (!PairTransfer.supported(link, kind: target.kind)) {
+        throw PairProblem.rejected;
+      }
       await _ensure();
       final task = await Socket.startConnect(
         InternetAddress(target.address),
@@ -131,7 +133,10 @@ abstract interface class PairReceiver {
 
 final class AndroidPairReceiver implements PairReceiver {
   AndroidPairReceiver._(this._network, this._listener, this.invite);
-  static Future<PairReceiver> start(bool Function() cancelled) async {
+  static Future<PairReceiver> start(
+    bool Function() cancelled, {
+    PairKind kind = PairKind.subscription,
+  }) async {
     final network = await AndroidPair.network();
     if (cancelled()) throw PairProblem.cancelled;
     ServerSocket? listener;
@@ -148,6 +153,7 @@ final class AndroidPairReceiver implements PairReceiver {
         network,
         listener.port,
         now: DateTime.now(),
+        kind: kind,
       );
       return AndroidPairReceiver._(network, listener, invite).._listen();
     } on Object {

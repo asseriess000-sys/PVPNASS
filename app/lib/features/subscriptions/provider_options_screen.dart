@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,20 +7,28 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
+import 'package:pvpnass/data/settings/provider_defaults.dart';
 import 'package:pvpnass/data/settings/provider_options.dart';
 import 'package:pvpnass/data/settings/site_selector_profiles.dart';
+import 'package:pvpnass/data/subscription/provider_extras.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/domain/config/site_selector.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
+import 'package:pvpnass/domain/settings/server_sort.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/features/settings/selectors.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
+import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
+import 'package:pvpnass/ui/widgets/private_display.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
+part 'provider_defaults_panel.dart';
+part 'provider_history_dialog.dart';
 part 'provider_route_picker.dart';
 
 Future<void> openProviderOptions(
@@ -262,7 +271,12 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
     String inherited(String value) => l.providerOptionsInherited(value);
     String local(String value) => l.providerOptionsLocal(value);
 
-    Widget toggle(String field, String title, {bool enabled = false}) {
+    Widget toggle(
+      String field,
+      String title,
+      String help, {
+      bool enabled = false,
+    }) {
       final stored = own[field] ?? '';
       final effective = own[field] ?? global[field] ?? (enabled ? 'on' : 'off');
       final label = effective == 'on' ? l.previewOn : l.previewOff;
@@ -272,7 +286,11 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(title, style: theme.textTheme.titleSmall),
+            OptionHelpLabel(
+              title: title,
+              message: help,
+              style: theme.textTheme.titleSmall,
+            ),
             Text(
               stored.isEmpty ? inherited(label) : local(label),
               style: theme.textTheme.bodySmall,
@@ -309,6 +327,7 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
     Widget choice(
       String field,
       String title,
+      String help,
       Map<String, String> values,
       String fallback, {
       String? custom,
@@ -321,90 +340,98 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
       String describe(String entry) =>
           values[entry] ?? format?.call(entry) ?? entry;
       final inheritedLabel = inherited(describe(defaultValue));
-      return ListTile(
-        key: ValueKey('provider-option-$field'),
-        title: Text(title),
-        subtitle: Text(value == null ? inheritedLabel : local(describe(value))),
-        trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: busy
-            ? null
-            : () async {
-                final selected = await showDialog<String>(
-                  context: context,
-                  builder: (context) => SurfaceChoices(
-                    title: Text(title),
-                    children: [
-                      for (final option in {
-                        '': inheritedLabel,
-                        ...values,
-                      }.entries)
-                        ListTile(
-                          key: ValueKey('provider-$field-${option.key}'),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                          ),
-                          title: Text(option.value),
-                          selected: option.key == (value ?? ''),
-                          trailing: option.key == (value ?? '')
-                              ? const Icon(Icons.check_circle_outline)
-                              : null,
-                          onTap: () => Navigator.pop(context, option.key),
-                        ),
-                      if (custom != null)
-                        ListTile(
-                          key: ValueKey('provider-$field-custom'),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                          ),
-                          title: Text(custom),
-                          selected: value != null && !values.containsKey(value),
-                          trailing: const Icon(Icons.edit_outlined),
-                          onTap: () => Navigator.pop(context, 'custom'),
-                        ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: Text(
-                            MaterialLocalizations.of(context).cancelButtonLabel,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-                if (!mounted || selected == null) return;
-                var result = selected;
-                if (selected == 'custom') {
-                  final initial = value ?? defaultValue;
-                  final current =
-                      field == 'subs.interval' &&
-                              int.tryParse(initial) == null ||
-                          field == ProbeSettings.service &&
-                              !ProbeSettings.validTarget(initial)
-                      ? ''
-                      : initial;
-                  final text = await editText(
-                    context,
-                    inputTitle ?? title,
-                    current,
-                    multiline: multiline,
-                    valid: (text) =>
-                        text.isEmpty ||
-                        (field != 'subs.interval' ||
-                                int.tryParse(text) != null) &&
-                            (field != ProbeSettings.service ||
-                                ProbeSettings.validTarget(text)) &&
-                            ProviderOptions.valid(
-                              field,
-                              text.replaceAll('\r\n', '\n'),
+      return OptionHelp(
+        title: title,
+        message: help,
+        child: ListTile(
+          key: ValueKey('provider-option-$field'),
+          title: Text(title),
+          subtitle: Text(
+            value == null ? inheritedLabel : local(describe(value)),
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: busy
+              ? null
+              : () async {
+                  final selected = await showDialog<String>(
+                    context: context,
+                    builder: (context) => SurfaceChoices(
+                      title: Text(title),
+                      children: [
+                        for (final option in {
+                          '': inheritedLabel,
+                          ...values,
+                        }.entries)
+                          ListTile(
+                            key: ValueKey('provider-$field-${option.key}'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 6,
                             ),
+                            title: Text(option.value),
+                            selected: option.key == (value ?? ''),
+                            trailing: option.key == (value ?? '')
+                                ? const Icon(Icons.check_circle_outline)
+                                : null,
+                            onTap: () => Navigator.pop(context, option.key),
+                          ),
+                        if (custom != null)
+                          ListTile(
+                            key: ValueKey('provider-$field-custom'),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                            ),
+                            title: Text(custom),
+                            selected:
+                                value != null && !values.containsKey(value),
+                            trailing: const Icon(Icons.edit_outlined),
+                            onTap: () => Navigator.pop(context, 'custom'),
+                          ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: Text(
+                              MaterialLocalizations.of(context)
+                                  .cancelButtonLabel,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   );
-                  if (!mounted || text == null) return;
-                  result = text.replaceAll('\r\n', '\n');
-                }
-                await change(field, result);
-              },
+                  if (!mounted || selected == null) return;
+                  var result = selected;
+                  if (selected == 'custom') {
+                    final initial = value ?? defaultValue;
+                    final current =
+                        field == 'subs.interval' &&
+                                int.tryParse(initial) == null ||
+                            field == ProbeSettings.service &&
+                                !ProbeSettings.validTarget(initial)
+                        ? ''
+                        : initial;
+                    final text = await editText(
+                      context,
+                      inputTitle ?? title,
+                      current,
+                      multiline: multiline,
+                      valid: (text) =>
+                          text.isEmpty ||
+                          (field != 'subs.interval' ||
+                                  int.tryParse(text) != null) &&
+                              (field != ProbeSettings.service ||
+                                  ProbeSettings.validTarget(text)) &&
+                              ProviderOptions.valid(
+                                field,
+                                text.replaceAll('\r\n', '\n'),
+                              ),
+                    );
+                    if (!mounted || text == null) return;
+                    result = text.replaceAll('\r\n', '\n');
+                  }
+                  await change(field, result);
+                },
+        ),
       );
     }
 
@@ -481,9 +508,12 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
         ),
         if (!damaged) ...[
           section('updates', Icons.sync_rounded, l.updateSettings, [
+            if (android && !damaged)
+              _DefaultChoices(source, global, own, blocked: busy),
             choice(
               'subs.interval',
               l.intervalLabel,
+              l.tipInterval,
               {
                 'auto': l.providerDefault,
                 'off': l.refreshOff,
@@ -497,11 +527,28 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
               format: (v) => l.intervalHours(int.tryParse(v) ?? 12),
             ),
             hint(l.providerOptionsIntervalHelp),
-            toggle('subs.startup', l.providerOnStart),
-            toggle('subs.notify', l.providerNotice),
+            toggle('subs.startup', l.providerOnStart, l.tipRefreshStart),
+            toggle('subs.notify', l.providerNotice, l.tipSubscriptionNotices),
+            if (android)
+              OptionHelp(
+                title: l.providerHistoryTitle,
+                message: l.providerHistoryHint,
+                child: ListTile(
+                  key: const Key('provider-history'),
+                  title: Text(l.providerHistoryTitle),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: busy
+                      ? null
+                      : () => showPrivateDialog<void>(
+                          context: context,
+                          builder: (_) => _HistoryDialog(source),
+                        ),
+                ),
+              ),
             choice(
               'subs.timeout',
               l.timeoutRequest,
+              l.tipTimeout,
               {
                 for (final n in [5, 10, 15, 20, 30, 45, 60])
                   '$n': l.pingSeconds(n),
@@ -521,17 +568,23 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
             l.connectionSettings,
             [
               hint(l.startRulesHint),
-              toggle('vpn.autoConnect', l.autoConnect),
-              choice('vpn.startChoice', l.startChoice, {
-                'last': l.startLast,
-                'fastest': l.startFastest,
-                'random': l.startRandom,
-              }, 'last'),
-              hint(l.startChoiceHint),
+              toggle('vpn.autoConnect', l.autoConnect, l.tipAutoConnect),
+              choice(
+                'vpn.startChoice',
+                l.startChoice,
+                android ? l.androidChoiceHelp : l.tipStartChoice,
+                {
+                  'last': l.startLast,
+                  'fastest': l.startFastest,
+                  'random': l.startRandom,
+                },
+                'last',
+              ),
+              hint(android ? l.androidChoiceHint : l.startChoiceHint),
             ],
           ),
           section('ping', Icons.speed_rounded, l.pingSettings, [
-            choice(ProbeSettings.method, l.pingMethod, {
+            choice(ProbeSettings.method, l.pingMethod, l.tipPingMethod, {
               'GET': l.methodGet,
               'HEAD': l.methodHead,
               'TCP': l.methodTcp,
@@ -541,6 +594,7 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
               choice(
                 ProbeSettings.service,
                 l.pingService,
+                l.tipPingService,
                 {
                   'google': l.serviceGoogle,
                   'cloudflare': l.serviceCloudflare,
@@ -554,7 +608,7 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
               hint(l.pingAddressHint),
             ] else
               hint(l.pingDirectHint),
-            choice(ProbeSettings.display, l.pingDisplay, {
+            choice(ProbeSettings.display, l.pingDisplay, l.tipPingDisplay, {
               'time': l.pingDigits,
               'bars': l.pingBars,
               'both': l.pingCombined,
@@ -564,11 +618,15 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
             if ((own[ProbeSettings.display] ?? global[ProbeSettings.display]) ==
                 'check')
               hint(l.pingV2CheckHint),
-            toggle(ProbeSettings.showTime, l.pingV2ShowTime),
+            toggle(ProbeSettings.showTime, l.pingV2ShowTime, l.tipPingTime),
             hint(l.pingV2Hint),
             if (android) ...[
-              toggle('subs.pingStart', l.providerTestStart),
-              toggle('subs.pingRefresh', l.providerTestRefresh),
+              toggle('subs.pingStart', l.providerTestStart, l.tipTestStart),
+              toggle(
+                'subs.pingRefresh',
+                l.providerTestRefresh,
+                l.tipTestRefresh,
+              ),
               hint(l.providerTestHelp),
             ],
             hint(l.pingHint),
@@ -596,7 +654,12 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
                 await save(global, next, inspect: true);
               },
             ),
-            toggle('vpn.customRouting', l.routingEnableLocal, enabled: true),
+            toggle(
+              'vpn.customRouting',
+              l.routingEnableLocal,
+              l.tipLocalRules,
+              enabled: true,
+            ),
             if ((own[SelectorPolicies.enabledKey] ??
                     global[SelectorPolicies.enabledKey]) ==
                 'off')
@@ -604,6 +667,7 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
             choice(
               'dns.remote',
               l.vpnDns,
+              l.tipRemoteDns,
               {
                 const DnsOptions().remote.join('\n'):
                     l.providerOptionsDnsPreset,
@@ -631,11 +695,11 @@ class _ProviderOptionsState extends ConsumerState<ProviderOptionsScreen> {
             hint(l.dnsWarning),
           ]),
           section('appearance', Icons.palette_outlined, l.appearance, [
-            toggle('ui.hiddenHome', l.providerOptionsHide),
+            toggle('ui.hiddenHome', l.providerOptionsHide, l.tipHiddenHome),
             hint(l.providerOptionsHideHint),
-            toggle('ui.keepExpanded', l.providerOptionsExpand),
+            toggle('ui.keepExpanded', l.providerOptionsExpand, l.tipExpanded),
             hint(l.providerOptionsExpandHint),
-            toggle('ui.compactPower', l.providerOptionsCompact),
+            toggle('ui.compactPower', l.providerOptionsCompact, l.tipPowerSize),
           ]),
         ],
       ],

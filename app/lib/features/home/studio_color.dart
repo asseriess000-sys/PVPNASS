@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -10,6 +11,9 @@ Future<Color?> chooseStudioColor(
   required String title,
 }) => showDialog<Color>(
   context: context,
+  animationStyle: MediaQuery.disableAnimationsOf(context)
+      ? AnimationStyle.noAnimation
+      : null,
   builder: (context) => _ColorEditor(initial: initial, title: title),
 );
 
@@ -74,7 +78,7 @@ class _ColorEditorState extends State<_ColorEditor> {
         customBorder: const CircleBorder(),
         onTap: restore ? () => _pick(HSVColor.fromColor(widget.initial)) : null,
         child: SizedBox.square(
-          dimension: 44,
+          dimension: 48,
           child: restore
               ? Icon(
                   Icons.undo_rounded,
@@ -91,11 +95,20 @@ class _ColorEditorState extends State<_ColorEditor> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              '$name · ${(value * 100).round()}%', // i18n-ignore percent
-              style: theme.textTheme.labelLarge,
+            OptionHelp(
+              title: name,
+              message: name == l.studioColorSat
+                  ? l.appearanceSaturationHelp
+                  : l.appearanceLightnessHelp,
+              child: Text(
+                '$name · ${(value * 100).round()}%', // i18n-ignore percent
+                style: theme.textTheme.labelLarge,
+              ),
             ),
-            Slider(value: value, divisions: 100, onChanged: change),
+            Semantics(
+              label: name,
+              child: Slider(value: value, divisions: 100, onChanged: change),
+            ),
           ],
         );
     return SurfaceDialog(
@@ -106,7 +119,11 @@ class _ColorEditorState extends State<_ColorEditor> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(widget.title, style: theme.textTheme.titleLarge),
+            OptionHelp(
+              title: widget.title,
+              message: l.appearanceHueHelp,
+              child: Text(widget.title, style: theme.textTheme.titleLarge),
+            ),
             const SizedBox(height: 16),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -227,7 +244,7 @@ class _ColorEditorState extends State<_ColorEditor> {
                       thumbColor: Colors.white,
                     ),
                     child: SizedBox(
-                      height: 44,
+                      height: 48,
                       child: Slider(
                         key: const Key('studio-color-hue'),
                         value: hue,

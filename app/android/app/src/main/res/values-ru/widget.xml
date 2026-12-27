@@ -2,6 +2,15 @@
     <string name="widget_title">PVPNASS</string>
     <string name="widget_list">Серверы</string>
     <string name="widget_home">Главная</string>
+    <string name="widget_vpn">VPN вкл.</string>
+    <string name="widget_proxy">Прокси вкл.</string>
+    <string name="widget_managed">Постоянный VPN</string>
+    <string name="widget_off">Выкл.</string>
+    <string name="widget_busy">Переход…</string>
+    <string name="widget_blocked">Блокировка</string>
+    <string name="widget_error">Проверить</string>
+    <string name="widget_disconnect">Отключить PVPNASS</string>
+    <string name="wifi_reminder">Телефон перешёл на Wi-Fi. Нажмите, чтобы выбрать сервер.</string>
     <string name="change_server">Сменить сервер</string>
     <string name="vpn_settings">Настройки VPN</string>
 </resources>

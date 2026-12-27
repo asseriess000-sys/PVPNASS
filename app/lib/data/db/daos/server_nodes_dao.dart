@@ -93,12 +93,17 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
   /// В [nodes] у каждого элемента обязаны быть заданы stableKey и kind.
   Future<NodeSyncResult> syncSubscription(
     int subscriptionId,
-    List<ServerNodesCompanion> nodes,
-  ) => transaction(() async {
-    final existing = {
-      for (final row in await bySubscription(subscriptionId))
-        row.stableKey: row,
-    };
+    List<ServerNodesCompanion> nodes, {
+    Map<String, String> renamedKeys = const {},
+  }) => transaction(() async {
+    final existing = <String, ServerNodeRow>{};
+    for (final row in await bySubscription(subscriptionId)) {
+      final key = renamedKeys[row.stableKey] ?? row.stableKey;
+      if (existing.containsKey(key)) {
+        throw StateError('Conflicting subscription identity');
+      }
+      existing[key] = row;
+    }
     final seen = <String>{};
     final changedIds = <int>[];
     var added = 0;
@@ -139,8 +144,8 @@ class ServerNodesDao extends DatabaseAccessor<AppDatabase>
       }
     });
     final removedIds = [
-      for (final row in existing.values)
-        if (!seen.contains(row.stableKey)) row.id,
+      for (final entry in existing.entries)
+        if (!seen.contains(entry.key)) entry.value.id,
     ];
     for (var offset = 0; offset < removedIds.length; offset += 500) {
       final chunk = removedIds.skip(offset).take(500);

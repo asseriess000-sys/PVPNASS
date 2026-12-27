@@ -224,7 +224,11 @@ class _PowerDial extends CustomPainter {
                 ..lineTo(33, -7)
                 ..lineTo(4, -7)
                 ..close());
-        final fill = blend(const Color(0xff242731), active);
+        final unlit = dark && !heart
+            ? const Color(0xffb5b7c8)
+            : const Color(0xff242731);
+        final fill = blend(unlit, active);
+        final outline = dark ? Colors.white : const Color(0xff1a1b22);
         canvas
           ..drawPath(
             shape,
@@ -241,7 +245,7 @@ class _PowerDial extends CustomPainter {
           )
           ..drawPath(
             shape,
-            line(Colors.white.withValues(alpha: .19 + .51 * amount), 1.4)
+            line(outline.withValues(alpha: .65 + .22 * amount), 1.6)
               ..strokeJoin = StrokeJoin.round,
           );
         if (heart) {
@@ -261,7 +265,7 @@ class _PowerDial extends CustomPainter {
       canvas.restore();
       return;
     }
-    if (!compact) halo(58, 15, .35 + .14 * pulse);
+    if (!compact) halo(57, 14, .28 + .11 * pulse);
     if (kind == 'classic') {
       canvas.drawCircle(
         center,
@@ -307,6 +311,19 @@ class _PowerDial extends CustomPainter {
           darkFace.withValues(alpha: .74),
         ],
       ).createShader(disc);
+    } else if (aura) {
+      final base = dark ? const Color(0xff14131e) : const Color(0xffefedf6);
+      final lit = Color.lerp(base, active, .055 + .18 * amount)!;
+      fill.shader = RadialGradient(
+        center: const Alignment(-.28, -.66),
+        radius: .91,
+        colors: [
+          Color.lerp(lit, Colors.white, dark ? .12 : .93)!,
+          lit,
+          Color.lerp(base, dark ? Colors.black : Colors.white, .45)!,
+        ],
+        stops: const [0, .45, 1],
+      ).createShader(disc);
     } else {
       fill.shader = RadialGradient(
         center: const Alignment(0, -.17),
@@ -340,7 +357,24 @@ class _PowerDial extends CustomPainter {
             edge(0xff402951, pink),
           ],
         ).createShader(disc);
-      canvas.drawCircle(center, 57.15, rim);
+      // Тонкая линия отделяет кнопку от меняющегося фона без размытия
+      // каждой строки и без анимированной тени в состоянии покоя.
+      canvas
+        ..drawCircle(center, 57.15, rim)
+        ..drawCircle(
+          center,
+          54.4,
+          line(Colors.white, .75)
+            ..shader = LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white.withValues(alpha: dark ? .34 : .95),
+                Colors.transparent,
+                active.withValues(alpha: .16),
+              ],
+            ).createShader(disc),
+        );
     } else if (!solid) {
       canvas.drawCircle(
         center,
@@ -363,11 +397,17 @@ class _PowerDial extends CustomPainter {
         line(active.withValues(alpha: math.sin(math.pi * t) * .38), 1.3),
       );
     }
-    if (busy && !aura) {
-      canvas.drawArc(disc, angle * 3, math.pi * .78, false, line(active, 2.8));
+    if (busy) {
+      canvas.drawArc(
+        aura ? disc.deflate(5) : disc,
+        angle * 3,
+        math.pi * .78,
+        false,
+        line(active, 2.8),
+      );
     }
     final glyph = glass || solid ? blend(idle, Colors.white) : icon;
-    mark(busy ? Colors.white : glyph, busy ? active : glyph);
+    mark(busy ? idle : glyph, busy ? active : glyph);
     canvas.restore();
   }
 

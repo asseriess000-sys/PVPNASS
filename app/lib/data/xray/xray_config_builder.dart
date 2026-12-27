@@ -3,6 +3,7 @@ import 'package:pvpnass/data/subscription/xray_json_node.dart';
 import 'package:pvpnass/data/xray/outbound_builder.dart';
 import 'package:pvpnass/domain/config/site_selector.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
+import 'package:pvpnass/domain/config/xray_profile_policy.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 
 /// Генератор полного конфига Xray (план 2.7, §6.5).
@@ -37,29 +38,65 @@ abstract final class XrayConfigBuilder {
   static Map<String, Object?> build(
     ServerNode node,
     XrayConfigOptions options,
-  ) => switch (node) {
-    final LinkNode n => _assemble(
-      outbound: OutboundBuilder.build(
-        n,
-        resolveViaXrayDns: options.resolveServer,
-        ipOrder: options.ipOrder,
-        fragment: options.fragment,
-        mux: options.mux,
-        tuning: options.linkTuning,
+  ) {
+    // Проверяем до добавления наших тегов, иначе оборванная ссылка в
+    // старой базе могла случайно найти созданный приложением выход.
+    if (node is XrayJsonNode) XrayProfilePolicy.validate(node.config);
+    final config = switch (node) {
+      final LinkNode n => _assemble(
+        outbound: OutboundBuilder.build(
+          n,
+          resolveViaXrayDns: options.resolveServer,
+          ipOrder: options.ipOrder,
+          fragment: options.fragment,
+          mux: options.mux,
+          tuning: options.linkTuning,
+        ),
+        serverAddress: n.outbound.address,
+        options: options,
       ),
-      serverAddress: n.outbound.address,
+      final XrayJsonNode n =>
+        options.useSubscriptionRules
+            ? _fromSubscriptionConfig(n, options)
+            : _localProfile(n, options),
+    };
+    // В ссылке тоже бывает вложенный JSON (XHTTP, FinalMask). Проверка
+    // готовой копии нужна и после обновления клиента со старой базой.
+    XrayProfilePolicy.validate(config);
+    return config;
+  }
+
+  static Map<String, Object?> _localProfile(
+    XrayJsonNode node,
+    XrayConfigOptions options,
+  ) {
+    final path = XrayProfilePolicy.localChain(
+      node.config,
+      node.mainOutbound,
+      proxyTag,
+    );
+    return _assemble(
+      outbound: _safeOutput(path.first),
+      via: path.skip(1).map(_safeOutput).toList(),
+      serverAddress: node.summary.address,
       options: options,
-    ),
-    final XrayJsonNode n =>
-      options.useSubscriptionRules
-          ? _fromSubscriptionConfig(n, options)
-          : _assemble(
-              // Только сервер из чужого конфига, всё остальное — наше.
-              outbound: {...n.mainOutbound, 'tag': proxyTag},
-              serverAddress: n.summary.address,
-              options: options,
-            ),
-  };
+    );
+  }
+
+  static Map<String, Object?> _safeOutput(Map<String, Object?> out) {
+    if (Json.string(out['protocol'])?.toLowerCase() != 'wireguard') return out;
+    final settings = Json.map(out['settings']) ?? {};
+    return {
+      ...out,
+      'settings': {
+        for (final entry in settings.entries)
+          if (entry.key.toLowerCase() != 'nokerneltun') entry.key: entry.value,
+        // Только наша служба владеет системным TUN. WireGuard нужен
+        // программный стек даже при явном false в документе провайдера.
+        'noKernelTun': true,
+      },
+    };
+  }
 
   /// Замер не должен случайно уйти по правилу direct. В профиле
   /// автовыбора проверяем сам балансировщик, а не первый сервер JSON.
@@ -108,8 +145,7 @@ abstract final class XrayConfigBuilder {
     final b = choices.single;
     final tag = Json.string(b['tag']);
     final fallback = Json.string(b['fallbackTag']);
-    final selectors =
-        Json.list(b['selector'])?.whereType<String>().toList() ?? [];
+    final selectors = XrayProfilePolicy.stringList(b['selector']);
     final outs = Json.list(config['outbounds'])!.map(Json.map).nonNulls;
     var hasMember = false;
     for (final out in outs) {
@@ -168,28 +204,68 @@ abstract final class XrayConfigBuilder {
     ];
   }
 
+  static Set<String> _directTags(Iterable<Map<String, Object?>> outbounds) => {
+    for (final out in outbounds)
+      if (const {
+        'freedom',
+        'direct',
+      }.contains(Json.string(out['protocol'])?.toLowerCase()))
+        if (out['tag'] case final String tag) tag,
+  };
+
+  // Xray применяет sockopt.domainStrategy до передачи запроса dialerProxy.
+  // Добавив UseIP на внутреннем звене цепочки, мы раскрыли бы его имя
+  // локальному DNS, даже когда его должен разрешить удалённый сервер.
+  static bool _localEndpoint(Map<String, Object?> out, Set<String> directTags) {
+    final stream = Json.map(out['streamSettings']);
+    final dialer = Json.string(Json.map(stream?['sockopt'])?['dialerProxy']);
+    return dialer == null || dialer.isEmpty || directTags.contains(dialer);
+  }
+
+  static Map<String, Object?> _resolveEndpoint(
+    Map<String, Object?> out,
+    XrayConfigOptions options,
+  ) {
+    final stream = Json.map(out['streamSettings']) ?? {};
+    final socket = Json.map(stream['sockopt']);
+    if (socket?['domainStrategy'] != null) return out;
+    return {
+      ...out,
+      'streamSettings': {
+        ...stream,
+        'sockopt': {...?socket, 'domainStrategy': options.ipOrder.strategy},
+      },
+    };
+  }
+
   static Map<String, Object?> _assemble({
     required Map<String, Object?> outbound,
     required String serverAddress,
     required XrayConfigOptions options,
+    List<Map<String, Object?>> via = const [],
   }) {
     final tun = options.inbound is TunInbound;
     final bypassRu = options.routing == RoutingPreset.bypassLanRu;
-    final serverIsDomain = _isDomain(serverAddress);
-    var primary = outbound;
+    final directTags = _directTags(via);
+    final serverIsDomain =
+        _isDomain(serverAddress) && _localEndpoint(outbound, directTags);
     final resolve = options.resolveServer;
-    if (resolve && serverIsDomain) {
-      final stream = Json.map(outbound['streamSettings']) ?? {};
-      primary = {
-        ...outbound,
-        'streamSettings': {
-          ...stream,
-          'sockopt': {
-            ...?Json.map(stream['sockopt']),
-            'domainStrategy': options.ipOrder.strategy,
-          },
-        },
-      };
+    final primary = resolve && serverIsDomain
+        ? _resolveEndpoint(outbound, options)
+        : outbound;
+    final viaDomains = <String>{};
+    final hops = <Map<String, Object?>>[];
+    for (final hop in via) {
+      final address = XrayJsonNodes.summarize(hop)?.address;
+      if (resolve &&
+          address != null &&
+          _isDomain(address) &&
+          _localEndpoint(hop, directTags)) {
+        viaDomains.add(address);
+        hops.add(_resolveEndpoint(hop, options));
+      } else {
+        hops.add(hop);
+      }
     }
 
     // Домены, которые резолвим ПРЯМЫМ DNS (мимо VPN): российские сайты
@@ -206,13 +282,15 @@ abstract final class XrayConfigBuilder {
       SelectorAction.block => blockTag,
       SelectorAction.server => 'site-${group.target}',
     };
-    final serverDomains = [
+    final serverDomains = {
       if (resolve && serverIsDomain) 'full:$serverAddress',
       if (resolve)
-        for (final address
-            in endpoints.values.map((n) => n.outbound.address).toSet())
-          if (address != serverAddress && _isDomain(address)) 'full:$address',
-    ];
+        for (final address in {
+          for (final n in endpoints.values) n.outbound.address,
+          ...viaDomains,
+        })
+          if (_isDomain(address)) 'full:$address',
+    }.toList();
     final directDomains = [
       if (bypassRu) ...ruDomains,
       if (!options.dns.systemForEndpoints) ...serverDomains,
@@ -321,6 +399,7 @@ abstract final class XrayConfigBuilder {
       'outbounds': [
         if (directFirst) {'tag': directTag, 'protocol': 'freedom'},
         primary,
+        ...hops,
         for (final e in endpoints.entries)
           OutboundBuilder.build(
             e.value,
@@ -349,23 +428,59 @@ abstract final class XrayConfigBuilder {
     XrayJsonNode node,
     XrayConfigOptions options,
   ) {
-    final config = Map<String, Object?>.of(node.config)
-      ..remove('remarks')
-      ..remove('meta')
-      ..remove('inbounds')
-      ..remove('log')
-      ..remove('api')
-      ..remove('stats')
-      ..remove('policy');
+    final config = <String, Object?>{
+      for (final entry in node.config.entries)
+        if (XrayProfilePolicy.providerFields.contains(entry.key))
+          (entry.key == 'fakeDns' ? 'fakedns' : entry.key): entry.value,
+    };
+    config['outbounds'] = [
+      for (final raw in Json.list(config['outbounds']) ?? const [])
+        _safeOutput(Json.map(raw) ?? (throw const FormatException())),
+    ];
     // Правила провайдера ссылаются на ЕГО теги входов (`socks`, `http`):
     // дадим нашим входам те же теги, чтобы правила продолжали работать.
     final theirTags = <String, String>{};
     final inputs = <(String, String)>[];
-    for (final inbound in Json.list(node.config['inbounds']) ?? const []) {
+    final declared = Json.list(node.config['inbounds']) ?? const [];
+    final routing = Json.map(config['routing']);
+    final dns = Json.map(config['dns']);
+    final internal = {
+      dns?['tag'],
+      for (final server in Json.list(dns?['servers']) ?? const [])
+        Json.map(server)?['tag'],
+      for (final out in Json.list(config['outbounds']) ?? const [])
+        if (Json.string(Json.map(out)?['protocol'])?.toLowerCase() ==
+            'loopback')
+          Json.map(Json.map(out)?['settings'])?['inboundTag'],
+    };
+    for (final inbound in declared) {
       final m = Json.map(inbound);
-      final protocol = Json.string(m?['protocol']);
+      final protocol = Json.string(m?['protocol'])?.toLowerCase();
       final tag = Json.string(m?['tag']);
       if (protocol != null && tag != null) {
+        theirTags[protocol] ??= tag;
+        inputs.add((protocol, tag));
+      }
+    }
+    // У некоторых шаблонов остаются правила для стандартных портов клиента,
+    // хотя самих слушателей в документе нет. Не угадываем неизвестные имена
+    // и не превращаем источники встроенного DNS в пользовательский трафик.
+    if (declared.isEmpty) {
+      final references = {
+        for (final rule in Json.list(routing?['rules']) ?? const [])
+          if (Json.map(rule)?['inboundTag'] case final value?)
+            ...XrayProfilePolicy.stringList(value),
+      };
+      for (final tag in references) {
+        if (internal.contains(tag)) continue;
+        final protocol = switch (tag) {
+          'socks' || 'socks-in' => 'socks',
+          'http' || 'http-in' => 'http',
+          'mixed' || 'mixed-in' => 'mixed',
+          'tun' || 'tun-in' => 'tun',
+          _ => null,
+        };
+        if (protocol == null) continue;
         theirTags[protocol] ??= tag;
         inputs.add((protocol, tag));
       }
@@ -380,6 +495,9 @@ abstract final class XrayConfigBuilder {
     // ссылающиеся на второй SOCKS, тоже должны достигать нового входа.
     for (final (protocol, tag) in inputs) {
       if (!sockets.contains(protocol) && protocol != 'tun') continue;
+      if (internal.contains(tag)) {
+        throw const FormatException('ambiguous input');
+      }
       final mixed = protocol == 'mixed' || protocol == 'tun';
       aliases[tag] = {
         if (tun) 'tun-in',
@@ -393,7 +511,6 @@ abstract final class XrayConfigBuilder {
           httpTag,
       };
     }
-    final routing = Json.map(config['routing']);
     if (Json.list(routing?['rules']) case final rules?
         when tun || aliases.isNotEmpty) {
       config['routing'] = {
@@ -416,6 +533,9 @@ abstract final class XrayConfigBuilder {
       options.inbound,
       tagsByProtocol: tun ? const {} : theirTags,
     );
+    if (actualInputs.any((raw) => internal.contains(Json.map(raw)?['tag']))) {
+      throw const FormatException('ambiguous input');
+    }
     if (options.blockUdp) {
       final outs = Json.list(config['outbounds']) ?? const [];
       final route = Json.map(config['routing']);
@@ -426,11 +546,11 @@ abstract final class XrayConfigBuilder {
         for (final rule in Json.list(route?['rules']) ?? const [])
           Json.map(rule)?['outboundTag'],
       };
-      var tag = 'pvpnass-deny-udp';
-      var suffix = 0;
-      while (used.contains(tag)) {
-        tag = 'pvpnass-deny-udp-${++suffix}';
-      }
+      final tag = XrayProfilePolicy.internalOutputTag(
+        config,
+        'pvpnass-deny-udp',
+        used,
+      );
       final tags = [
         for (final entry in actualInputs) Json.map(entry)!['tag']! as String,
       ];
@@ -496,10 +616,16 @@ abstract final class XrayConfigBuilder {
     final servers =
         Json.list(dns['servers']) ??
         (dns.isEmpty ? _remoteDns(options, tagged: false) : options.dns.remote);
+    final route = Json.map(config['routing']) ?? {};
     final used = {
       ...inboundTags.values,
       dns['tag'],
       for (final item in [...outs, ...servers]) Json.map(item)?['tag'],
+      for (final rule in Json.list(route['rules']) ?? const [])
+        if (Json.map(rule)?['inboundTag'] case final value?)
+          ...XrayProfilePolicy.stringList(value),
+      for (final pool in Json.list(route['balancers']) ?? const [])
+        Json.map(pool)?['tag'],
     };
     String availableTag(String purpose) {
       var tag = 'pvpnass-$purpose';
@@ -511,39 +637,30 @@ abstract final class XrayConfigBuilder {
     }
 
     String addExit(String protocol) {
-      final tag = availableTag(protocol);
+      final tag = XrayProfilePolicy.internalOutputTag(
+        config,
+        'pvpnass-$protocol',
+        used,
+      );
       outs.add({'tag': tag, 'protocol': protocol});
       return tag;
     }
 
     // Домен самого узла нужно разрешить до первого запроса через туннель.
     final endpoints = <String>{};
+    final directTags = _directTags(outs.map(Json.map).nonNulls);
     for (var i = 0; i < outs.length; i++) {
       final out = Json.map(outs[i]);
-      if (out == null) continue;
+      if (out == null || !_localEndpoint(out, directTags)) continue;
       final address = XrayJsonNodes.summarize(out)?.address;
       if (address == null || !_isDomain(address)) continue;
       endpoints.add('full:$address');
-      final stream = Json.map(out['streamSettings']) ?? {};
-      if (Json.map(stream['sockopt'])?['domainStrategy'] != null) {
-        continue;
-      }
-      outs[i] = {
-        ...out,
-        'streamSettings': {
-          ...stream,
-          'sockopt': {
-            ...?Json.map(stream['sockopt']),
-            'domainStrategy': options.ipOrder.strategy,
-          },
-        },
-      };
+      outs[i] = _resolveEndpoint(out, options);
     }
     final bootstrapTag = availableTag('bootstrap');
     final direct = endpoints.isNotEmpty || options.directProcesses.isNotEmpty
         ? addExit('freedom')
         : null;
-    final route = Json.map(config['routing']) ?? {};
     config['routing'] = {
       ...route,
       'rules': [

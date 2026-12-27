@@ -1,8 +1,18 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/updates/release_notes.dart';
 import 'package:pvpnass/data/updates/releases.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
+
+String releaseDescription(BuildContext context, ReleaseAsset asset) {
+  final l = AppLocalizations.of(context);
+  final channel = asset.version.preview ? l.releasePreview : l.releaseStable;
+  final bytes = asset.size;
+  if (bytes == null) return channel;
+  final mb = NumberFormat('0.0', l.localeName).format(bytes / 1000000);
+  return '$channel · ${l.releaseSize(mb)}';
+}
 
 /// Одна и та же вёрстка для доступного и уже установленного выпуска.
 /// Наличие пакета, а не содержимое описания, определяет действия.
@@ -18,6 +28,7 @@ class ReleasePanel extends StatefulWidget {
     this.installing = false,
     this.progress,
     this.error,
+    this.stalePackage = false,
     super.key,
   });
   final String current;
@@ -30,6 +41,9 @@ class ReleasePanel extends StatefulWidget {
   final bool installing;
   final int? progress;
   final String? error;
+
+  /// Старое подтверждение нельзя использовать для другого файла или канала.
+  final bool stalePackage;
 
   @override
   State<ReleasePanel> createState() => _ReleasePanelState();
@@ -72,15 +86,18 @@ class _ReleasePanelState extends State<ReleasePanel> {
     final l = AppLocalizations.of(context);
     final mat = MaterialLocalizations.of(context);
     final asset = widget.asset;
+    final closeOnly = asset == null || widget.stalePackage;
     final canClose = !widget.installing ? widget.onClose : null;
     final accent = c.secondary;
     final button = c.secondary;
     final ink = c.onSurface;
     final muted = c.onSurfaceVariant;
     final border = ink.withValues(alpha: .10);
-    final hint = theme.platform == TargetPlatform.android
-        ? l.releaseHint
-        : l.releaseWindowsHint;
+    final hint = switch (theme.platform) {
+      TargetPlatform.android => l.releaseHint,
+      TargetPlatform.linux => l.releaseLinuxHint,
+      _ => l.releaseWindowsHint,
+    };
     final small = MediaQuery.sizeOf(context).width < 380;
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final progress = widget.progress;
@@ -157,6 +174,13 @@ class _ReleasePanelState extends State<ReleasePanel> {
                   ],
                 ),
               ),
+              if (asset != null && asset.size != null) ...[
+                const SizedBox(height: 5),
+                Text(
+                  releaseDescription(context, asset),
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+              ],
             ],
           ),
         ),
@@ -225,11 +249,12 @@ class _ReleasePanelState extends State<ReleasePanel> {
                   color: muted,
                 ),
               ),
-              TextButton.icon(
-                onPressed: widget.busy ? null : widget.onDownload,
-                icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                label: Text(l.updateDownload),
-              ),
+              if (!widget.stalePackage)
+                TextButton.icon(
+                  onPressed: widget.busy ? null : widget.onDownload,
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  label: Text(l.updateDownload),
+                ),
             ],
           ),
         ],
@@ -280,15 +305,20 @@ class _ReleasePanelState extends State<ReleasePanel> {
                 borderRadius: BorderRadius.circular(17),
               ),
             ),
-            onPressed: asset == null ? canClose : widget.onInstall,
+            onPressed: closeOnly ? canClose : widget.onInstall,
             child: Text(
-              asset == null
+              closeOnly
                   ? mat.closeButtonLabel
+                  : asset.size != null && widget.error != null
+                  ? l.releaseAndroidRetry
+                  : asset.size != null &&
+                        theme.platform == TargetPlatform.android
+                  ? l.releaseTransfer
                   : l.releaseTo(asset.version.name),
               textAlign: TextAlign.center,
             ),
           ),
-        if (asset != null && !widget.installing)
+        if (!closeOnly && !widget.installing)
           TextButton(
             onPressed: canClose,
             style: TextButton.styleFrom(foregroundColor: muted),
@@ -304,7 +334,7 @@ class _ReleasePanelState extends State<ReleasePanel> {
           small ? 13 : 18,
           20,
           small ? 13 : 18,
-          asset == null || widget.installing ? 18 : 5,
+          closeOnly || widget.installing ? 18 : 5,
         ),
         child: LayoutBuilder(
           builder: (context, box) {

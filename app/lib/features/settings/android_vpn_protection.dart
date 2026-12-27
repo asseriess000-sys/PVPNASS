@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 
@@ -123,28 +124,32 @@ class _ProtectionTileState extends State<AndroidVpnProtectionTile>
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return ListTile(
-      title: Text(l.sysVpn),
-      subtitle: FutureBuilder<_Protection?>(
-        future: status,
-        builder: (context, snapshot) {
-          // Пока новая проверка не завершена, скрываем старый результат.
-          final current = snapshot.connectionState == ConnectionState.done
-              ? snapshot.data
-              : null;
-          return Text(switch (current) {
-            _Protection.off => l.androidProtectionOff,
-            _Protection.always => l.androidProtectionAlways,
-            _Protection.locked => [
-              l.androidProtectionLocked,
-              l.androidProtectionWarning,
-            ].join('\n'),
-            null => l.androidProtectionUnknown,
-          });
-        },
+    return OptionHelp(
+      title: l.sysVpn,
+      message: '${l.sysVpnHint}\n\n${l.backgroundExcludedHelp}',
+      child: ListTile(
+        title: Text(l.sysVpn),
+        subtitle: FutureBuilder<_Protection?>(
+          future: status,
+          builder: (context, snapshot) {
+            // Пока новая проверка не завершена, скрываем старый результат.
+            final current = snapshot.connectionState == ConnectionState.done
+                ? snapshot.data
+                : null;
+            return Text(switch (current) {
+              _Protection.off => l.androidProtectionOff,
+              _Protection.always => l.androidProtectionAlways,
+              _Protection.locked => [
+                l.androidProtectionLocked,
+                l.androidProtectionWarning,
+              ].join('\n'),
+              null => l.androidProtectionUnknown,
+            });
+          },
+        ),
+        trailing: const Icon(Icons.open_in_new),
+        onTap: widget.onTap,
       ),
-      trailing: const Icon(Icons.open_in_new),
-      onTap: widget.onTap,
     );
   }
 }

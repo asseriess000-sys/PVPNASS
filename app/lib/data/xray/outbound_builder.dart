@@ -1,3 +1,5 @@
+import 'package:pvpnass/data/parsers/link_uri.dart';
+import 'package:pvpnass/domain/config/transport_parameters.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/domain/nodes/proxy_outbound.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
@@ -40,12 +42,12 @@ abstract final class OutboundBuilder {
       SocksSettings() ||
       HttpSettings() => <String, Object?>{},
       Hysteria2Settings() => _hysteriaStream(o),
-      _ => _stream(o.stream),
+      _ => _stream(o.stream, node.extra),
     };
     if (fragment && canFragment(node)) {
       // Подсказка ссылки не включает фрагментацию сама. Приоритет у
       // личных настроек и у готового профиля. Поддерживаем только TLS Hello.
-      final (length, delay) = _fragmentParameters(node, tuning);
+      final (length, delay, split) = _fragmentParameters(node, tuning);
       // Xray 26.11.9 и служба Windows принимают length и delay. При нулевой
       // задержке ядро делит ClientHello на записи TLS без таймеров между ними.
       stream['finalmask'] = {
@@ -56,6 +58,7 @@ abstract final class OutboundBuilder {
               'packets': 'tlshello',
               'length': length,
               'delay': delay,
+              'maxSplit': ?split,
             },
           },
         ],
@@ -91,7 +94,7 @@ abstract final class OutboundBuilder {
         (stream.headerType == null || stream.headerType == 'none') &&
         stream.finalmask == null &&
         !RegExp(
-          '[?&](?:fm|finalmask|fragment)=',
+          '[?&](?:fm|finalmask)=',
           caseSensitive: false,
         ).hasMatch(node.rawSource.split('#').first);
   }
@@ -101,7 +104,7 @@ abstract final class OutboundBuilder {
     if (!_plainTcp(node) ||
         outbound.stream.security.type == SecurityType.reality ||
         RegExp(
-          '[?&](?:mux|xudp|packetEncoding)=',
+          '[?&](?:mux|xudp|packetEncoding|fragment)=',
           caseSensitive: false,
         ).hasMatch(node.rawSource.split('#').first)) {
       return false;
@@ -132,27 +135,58 @@ abstract final class OutboundBuilder {
       !RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(address) &&
       !address.contains(':');
 
-  static (String, Object) _fragmentParameters(
+  static (String, Object, Object?) _fragmentParameters(
     LinkNode node,
     LinkTuning tuning,
   ) {
-    final fallback = (tuning.length, tuning.delay);
+    final fallback = (tuning.length, tuning.delay, null);
     final fields = <String, String>{};
+    final params = node.rawSource.contains('?')
+        ? LinkUri.tryParse(node.rawSource)?.query
+        : null;
     for (final entry in node.extra.entries) {
       final key = entry.key.toLowerCase();
       if (!key.startsWith('fragment')) continue;
-      if (fields.containsKey(key)) return fallback;
+      if (!const {
+            'fragment',
+            'fragmentlength',
+            'fragmentinterval',
+            'fragmentpackets',
+          }.contains(key) ||
+          fields.containsKey(key) ||
+          (params?.takeAll(key).length ?? 0) > 1) {
+        return fallback;
+      }
       fields[key] = entry.value;
     }
-    if (fields.isEmpty ||
-        fields.containsKey('fragment') ||
-        fields.containsKey('fragmentpackets') &&
-            fields['fragmentpackets']?.toLowerCase() != 'tlshello') {
-      return fallback;
+    if (fields.isEmpty) return fallback;
+    var length = fields['fragmentlength'];
+    var delay = fields['fragmentinterval'];
+    var packets = fields['fragmentpackets'];
+    Object? split;
+    final compact = fields['fragment'];
+    if (compact != null) {
+      if (fields.length != 1 || compact.length > 64) return fallback;
+      // Hiddify указывает packets первым, Happ — после length и interval.
+      final values = compact.split(',');
+      if (values.length == 3 && values.first.toLowerCase() == 'tlshello') {
+        packets = values.first;
+        length = values[1];
+        delay = values.last;
+      } else if (values.length == 3 || values.length == 4) {
+        length = values.first;
+        delay = values[1];
+        packets = values[2];
+        if (values.length == 4) {
+          if (TransportParameters.count(values.last) == null) return fallback;
+          split = int.tryParse(values.last) ?? values.last;
+        }
+      } else {
+        return fallback;
+      }
     }
-    final length = fields['fragmentlength'];
-    final delay = fields['fragmentinterval'];
-    if (length != null && !LinkTuning.valid(LinkTuning.lengthKey, length) ||
+    if (packets != null && packets.toLowerCase() != 'tlshello' ||
+        length != null && !LinkTuning.valid(LinkTuning.lengthKey, length) ||
         delay != null && !LinkTuning.valid(LinkTuning.delayKey, delay)) {
       return fallback;
     }
@@ -161,6 +195,7 @@ abstract final class OutboundBuilder {
       tuning.explicitDelay || delay == null
           ? tuning.delay
           : int.tryParse(delay) ?? delay,
+      split,
     );
   }
 
@@ -210,7 +245,10 @@ abstract final class OutboundBuilder {
     };
   }
 
-  static Map<String, Object?> _stream(StreamSettings s) {
+  static Map<String, Object?> _stream(
+    StreamSettings s,
+    Map<String, String> extra,
+  ) {
     final udpMasks = <Object?>[];
     final result = <String, Object?>{'network': s.network.xrayName};
 
@@ -253,7 +291,7 @@ abstract final class OutboundBuilder {
           'mode': s.mode ?? 'auto',
         };
       case TransportType.kcp:
-        result['kcpSettings'] = <String, Object?>{};
+        result['kcpSettings'] = TransportParameters.kcp(extra);
         udpMasks.addAll(_kcpMasks(s));
       case TransportType.hysteria:
       case TransportType.http2:

@@ -1,33 +1,49 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/app/routing_refresh.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/settings/android_dns.dart';
 import 'package:pvpnass/data/settings/provider_options.dart';
+import 'package:pvpnass/data/settings/routing_bindings.dart';
 import 'package:pvpnass/data/settings/routing_import.dart';
+import 'package:pvpnass/data/settings/routing_source.dart';
 import 'package:pvpnass/data/settings/site_selector_profiles.dart';
 import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/domain/config/site_selector.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/features/settings/geo_data_screen.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
+import 'package:pvpnass/ui/widgets/glass_controls.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 part 'routing_import_screen.dart';
+part 'routing_source_controls.dart';
 part 'site_selector_profiles.dart';
 
 /// Ссылка открывает только предварительную проверку, в том числе для onadd.
-Future<void> openRoutingImport(BuildContext context, {String? initial}) async {
-  final applied = await _launchRoutingImport(context, initial: initial);
+Future<void> openRoutingImport(
+  BuildContext context, {
+  String? initial,
+  Future<bool> Function()? stillCurrent,
+}) async {
+  final applied = await _launchRoutingImport(
+    context,
+    initial: initial,
+    stillCurrent: stillCurrent,
+  );
   if (applied != null && context.mounted) {
     final l = AppLocalizations.of(context);
     notice(
@@ -38,11 +54,17 @@ Future<void> openRoutingImport(BuildContext context, {String? initial}) async {
   }
 }
 
-Future<bool?> _launchRoutingImport(BuildContext context, {String? initial}) =>
-    Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => RoutingImportScreen(initial: initial)),
-    );
+Future<bool?> _launchRoutingImport(
+  BuildContext context, {
+  String? initial,
+  Future<bool> Function()? stillCurrent,
+}) => Navigator.push<bool>(
+  context,
+  MaterialPageRoute(
+    builder: (_) =>
+        RoutingImportScreen(initial: initial, stillCurrent: stillCurrent),
+  ),
+);
 
 class _RuleSurface extends StatelessWidget {
   const _RuleSurface({required this.child, this.highlight = false});
@@ -295,26 +317,30 @@ class _SelectorState extends ConsumerState<SelectorScreen> {
                       _RuleSurface(
                         child: Column(
                           children: [
-                            SwitchListTile(
-                              title: Text(g.name),
-                              subtitle: Text(
-                                [
-                                  destination(g),
-                                  if (g.missingCategory) l.geoDataUnknownRule,
-                                ].join('\n'),
+                            OptionHelp(
+                              title: g.name,
+                              message: l.tipSelectorEnabled,
+                              child: SwitchListTile(
+                                title: Text(g.name),
+                                subtitle: Text(
+                                  [
+                                    destination(g),
+                                    if (g.missingCategory) l.geoDataUnknownRule,
+                                  ].join('\n'),
+                                ),
+                                value: g.enabled,
+                                onChanged:
+                                    saving ||
+                                        (!g.enabled && g.missingCategory) ||
+                                        (!g.enabled &&
+                                            g.action == SelectorAction.server &&
+                                            !servers.containsKey(g.target))
+                                    ? null
+                                    : (_) async {
+                                        groups[i] = g.toggle();
+                                        await save(groups);
+                                      },
                               ),
-                              value: g.enabled,
-                              onChanged:
-                                  saving ||
-                                      (!g.enabled && g.missingCategory) ||
-                                      (!g.enabled &&
-                                          g.action == SelectorAction.server &&
-                                          !servers.containsKey(g.target))
-                                  ? null
-                                  : (_) async {
-                                      groups[i] = g.toggle();
-                                      await save(groups);
-                                    },
                             ),
                             ListTile(
                               title: Text(
@@ -487,47 +513,63 @@ class _EditorState extends State<_Editor> {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  TextField(
-                    controller: name,
-                    maxLength: 64,
-                    decoration: InputDecoration(labelText: l.selName),
+                  OptionHelp(
+                    title: l.selName,
+                    message: l.tipSelectorName,
+                    child: TextField(
+                      controller: name,
+                      maxLength: 64,
+                      decoration: InputDecoration(labelText: l.selName),
+                    ),
                   ),
-                  SurfaceDropdown<SelectorAction>(
-                    value: action,
-                    label: l.selAction,
-                    items: {
-                      for (final option in SelectorAction.values)
-                        if (option != SelectorAction.server ||
-                            widget.servers.isNotEmpty ||
-                            action == SelectorAction.server)
-                          option: Text(_actionLabel(l, option)),
-                    },
-                    onChanged: (v) => setState(() => action = v),
+                  OptionHelp(
+                    title: l.selAction,
+                    message: l.tipSelectorAction,
+                    child: SurfaceDropdown<SelectorAction>(
+                      value: action,
+                      label: l.selAction,
+                      items: {
+                        for (final option in SelectorAction.values)
+                          if (option != SelectorAction.server ||
+                              widget.servers.isNotEmpty ||
+                              action == SelectorAction.server)
+                            option: Text(_actionLabel(l, option)),
+                      },
+                      onChanged: (v) => setState(() => action = v),
+                    ),
                   ),
                   if (action == SelectorAction.server &&
                       widget.servers.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 14),
-                      child: SurfaceDropdown<int>(
-                        value: id,
-                        label: l.selDest,
-                        items: {
-                          for (final e in widget.servers.entries)
-                            e.key: ServerName(e.value.name, maxLines: 1),
-                        },
-                        onChanged: (v) => setState(() => id = v),
+                      child: OptionHelp(
+                        title: l.selDest,
+                        message: l.tipSelectorTarget,
+                        child: SurfaceDropdown<int>(
+                          value: id,
+                          label: l.selDest,
+                          items: {
+                            for (final e in widget.servers.entries)
+                              e.key: ServerName(e.value.name, maxLines: 1),
+                          },
+                          onChanged: (v) => setState(() => id = v),
+                        ),
                       ),
                     ),
                   if (action == SelectorAction.direct) Text(l.selDirectHint),
                   if (widget.servers.isEmpty) Text(l.selUnavailable),
                   const SizedBox(height: 22),
-                  TextField(
-                    controller: entries,
-                    minLines: 4,
-                    maxLines: 10,
-                    decoration: InputDecoration(
-                      labelText: l.selSites,
-                      hintText: l.selExamples,
+                  OptionHelp(
+                    title: l.selSites,
+                    message: l.tipSelectorSites,
+                    child: TextField(
+                      controller: entries,
+                      minLines: 4,
+                      maxLines: 10,
+                      decoration: InputDecoration(
+                        labelText: l.selSites,
+                        hintText: l.selExamples,
+                      ),
                     ),
                   ),
                   Wrap(

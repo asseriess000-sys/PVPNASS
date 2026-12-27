@@ -13,14 +13,17 @@ import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/private_display.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
-String _message(AppLocalizations l, PairProblem error) => switch (error) {
-  PairProblem.network => l.pairNetwork,
-  PairProblem.changed => l.pairChanged,
-  PairProblem.expired => l.pairExpired,
-  PairProblem.invalid => l.pairInvalid,
-  PairProblem.rejected => l.pairRejected,
-  PairProblem.failed || PairProblem.cancelled => l.pairFailed,
-};
+String _message(AppLocalizations l, PairProblem error, PairKind kind) =>
+    switch (error) {
+      PairProblem.network => l.pairNetwork,
+      PairProblem.changed => l.pairChanged,
+      PairProblem.expired => l.pairExpired,
+      PairProblem.invalid => l.pairInvalid,
+      PairProblem.rejected =>
+        kind == PairKind.server ? l.pairServerRejected : l.pairRejected,
+      PairProblem.wrongKind => l.pairWrongKind,
+      PairProblem.failed || PairProblem.cancelled => l.pairFailed,
+    };
 
 typedef ReceiverFactory = Future<PairReceiver> Function(
   bool Function() cancelled,
@@ -32,25 +35,30 @@ Future<Uint8List> _render(String text) => compute(drawQrImage, text);
 Future<String?> receiveFromPhone(
   BuildContext context, {
   ReceiverFactory open = AndroidPairReceiver.start,
+  ReceiverFactory? openServer,
   Future<Uint8List> Function(String) render = _render,
 }) => showPrivateDialog<String>(
   context: context,
-  builder: (_) => _ReceiverDialog(open, render),
+  builder: (_) => _ReceiverDialog(open, openServer, render),
 );
 
 Future<void> sendToReceiver(
   BuildContext context, {
   required Future<String?> Function() loadConfirmed,
+  PairKind kind = PairKind.subscription,
 }) async {
   final l = AppLocalizations.of(context);
   final qr = await showPrivateDialog<String>(
     context: context,
-    builder: (_) => QrCamera(title: l.pairScanTitle, hint: l.pairScanIntro),
+    builder: (_) => QrCamera(
+      title: l.pairScanTitle,
+      hint: kind == PairKind.server ? l.pairServerScan : l.pairScanIntro,
+    ),
   );
   if (qr == null || !context.mounted) return;
   PairInvite? target;
   try {
-    target = PairInvite.parse(qr, now: DateTime.now());
+    target = PairInvite.parse(qr, now: DateTime.now(), expected: kind);
     final network = await AndroidPair.network(target.address);
     if (!context.mounted ||
         ModalRoute.of(context)?.isCurrent == false ||
@@ -65,13 +73,17 @@ Future<void> sendToReceiver(
       loadConfirmed,
     );
     if (context.mounted && result == true) {
-      notice(context, l.pairSent, kind: NoticeKind.success);
+      notice(
+        context,
+        kind == PairKind.server ? l.pairServerSent : l.pairSent,
+        kind: NoticeKind.success,
+      );
     }
   } on Object catch (error) {
     if (context.mounted) {
       notice(
         context,
-        _message(l, error is PairProblem ? error : PairProblem.failed),
+        _message(l, error is PairProblem ? error : PairProblem.failed, kind),
         kind: NoticeKind.error,
       );
     }
@@ -178,8 +190,9 @@ abstract class _ForegroundDialog<T extends StatefulWidget, R> extends State<T>
 }
 
 class _ReceiverDialog extends StatefulWidget {
-  const _ReceiverDialog(this.open, this.render);
+  const _ReceiverDialog(this.open, this.openServer, this.render);
   final ReceiverFactory open;
+  final ReceiverFactory? openServer;
   final Future<Uint8List> Function(String) render;
   @override
   State<_ReceiverDialog> createState() => _ReceiveState();
@@ -187,6 +200,7 @@ class _ReceiverDialog extends StatefulWidget {
 
 class _ReceiveState extends _ForegroundDialog<_ReceiverDialog, String> {
   PairProblem? error;
+  PairKind kind = PairKind.subscription;
   bool working = false;
   MemoryImage? image;
   PairReceiver? receiver;
@@ -247,10 +261,15 @@ class _ReceiveState extends _ForegroundDialog<_ReceiverDialog, String> {
       error = null;
     });
     try {
-      final current = await widget.open(() => stopped);
+      final open = kind == PairKind.server ? widget.openServer! : widget.open;
+      final current = await open(() => stopped);
       if (stopped) {
         current.close();
         return;
+      }
+      if (current.invite.kind != kind) {
+        current.close();
+        throw PairProblem.wrongKind;
       }
       receiver = current;
       final bytes = await widget.render(current.invite.qr);
@@ -266,7 +285,7 @@ class _ReceiveState extends _ForegroundDialog<_ReceiverDialog, String> {
       setState(() {});
       final link = await current.result;
       if (stopped || !identical(current, receiver)) return;
-      if (link != null && PairTransfer.supported(link)) {
+      if (link != null && PairTransfer.supported(link, kind: kind)) {
         finish(link);
       } else {
         _failed(current.issue ?? PairProblem.rejected);
@@ -302,7 +321,10 @@ class _ReceiveState extends _ForegroundDialog<_ReceiverDialog, String> {
           ),
         ),
         const SizedBox(height: 12),
-        Text(l.pairScreenGuide, textAlign: TextAlign.center),
+        Text(
+          kind == PairKind.server ? l.pairServerGuide : l.pairScreenGuide,
+          textAlign: TextAlign.center,
+        ),
       ],
     );
     if (MediaQuery.sizeOf(context).aspectRatio > 1.2 &&
@@ -327,16 +349,38 @@ class _ReceiveState extends _ForegroundDialog<_ReceiverDialog, String> {
     final l = AppLocalizations.of(context);
     return alert(
       context,
-      title: l.pairPrepare,
+      title: kind == PairKind.server ? l.pairServerPrepare : l.pairPrepare,
       content: switch ((image, receiver, error)) {
         (final picture?, final current?, _) => _code(
           l,
           picture,
           current.invite.code,
         ),
-        (_, _, final reason?) => Text(_message(l, reason)),
         _ when working => const LinearProgressIndicator(),
-        _ => Text(l.pairPrepareBody),
+        _ => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.openServer != null)
+              CheckboxListTile(
+                key: const Key('pair-server-mode'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(l.pairServerOnly),
+                value: kind == PairKind.server,
+                onChanged: (value) => setState(() {
+                  kind = value == true
+                      ? PairKind.server
+                      : PairKind.subscription;
+                  error = null;
+                }),
+              ),
+            Text(l.pairPrepareBody),
+            if (error case final reason?) ...[
+              const SizedBox(height: 8),
+              Text(_message(l, reason, kind)),
+            ],
+          ],
+        ),
       },
       action: working
           ? null
@@ -396,15 +440,27 @@ class _SendState extends _ForegroundDialog<_SendDialog, bool> {
       final link = await widget.load();
       if (stopped || failure != null) return;
       if (link == null) {
-        fail(l.providerOptionsShareNoUrl);
+        fail(
+          widget.invite.kind == PairKind.server
+              ? l.wizardChanged
+              : l.providerOptionsShareNoUrl,
+        );
         return;
       }
-      if (!PairTransfer.supported(link)) throw PairProblem.rejected;
+      if (!PairTransfer.supported(link, kind: widget.invite.kind)) {
+        throw PairProblem.rejected;
+      }
       await widget.sender.send(link);
       if (!stopped && failure == null) finish(true);
     } on Object catch (error) {
       if (!stopped && failure == null) {
-        fail(_message(l, error is PairProblem ? error : PairProblem.failed));
+        fail(
+          _message(
+            l,
+            error is PairProblem ? error : PairProblem.failed,
+            widget.invite.kind,
+          ),
+        );
       }
     }
   }
@@ -422,7 +478,11 @@ class _SendState extends _ForegroundDialog<_SendDialog, bool> {
               children: [
                 _Code(widget.invite.code),
                 const SizedBox(height: 12),
-                Text(l.pairAllow(widget.invite.address)),
+                Text(
+                  widget.invite.kind == PairKind.server
+                      ? l.pairServerAllow(widget.invite.address)
+                      : l.pairAllow(widget.invite.address),
+                ),
                 if (sending) ...[
                   const SizedBox(height: 12),
                   const LinearProgressIndicator(),

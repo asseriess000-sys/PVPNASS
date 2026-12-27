@@ -1,0 +1,4 @@
+<resources>
+    <string name="subscription_expiry_title">Subscription expiry</string>
+    <string name="subscription_expiry_reminder">A subscription is due to expire within three days. Check the saved date in the app.</string>
+</resources>

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:pvpnass/data/vpn/session_engine.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 
 enum SwitchResult { selected, busy, failed, restored, unavailable, cancelled }
@@ -8,6 +9,7 @@ typedef _Choice = ({
   int id,
   Future<bool> Function(int) supported,
   Future<void> Function(int) save,
+  Future<bool> Function()? saveOffline,
   Future<bool> Function() confirm,
   bool Function() restore,
   void Function(VpnError)? onFailure,
@@ -20,6 +22,13 @@ class ServerSwitch {
   ServerSwitch(this.engine, {this.timeout = const Duration(seconds: 25)});
   final VpnEngine engine;
   final Duration timeout;
+  // Отдельный прокси Android не создаёт системный интерфейс.
+  bool get keepsTunnel {
+    final active = engine;
+    final proxy = active is SessionEngine && active.sessionMode == 'proxyOnly';
+    return active is LiveSwitchEngine && !proxy;
+  }
+
   final _targets = StreamController<int?>.broadcast();
   Stream<int?> get targets => _targets.stream;
   _Choice? _latest;
@@ -51,7 +60,16 @@ class ServerSwitch {
   ) async {
     final done = _waiting = Completer<VpnSession>();
     void inspect(VpnSession s) {
-      if (!done.isCompleted && terminal(s)) done.complete(s);
+      // Доставка событий асинхронна. Старый ответ, который движок уже
+      // заменил более свежим состоянием, не завершает новую команду.
+      final current = engine.current;
+      if (!done.isCompleted &&
+          s.phase == current.phase &&
+          s.nodeId == current.nodeId &&
+          s.error == current.error &&
+          terminal(s)) {
+        done.complete(s);
+      }
     }
 
     final sub = engine.changes.listen(
@@ -77,6 +95,7 @@ class ServerSwitch {
     required Future<void> Function(int) save,
     required Future<bool> Function() confirm,
     required bool Function() restore,
+    Future<bool> Function()? saveOffline,
     void Function(VpnError)? onFailure,
   }) {
     final previous = _latest;
@@ -93,6 +112,7 @@ class ServerSwitch {
       id: id,
       supported: supported,
       save: save,
+      saveOffline: saveOffline,
       confirm: confirm,
       restore: restore,
       onFailure: onFailure,
@@ -112,6 +132,9 @@ class ServerSwitch {
         ? engine as ManagedSwitchEngine
         : null;
     final epoch = managed?.stopEpoch;
+    // У остановленного локального прокси снимок больше не содержит mode.
+    // Следующее касание в этой же очереди продолжает исходный способ смены.
+    final live = keepsTunnel;
     var expected = engine.current;
     bool unchanged() =>
         !_disposed &&
@@ -138,9 +161,25 @@ class ServerSwitch {
       while (unchanged()) {
         final choice = _latest!;
         final id = choice.id;
+        if (expected.error == VpnError.cleanupFailed) {
+          return _finish(SwitchResult.failed, VpnError.cleanupFailed);
+        }
         if (stoppedNode == null && expected.phase != VpnPhase.connected) {
-          await choice.save(id);
+          // При выборе без запуска можно сохранить и демо, и профиль
+          // с неподдерживаемыми параметрами. Важна актуальность строки.
+          final saveOffline = choice.saveOffline;
+          final bool saved;
+          if (saveOffline == null) {
+            await choice.save(id);
+            saved = true;
+          } else {
+            saved = await saveOffline();
+          }
+          if (!unchanged()) break;
           if (choice != _latest) continue;
+          if (!saved) {
+            return _finish(SwitchResult.unavailable, VpnError.selectionChanged);
+          }
           return _finish(SwitchResult.selected);
         }
         final old = stoppedNode ?? expected.nodeId;
@@ -166,6 +205,47 @@ class ServerSwitch {
           return _finish(SwitchResult.failed, failure);
         }
         if (failure == null) {
+          if (managed is LiveSwitchEngine && live) {
+            // Системный TUN остаётся у помощника. Проверка актуальности
+            // выбора и настройка отката нужны и без разрыва подключения.
+            final accepted = await choice.confirm();
+            if (!unchanged()) break;
+            if (choice != _latest) continue;
+            if (!accepted) return _finish(SwitchResult.cancelled);
+            final restore = choice.restore();
+            failure = await managed
+                .switchWhileConnected(id, epoch!, restore: restore)
+                .timeout(timeout);
+            if (_disposed || managed.stopEpoch != epoch) break;
+            expected = engine.current;
+            // При потере ответа Android последний известный снимок может
+            // всё ещё относиться к началу операции. Это не доказательство
+            // восстановления исходного сервера.
+            if (engine case SessionEngine(sessionMode: 'android')
+                when failure == VpnError.switchUnconfirmed) {
+              return _finish(SwitchResult.failed, failure);
+            }
+            final active = expected.nodeId;
+            final selected = failure == null && active == id;
+            final retained = failure != null && active == old;
+            if (expected.phase != VpnPhase.connected ||
+                active == null ||
+                (!selected && !retained)) {
+              return _finish(
+                SwitchResult.failed,
+                expected.error ?? failure ?? VpnError.connectionFailed,
+              );
+            }
+            // Пока шла замена, могло прийти следующее касание. Запоминаем
+            // уже работающий узел на случай неудачи следующей операции.
+            await choice.save(active);
+            if (!unchanged()) break;
+            if (choice != _latest) continue;
+            return _finish(
+              selected ? SwitchResult.selected : SwitchResult.restored,
+              failure,
+            );
+          }
           if (stoppedNode == null) {
             // Подтверждаем именно перерыв в работе VPN. Повторный диалог
             // после остановки оставил бы пользователя ждать без защиты.
@@ -200,6 +280,7 @@ class ServerSwitch {
             if (expected.phase == VpnPhase.connected) {
               stoppedNode = null;
               await choice.save(id);
+              if (!unchanged()) break;
               if (choice != _latest) continue;
               return _finish(SwitchResult.selected);
             }
@@ -214,11 +295,10 @@ class ServerSwitch {
         }
 
         // Отмена, отказ доступа и сбой очистки никогда сюда не попадают.
-        if (!allowRestore || !await choice.supported(old)) {
-          return _finish(SwitchResult.failed, failure);
-        }
+        final canRestore = allowRestore && await choice.supported(old);
         if (!unchanged()) break;
         if (choice != _latest) continue;
+        if (!canRestore) return _finish(SwitchResult.failed, failure);
         expected = await start(old);
         if (!unchanged() ||
             expected.phase != VpnPhase.connected ||
@@ -227,6 +307,7 @@ class ServerSwitch {
         }
         stoppedNode = null;
         await choice.save(old);
+        if (!unchanged()) break;
         if (choice != _latest) continue;
         return _finish(SwitchResult.restored, failure);
       }

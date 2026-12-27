@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
+import 'package:pvpnass/features/settings/android_help_answers.dart';
 import 'package:pvpnass/features/settings/diagnostics_page.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
@@ -15,18 +16,25 @@ class SettingsHelpTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     // Как и настройки, справка учитывает службу, с которой работает окно.
-    final android = ref.watch(vpnEngineProvider) is AndroidVpnEngine;
+    final engine = ref.watch(vpnEngineProvider);
     return ListTile(
       key: const Key('settings-help'),
       leading: const Icon(Icons.help_outline_rounded),
       title: Text(l.helpTitle),
-      subtitle: Text(l.helpSubtitle),
+      subtitle: Text(
+        engine is AndroidVpnEngine ? l.androidHelpIntro : l.helpSubtitle,
+      ),
       trailing: const Icon(Icons.chevron_right_rounded),
       onTap: () async {
         FocusManager.instance.primaryFocus?.unfocus();
         final title = await Navigator.push<String>(
           context,
-          MaterialPageRoute(builder: (_) => _HelpPage(android: android)),
+          MaterialPageRoute(
+            builder: (_) => _HelpPage(
+              android: engine is AndroidVpnEngine,
+              linux: false,
+            ),
+          ),
         );
         // Открываем раздел в том же окне, из которого пришли. Возврат
         // без выбора сохраняет страницу и прокрутку «О приложении».
@@ -46,7 +54,11 @@ class _Guide {
 
 typedef _Topic = ({String title, IconData icon, List<_Guide> items});
 
-List<_Topic> _topics(AppLocalizations l, {required bool android}) => [
+List<_Topic> _topics(
+  AppLocalizations l, {
+  required bool android,
+  required bool linux,
+}) => [
   (
     title: l.helpConnect,
     icon: Icons.power_settings_new_rounded,
@@ -64,7 +76,27 @@ List<_Topic> _topics(AppLocalizations l, {required bool android}) => [
           l.helpPhoneModesAnswer,
           l.connectionSettings,
         ),
-      if (!android)
+      if (linux) ...[
+        _Guide(
+          'linuxTun',
+          l.linuxHelpTunnel,
+          l.linuxTunnelInfo,
+          l.connectionSettings,
+        ),
+        _Guide(
+          'linuxTray',
+          l.linuxHelpWindow,
+          l.linuxTrayHint,
+          l.connectionSettings,
+        ),
+        _Guide(
+          'linuxProtection',
+          l.linuxProtectOnCrash,
+          l.linuxProtectHint,
+          l.connectionSettings,
+        ),
+      ],
+      if (!android && !linux)
         _Guide(
           'desktopModes',
           l.helpDesktopModesQuestion,
@@ -80,7 +112,7 @@ List<_Topic> _topics(AppLocalizations l, {required bool android}) => [
       _Guide(
         'switch',
         l.helpSwitchQuestion,
-        l.helpSwitchAnswer,
+        android ? l.androidSwitchFaq : l.helpSwitchAnswer,
         l.connectionSettings,
       ),
       _Guide('ping', l.helpPingQuestion, l.helpPingAnswer, l.pingSettings),
@@ -94,7 +126,7 @@ List<_Topic> _topics(AppLocalizations l, {required bool android}) => [
       _Guide(
         'refresh',
         l.helpRefreshQuestion,
-        l.helpRefreshAnswer,
+        linux ? l.refreshHint : l.helpRefreshAnswer,
         l.updateSettings,
       ),
       _Guide(
@@ -167,7 +199,14 @@ List<_Topic> _topics(AppLocalizations l, {required bool android}) => [
         _Guide('apps', l.helpAppsQuestion, l.helpAppsAnswer, l.routingSettings),
       if (android)
         _Guide('lan', l.helpLanQuestion, l.helpLanAnswer, l.routingSettings),
-      if (!android)
+      if (linux)
+        _Guide(
+          'linuxRules',
+          l.linuxHelpRouting,
+          l.linuxPerAppInfo,
+          l.routingSettings,
+        ),
+      if (!android && !linux)
         _Guide(
           'processes',
           l.helpProcessesQuestion,
@@ -220,7 +259,7 @@ List<_Topic> _topics(AppLocalizations l, {required bool android}) => [
         _Guide('pin', l.helpPinQuestion, l.helpPinAnswer, l.appearance),
       ],
     ),
-  if (!android)
+  if (!android && !linux)
     (
       title: l.helpDesktop,
       icon: Icons.desktop_windows_outlined,
@@ -265,7 +304,12 @@ List<_Topic> _topics(AppLocalizations l, {required bool android}) => [
       ),
       _Guide('stats', l.helpStatsQuestion, l.helpStatsAnswer, null),
       _Guide('logs', l.helpLogsQuestion, l.helpLogsAnswer, null),
-      _Guide('release', l.helpReleaseQuestion, l.helpReleaseAnswer, null),
+      _Guide(
+        'release',
+        l.helpReleaseQuestion,
+        l.helpReleaseAnswer,
+        l.appUpdates,
+      ),
     ],
   ),
 ];
@@ -277,8 +321,9 @@ String _normalized(String value) => value
     .trim();
 
 class _HelpPage extends ConsumerStatefulWidget {
-  const _HelpPage({required this.android});
+  const _HelpPage({required this.android, required this.linux});
   final bool android;
+  final bool linux;
 
   @override
   ConsumerState<_HelpPage> createState() => _HelpPageState();
@@ -290,6 +335,7 @@ class _HelpPageState extends ConsumerState<_HelpPage> {
   final _expanded = <String>{};
   final ValueNotifier<bool> _atTop = ValueNotifier(true);
   String _query = '';
+  Set<String> _answers = const {};
   double _keyboard = 0;
 
   @override
@@ -330,6 +376,7 @@ class _HelpPageState extends ConsumerState<_HelpPage> {
     if (next == _query && next.isNotEmpty) return;
     setState(() {
       _query = next;
+      _answers = const {};
       _expanded.clear();
     });
   }
@@ -337,6 +384,19 @@ class _HelpPageState extends ConsumerState<_HelpPage> {
   void _clear() {
     _search.clear();
     _update('');
+  }
+
+  void _ask() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final answers = AndroidHelpAnswers.find(_search.text);
+    setState(() {
+      _answers = answers;
+      _expanded.clear();
+      if (answers.length == 1) _expanded.add(answers.single);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (mounted) await _toSearch(Duration.zero);
+    });
   }
 
   @override
@@ -349,9 +409,18 @@ class _HelpPageState extends ConsumerState<_HelpPage> {
     final duration = Duration(milliseconds: motion ? 225 : 0);
     final terms = _query.split(' ');
     final rows = <({_Topic? heading, _Guide guide})>[];
-    for (final topic in _topics(l, android: widget.android)) {
+    final answers = <_Guide>[];
+    for (final topic in _topics(
+      l,
+      android: widget.android,
+      linux: widget.linux,
+    )) {
       var first = true;
       for (final item in topic.items) {
+        if (_answers.contains(item.id)) {
+          answers.add(item);
+          continue;
+        }
         if (_query.isNotEmpty) {
           final index = _normalized(
             [
@@ -367,6 +436,9 @@ class _HelpPageState extends ConsumerState<_HelpPage> {
         rows.add((heading: first ? topic : null, guide: item));
         first = false;
       }
+    }
+    if (answers.isNotEmpty) {
+      rows.insertAll(0, answers.map((guide) => (heading: null, guide: guide)));
     }
     return NotificationListener<ScrollNotification>(
       onNotification: (event) {
@@ -406,14 +478,27 @@ class _HelpPageState extends ConsumerState<_HelpPage> {
                   controller: _search,
                   autocorrect: false,
                   enableSuggestions: false,
+                  enableIMEPersonalizedLearning: !widget.android,
+                  maxLength: widget.android ? 300 : null,
                   onChanged: _update,
+                  onSubmitted: widget.android ? (_) => _ask() : null,
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search_rounded),
+                    counterText: widget.android ? '' : null,
+                    prefixIcon: widget.android && _query.isNotEmpty
+                        ? IconButton(
+                            key: const Key('help-ask'),
+                            tooltip: l.androidHelpAsk,
+                            onPressed: _ask,
+                            icon: const Icon(Icons.search_rounded),
+                          )
+                        : const Icon(Icons.search_rounded),
                     hintText:
                         MediaQuery.textScalerOf(context).scale(16) > 20 ||
                             MediaQuery.sizeOf(context).width < 355
                         ? MaterialLocalizations.of(context).searchFieldLabel
+                        : widget.android
+                        ? l.androidHelpSearch
                         : l.helpSearch,
                     filled: false,
                     border: InputBorder.none,
@@ -442,7 +527,14 @@ class _HelpPageState extends ConsumerState<_HelpPage> {
                           const SizedBox(height: 12),
                           const GlassGlyph(Icons.search_off_rounded),
                           const SizedBox(height: 10),
-                          Text(l.helpNoResults, textAlign: TextAlign.center),
+                          if (widget.android &&
+                              AndroidHelpAnswers.find(_search.text).isNotEmpty)
+                            TextButton(
+                              onPressed: _ask,
+                              child: Text(l.androidHelpAsk),
+                            )
+                          else
+                            Text(l.helpNoResults, textAlign: TextAlign.center),
                           const SizedBox(height: 8),
                           TextButton(
                             onPressed: _clear,
@@ -452,10 +544,11 @@ class _HelpPageState extends ConsumerState<_HelpPage> {
                       )
                     : Semantics(
                         liveRegion: true,
-                        child: Text(
-                          l.helpCount(rows.length),
-                          style: theme.textTheme.bodySmall,
-                        ),
+                        child: Text(switch (answers.length) {
+                          0 => l.helpCount(rows.length),
+                          1 => l.androidHelpAnswer,
+                          _ => l.androidHelpClarify,
+                        }, style: theme.textTheme.bodySmall),
                       ),
               ),
             ),
@@ -490,9 +583,7 @@ class _HelpPageState extends ConsumerState<_HelpPage> {
                       ),
                     _Question(
                       guide: item,
-                      label: item.section == l.appearance && widget.android
-                          ? l.settingsStyleTitle
-                          : item.section ?? l.aboutApp,
+                      label: item.section ?? l.aboutApp,
                       duration: duration,
                       expanded: _expanded.contains(item.id),
                       toggle: () => setState(() {

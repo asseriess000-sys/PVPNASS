@@ -10,7 +10,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Установка только собственного обновления по кнопке в приложении. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
@@ -19,6 +18,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <application
         android:enableOnBackInvokedCallback="true"
+        android:networkSecurityConfig="@xml/subscription_network_security"
         android:allowBackup="false"
         android:label="PVPNASS"
         android:banner="@drawable/tv_banner"
@@ -130,6 +130,10 @@
             android:process=":probe"/>
         <service android:name=".SubscriptionJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <service android:name=".ExpiryReminderJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <service android:name=".GeoJob" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service android:name=".ReleaseJob" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service android:name=".VpnTile" android:exported="true"
@@ -165,6 +169,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <intent>
+            <action android:name="android.settings.MANAGE_UNKNOWN_APP_SOURCES"/>
+            <data android:scheme="package"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="content" android:mimeType="application/vnd.android.package-archive"/>

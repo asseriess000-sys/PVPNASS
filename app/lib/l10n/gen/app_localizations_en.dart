@@ -56,6 +56,54 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routeUpdateInactive => 'The global rules will stay the same.';
 
   @override
+  String get pairServerPrepare => 'Receive a server';
+
+  @override
+  String get pairServerOnly => 'One server only';
+
+  @override
+  String get pairServerGuide =>
+      'On the phone, open the server menu and choose Link, QR and sharing → To a phone or Android TV.';
+
+  @override
+  String get pairServerScan =>
+      'On the receiving device, open QR import, choose From another device and select One server only. Join the same network with VPN off on both devices.';
+
+  @override
+  String pairServerAllow(String address) {
+    return 'Send the original server configuration to $address? Compare the digits below the QR code. The recipient will get the access keys. The subscription link and separate provider settings stay on this device.';
+  }
+
+  @override
+  String get pairServerSent =>
+      'Server transferred. Confirm adding it on the other device.';
+
+  @override
+  String pairServerReceived(String protocol) {
+    return 'Received a $protocol server. Add it only if you trust the sender. It will stay disconnected.';
+  }
+
+  @override
+  String get pairServerRejected =>
+      'Use a supported link or JSON for one server up to 60 KiB. Profiles with multiple servers or inbound connections cannot be transferred.';
+
+  @override
+  String get pairWrongKind =>
+      'The data type does not match. Choose server or subscription on the other device and show a new QR code.';
+
+  @override
+  String get nodeExportClipboard =>
+      'Other apps and synced devices may read the clipboard.';
+
+  @override
+  String get nodeExportSystem =>
+      'The selected app will receive the original configuration and may save it.';
+
+  @override
+  String get nodeExportQr =>
+      'Anyone who sees the code can copy the settings. It disappears after two minutes or when you leave the app.';
+
+  @override
   String get pairReceive => 'From another device';
 
   @override
@@ -694,6 +742,153 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get geoDataHelp =>
       'Geodata updates ship with the app. Use PVPNASS updates to check for and install new versions.';
+
+  @override
+  String get geoOnlineTitle => 'Update GeoIP and GeoSite';
+
+  @override
+  String get geoOnlineSource =>
+      'Source — XTLS/Xray-rules-dat on GitHub. GeoIP Lite and GeoSite Standard are downloaded together.';
+
+  @override
+  String get geoOnlineHelp =>
+      'GeoIP and GeoSite help route traffic for networks and sites. The app verifies file sizes, SHA-256 and the presence of all built-in categories.';
+
+  @override
+  String get geoOnlineHint =>
+      'Check the latest XTLS release, update both files or restore an earlier pair.';
+
+  @override
+  String get geoOnlineCheckHint =>
+      'The check compares sizes and SHA-256 digests against the app bundle for built-in files and the selected release for working copies. Your connection stays open.';
+
+  @override
+  String get geoOnlineMismatch => 'This file differs from the selected release';
+
+  @override
+  String get geoOnlineApp =>
+      'The built-in pair changes when you update the app.';
+
+  @override
+  String get geoOnlineBundled => 'Using the built-in pair';
+
+  @override
+  String get geoOnlineSelected => 'Selected release';
+
+  @override
+  String get geoOnlinePrevious => 'Previous release';
+
+  @override
+  String get geoOnlineOffered => 'Available release';
+
+  @override
+  String get geoOnlineCheck => 'Check GitHub for geodata';
+
+  @override
+  String get geoOnlineChecking => 'Checking the XTLS release…';
+
+  @override
+  String get geoOnlineInstalling => 'Downloading and verifying both files…';
+
+  @override
+  String get geoOnlineInstall => 'Download and select';
+
+  @override
+  String get geoOnlineApprove =>
+      'An update can change how sites and networks are routed. While connected, downloads use your current profile. The new pair takes effect on your next connection.';
+
+  @override
+  String get geoOnlineRestore => 'Restore previous pair';
+
+  @override
+  String get geoOnlineReset => 'Restore built-in files';
+
+  @override
+  String get geoOnlineUndoHint =>
+      'Both files will change on your next connection. Your current session will stay open. Restoring a pair turns off scheduled geodata updates.';
+
+  @override
+  String get geoOnlinePending =>
+      'Your current session still uses the previous files. Reconnect when ready.';
+
+  @override
+  String get geoOnlineFallback =>
+      'The selected pair failed verification. The app switched to the fallback pair.';
+
+  @override
+  String get geoOnlineSaved => 'Selection saved';
+
+  @override
+  String get geoOnlineCurrent => 'No newer compatible release';
+
+  @override
+  String get geoOnlineCancelled => 'Cancelled. Your selection is unchanged.';
+
+  @override
+  String get geoOnlineBusy =>
+      'The connection or release changed. Wait for switching to finish, then check again.';
+
+  @override
+  String get geoOnlineInvalid =>
+      'The release or files could not be verified. Your previous pair is unchanged.';
+
+  @override
+  String get geoOnlineIncompatible =>
+      'A category from the built-in catalog is missing. Your previous pair is unchanged.';
+
+  @override
+  String get geoOnlineNetwork =>
+      'The check could not finish. Check your connection and try again.';
+
+  @override
+  String get geoOnlineStorage =>
+      'Could not save both files. Check your free space and try again.';
+
+  @override
+  String get geoSchedule => 'Automatic geodata updates';
+
+  @override
+  String get geoScheduleHelp =>
+      'Android can defer updates to save battery or wait for a suitable network. Restoring an earlier pair turns off geodata updates and leaves subscription settings unchanged.';
+
+  @override
+  String get geoScheduleOff => 'Off';
+
+  @override
+  String get geoScheduleDay => 'Every day';
+
+  @override
+  String get geoScheduleThree => 'Every 3 days';
+
+  @override
+  String get geoScheduleWeek => 'Every 7 days';
+
+  @override
+  String get geoScheduleMonth => 'Every 30 days';
+
+  @override
+  String get geoSchedulePrompt =>
+      'PVPNASS will check GitHub and automatically select verified XTLS updates on an unmetered network. Requests use the active profile while connected. With the VPN off, the app contacts GitHub directly. New routing rules take effect on your next connection.';
+
+  @override
+  String get geoScheduleAccept => 'Turn on schedule';
+
+  @override
+  String get geoScheduleLast => 'Last scheduled check';
+
+  @override
+  String get geoScheduleBusy => 'Checking geodata in the background';
+
+  @override
+  String get geoScheduleError =>
+      'Could not save this setting. Reopen this page to verify the schedule.';
+
+  @override
+  String get geoAgent => 'Short User-Agent';
+
+  @override
+  String get geoAgentHelp =>
+      'The shorter header omits your operating system when contacting GitHub. Both options exclude your device ID, phone model and subscription data.';
 
   @override
   String get geoDataTitle => 'Xray geodata';
@@ -1360,6 +1555,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This subscription now follows global settings.';
 
   @override
+  String get androidChoiceHint =>
+      'Random and fastest use successful checks from the last 5 minutes in the current subscription. If none qualify, the current server stays selected.';
+
+  @override
+  String get androidChoiceHelp =>
+      'Keep the last server or choose a random server or the fastest one at startup. The app uses existing successful tests from the last 5 minutes for compatible servers in this subscription.';
+
+  @override
   String get startChoice => 'Server on launch';
 
   @override
@@ -1689,6 +1892,85 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routingImportTitle => 'Import routes';
 
   @override
+  String get routingSourceHint =>
+      'You can paste an HTTPS link to a .json or .deeplink file. Confirm the site before downloading.';
+
+  @override
+  String routingSourceAsk(String host) {
+    return 'Download rules from $host?';
+  }
+
+  @override
+  String get routingSourceNotice =>
+      'This is a direct request with VPN off. The site will see your IP address. Only continue if you trust it. You can review the rules before saving.';
+
+  @override
+  String get routingSourceDownload => 'Download';
+
+  @override
+  String get routingSourceBlocked =>
+      'Direct download is only available in the foreground with VPN off. If protection is enabled, choose a local file.';
+
+  @override
+  String get routingSourceFailed =>
+      'Could not load rules. Check the HTTPS address and file format. Redirects are blocked.';
+
+  @override
+  String get routingSourceWatch => 'Check for changes';
+
+  @override
+  String get routingSourceHelp =>
+      'By default the app checks the site only while open with VPN off. You can allow background checks or unlink the site on the import screen. New rules require your approval.';
+
+  @override
+  String get routingBackground => 'Check in the background';
+
+  @override
+  String get routingBackgroundHelp =>
+      'Background checks contact the site directly with VPN off on a network Android considers unmetered. The site sees your IP. Android may delay the check. Replacing rules requires your approval.';
+
+  @override
+  String routingBackgroundConsent(String host, String period) {
+    return 'Allow checks at $host every $period, even when the app is closed?';
+  }
+
+  @override
+  String get routingBackgroundFailed =>
+      'Could not enable background checks. Verify the source and try again.';
+
+  @override
+  String routingSourceConsent(String host, String period) {
+    return 'Allow a direct check at $host every $period while the app is open with VPN off. This replaces any previous source for this set.';
+  }
+
+  @override
+  String get routingSourceName =>
+      'Checks require a named profile. If the name is already in use, select the existing set.';
+
+  @override
+  String get routingSourceRemove => 'Unlink source';
+
+  @override
+  String routingSourceKeep(String name) {
+    return 'Checks for “$name” will stop. Saved rules will remain on this device.';
+  }
+
+  @override
+  String get routingSourceChanged => 'Changes found. Review the new rules.';
+
+  @override
+  String get routingSourceSame => 'No changes';
+
+  @override
+  String routingSourceChecked(String date) {
+    return 'Last checked $date';
+  }
+
+  @override
+  String get routingSourceAuto =>
+      'This source suggests scheduled checks. Choose an interval to enable them.';
+
+  @override
   String get routingImportHint =>
       'Paste a Happ, INCY or PVPNASS link, or open a JSON file. Review all rules before saving.';
 
@@ -1929,6 +2211,51 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backupShort => 'From backup';
 
   @override
+  String get profileFileAction => 'Servers without a subscription link';
+
+  @override
+  String get profileFileHint =>
+      'Save a password-protected file to open on another Android device.';
+
+  @override
+  String profileFileSummary(int count, int profiles) {
+    return 'Servers to transfer · $count. Full Xray profiles · $profiles.';
+  }
+
+  @override
+  String get profileFileWarning =>
+      'The file includes server credentials and routing rules. Anyone with the file and password can use them. Keep the password separate. On the other device, choose Import servers → Open file.';
+
+  @override
+  String get profileFileLocal =>
+      'Added servers are local. They will not refresh automatically. Your subscriptions and settings stay unchanged.';
+
+  @override
+  String get profileFilePassword => 'File password';
+
+  @override
+  String get profileFileOpen => 'Open server file';
+
+  @override
+  String get profileFilePreview => 'Preview servers';
+
+  @override
+  String get profileFileBlocked =>
+      'The file cannot be saved safely. Check the profiles for embedded links, subscription credentials or unsupported settings.';
+
+  @override
+  String get profileFileLarge =>
+      'The file can contain up to 4,096 servers and must be smaller than 5 MiB.';
+
+  @override
+  String get profileFileInvalid =>
+      'This file does not contain a valid set of servers. Choose a server file saved by PVPNASS.';
+
+  @override
+  String get configZipInvalid =>
+      'Unable to open the ZIP. Use up to 64 configuration files without folders or passwords. Keep HTTPS links separate from server profiles. Limit the archive to 5 MiB and its contents to 10 MiB.';
+
+  @override
   String get backupPassword => 'Backup password';
 
   @override
@@ -2117,10 +2444,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get providerDisabledAlerts =>
-      'System notifications are off. Results will appear in the app.';
+      'Results appear in the app. To receive notifications, allow them in Android settings.';
 
   @override
   String get providerOnStart => 'Refresh on startup';
+
+  @override
+  String get expiryReminderSetting => 'Remind me when subscriptions expire';
+
+  @override
+  String get expiryReminderHint =>
+      'About three days before the saved expiry date, Android shows a reminder without the provider name or address. It works offline and delivery time depends on your phone settings.';
 
   @override
   String get providerNotice => 'Notify when subscriptions refresh';
@@ -2388,6 +2722,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get partialProfile => 'Some entries were skipped.';
 
   @override
+  String importAccepted(int accepted, int rejected) {
+    return '$accepted servers saved, $rejected entries skipped.';
+  }
+
+  @override
   String get previewFailed =>
       'Could not prepare the profile. Check routing settings and JSON format.';
 
@@ -2433,6 +2772,508 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsStyleTitle => 'Interface';
+
+  @override
+  String get tipWallpaper =>
+      'The app takes its accent color from your wallpaper. Changing your wallpaper can change the accent too.';
+
+  @override
+  String get tipHaptic =>
+      'Your phone vibrates lightly when you press key controls. Turn this off if the feedback distracts you.';
+
+  @override
+  String get tipFolders =>
+      'Choose the folders shown above the server list and arrange them in a convenient order. This leaves your servers intact.';
+
+  @override
+  String get tipFilter =>
+      'Hide servers that do not match your filters. The current connection stays active.';
+
+  @override
+  String get tipSwipeFolders =>
+      'Swipe left or right across the server list to switch folders.';
+
+  @override
+  String get tipPowerSize =>
+      'The smaller power button leaves more room for connection details and the server list.';
+
+  @override
+  String get tipExpanded =>
+      'Keep the subscription summary open to see the quota and expiration date when the provider supplies them.';
+
+  @override
+  String get tipInline =>
+      'Show the server list below the power button. This saves a step if you switch servers often.';
+
+  @override
+  String get tipGlass =>
+      'Higher quality uses more graphics power. Lower the quality or use automatic adjustment if scrolling slows down.';
+
+  @override
+  String get tipMotion =>
+      'Smooth transitions when you open a panel or change screens. Turn this off to reduce motion.';
+
+  @override
+  String get tipAndroidMode =>
+      'VPN routes selected apps through the tunnel. In proxy-only mode, only apps you configure to use the proxy send traffic through it.';
+
+  @override
+  String get tipWindowsMode =>
+      'The system proxy works with apps that follow system settings. Use TUN to route other apps or choose ports to configure each app yourself.';
+
+  @override
+  String get tipSocks =>
+      'Enable a local SOCKS5 proxy on this device. Enter its address, port and password in the app that needs it.';
+
+  @override
+  String get tipHttp =>
+      'Enable a separate HTTP port for apps that only support HTTP proxies. You can give it a different password.';
+
+  @override
+  String get tipSocksPort =>
+      'Apps use this port to reach the SOCKS5 proxy. Choose an available port different from the HTTP port.';
+
+  @override
+  String get tipHttpPort =>
+      'Enter this port in apps that support HTTP proxies. Use an available port different from the SOCKS5 port.';
+
+  @override
+  String get tipAutoConnect =>
+      'The app will try to connect when it opens. Check which server will be used before turning this on.';
+
+  @override
+  String get tipStartChoice =>
+      'Keep the last server or pick a random or fast server in the selected subscription at startup. The fastest option keeps your current server if no recent result is available.';
+
+  @override
+  String get tipConfirmSwitch =>
+      'The app will ask before switching an active server. Traffic can go directly while the connection changes.';
+
+  @override
+  String get tipRestoreSwitch =>
+      'If the new server fails to start, the app will try to reconnect to the previous one. That attempt may also fail.';
+
+  @override
+  String get tipMtu =>
+      'This limits the packet size in the tunnel. If some pages fail to load, try automatic selection or a smaller value.';
+
+  @override
+  String get tipMetered =>
+      'Android will tell apps that data is limited. Some apps may sync less often in the background.';
+
+  @override
+  String get tipStartup =>
+      'Open the app when you sign in to Windows. Turn on automatic connection separately if you want to connect then.';
+
+  @override
+  String get tipTray =>
+      'Keep the connection running and hide the window in the system tray. Select the app icon to bring it back.';
+
+  @override
+  String get tipRegisterLinks =>
+      'Let Windows open PVPNASS links in this app. Check the source of each link before importing.';
+
+  @override
+  String get tipHelper =>
+      'TUN on Windows requires a system service. Windows will ask for administrator approval during installation.';
+
+  @override
+  String get tipPingMethod =>
+      'GET and HEAD check a site through the server. TCP and ICMP test the server itself and cannot tell whether sites will load.';
+
+  @override
+  String get tipPingService =>
+      'Choose a site to use when comparing servers. If the site is unavailable, the test may fail even on a working server.';
+
+  @override
+  String get tipPingMode =>
+      'Choose when to open a new connection during the test. Reusing an existing connection measures latency without startup time.';
+
+  @override
+  String get tipPingSamples =>
+      'Multiple samples smooth out spikes in latency. More requests take longer and use more data.';
+
+  @override
+  String get tipPingTimeout =>
+      'This is the time allowed for all samples on one server. Too little time can make slow servers appear unavailable.';
+
+  @override
+  String get tipPingDisplay =>
+      'Choose how the list shows latency and availability. This leaves the test method unchanged.';
+
+  @override
+  String get tipPingTime =>
+      'Show when a result was measured so you can spot older tests.';
+
+  @override
+  String get tipActiveCheck =>
+      'Add a button to check one site through the active connection. Pressing it sends a request and uses data.';
+
+  @override
+  String get tipProfileRules =>
+      'Rules in the profile JSON decide which sites use the VPN, connect directly or are blocked. Use them if your provider set up your routes.';
+
+  @override
+  String get tipLocalRules =>
+      'Use your rules for matching traffic. You can turn them off temporarily without deleting them.';
+
+  @override
+  String get tipDefaultDirect =>
+      'With your rules active, unmatched connections will bypass the VPN. Add the sites that need the proxy before enabling this.';
+
+  @override
+  String get tipSelectors =>
+      'Choose which sites to proxy, connect to directly or block. A wrong rule can send traffic outside the VPN.';
+
+  @override
+  String get tipBlockAds =>
+      'Block known advertising domains from the GeoSite list. Some sites may stop working correctly.';
+
+  @override
+  String get tipBlockUdp =>
+      'Block UDP except DNS on port 53, even with subscription rules. Calls, video and games may stop working.';
+
+  @override
+  String get tipRouteOnly =>
+      'Xray uses the detected site name for routing while keeping its original IP. Turning this off may change the destination address.';
+
+  @override
+  String get tipResolveRoutes =>
+      'Choose when to look up a site’s IP for matching rules. Extra DNS requests may slow page loading.';
+
+  @override
+  String get tipDefaultRoutes =>
+      'Choose which destinations may connect directly when using app rules. Direct traffic bypasses the VPN.';
+
+  @override
+  String get tipLan =>
+      'Choose how to reach your home or work network. Direct access bypasses the proxy and can help you reach a printer or router.';
+
+  @override
+  String get tipDirectProcesses =>
+      'Enter one Windows process name per line. Its connections will bypass the VPN.';
+
+  @override
+  String get tipServerIp =>
+      'Xray will try the preferred address type first when looking up a server name. Keep the automatic setting if you are unsure which type your network supports.';
+
+  @override
+  String get tipResolveServer =>
+      'Xray will look up the server address using direct DNS. Try this if your device has trouble resolving the server name.';
+
+  @override
+  String get tipDnsPort =>
+      'Apps will send DNS requests to this local port. Choose an available number different from the proxy ports.';
+
+  @override
+  String get tipDnsQuery =>
+      'Choose which address types to request from DNS. Using only one type may make some sites unreachable.';
+
+  @override
+  String get tipDnsPresets =>
+      'Replace the VPN DNS list with the selected preset. Plain UDP leaves DNS queries unencrypted.';
+
+  @override
+  String get tipDirectDns =>
+      'This DNS server handles direct lookups, including the VPN server address. Choose a service you trust.';
+
+  @override
+  String get tipRemoteDns =>
+      'Enter one DNS server for the tunnel per line. Sites may fail to load by name if these servers are unreachable.';
+
+  @override
+  String get tipWidget =>
+      'The widget opens your chosen screen without connecting. The button on the right stops VPN or proxy when the phone is unlocked, and Android manages always-on VPN.';
+
+  @override
+  String get tipNotificationServer =>
+      'Show the server name in the notification. Turn this off to keep it off the lock screen.';
+
+  @override
+  String get tipNotificationSpeed =>
+      'See current download and upload rates in the notification. This lets you check activity without opening the app.';
+
+  @override
+  String get tipSpeedIcon =>
+      'See the combined transfer rate on the status bar icon. The digits may be hard to read on small screens.';
+
+  @override
+  String get tipNotificationDelay =>
+      'See the last measured latency in the notification. Turning this on does not start a new test.';
+
+  @override
+  String get tipNotificationSwitch =>
+      'Add a server switch action to the notification. Switching may briefly interrupt your connection.';
+
+  @override
+  String get tipBoot =>
+      'After a reboot, the app will try to restore the VPN. Android must allow background activity.';
+
+  @override
+  String get tipInterval =>
+      'The app checks for changes and updates the server list automatically. More frequent checks use more data.';
+
+  @override
+  String get tipTimeout =>
+      'Choose how long to wait for a subscription download, in seconds. Allow more time on slow networks.';
+
+  @override
+  String get tipRefreshStart =>
+      'Check the server list when the app opens. This uses data even when the VPN is off.';
+
+  @override
+  String get tipSubscriptionNotices =>
+      'See the outcome of background subscription updates so you can spot changes or download failures.';
+
+  @override
+  String get tipTestStart =>
+      'Test server latency when the app opens if the VPN is off. This uses data.';
+
+  @override
+  String get tipTestRefresh =>
+      'Test server latency after a refresh when the VPN is off. This uses data.';
+
+  @override
+  String get tipSort =>
+      'Sort by name, latency or provider order. Reordering the list keeps your current server selected.';
+
+  @override
+  String get tipHwid =>
+      'Share a device identifier with the subscription provider. Some providers reject requests without it.';
+
+  @override
+  String get tipAgent =>
+      'This identifies the app in subscription requests. Change it only as directed by your provider to get the right list format.';
+
+  @override
+  String get tipIdle =>
+      'Xray closes idle connections after this many seconds. Very short limits may interrupt apps.';
+
+  @override
+  String get tipMemory =>
+      'See how much memory the running core uses. This can help you spot changes during a session.';
+
+  @override
+  String get tipPort =>
+      'Windows will use this local proxy port. Enter zero to let the app choose an available port.';
+
+  @override
+  String get tipFragment =>
+      'Xray splits the start of a secure connection into parts on supported servers. If connections get worse, turn this off and reconnect.';
+
+  @override
+  String get tipFragmentBytes =>
+      'Enter the fragment size as a number or range. Very small pieces may slow down connections.';
+
+  @override
+  String get tipFragmentDelay =>
+      'Set the pause between fragments in milliseconds. A longer pause increases connection time.';
+
+  @override
+  String get tipMux =>
+      'Share one connection between multiple streams on supported servers. If downloads slow down, turn this off and reconnect.';
+
+  @override
+  String get tipMuxTcp =>
+      'Limit how many TCP streams share a connection. Under heavy load they can slow each other down.';
+
+  @override
+  String get tipMuxUdp =>
+      'Group UDP streams with TCP, use a separate connection or leave UDP ungrouped. If calls break up, try leaving UDP ungrouped.';
+
+  @override
+  String get tipMuxUdpLimit =>
+      'Limit how many UDP streams share one connection. If it drops, all streams on it are affected.';
+
+  @override
+  String get tipMuxQuic =>
+      'Choose how to handle UDP on port 443, often used by browsers. Blocking it can slow down or interrupt page loads.';
+
+  @override
+  String get tipLog =>
+      'Detailed logs help diagnose failures but may contain addresses. Restore the normal level after troubleshooting.';
+
+  @override
+  String get settingsNetworkGroup => 'Network and testing';
+
+  @override
+  String get tipAdvancedNetwork =>
+      'Adjust latency tests, routing rules and DNS. Changes to network rules take effect on the next connection.';
+
+  @override
+  String get tipOkHttp =>
+      'Try HTTP/1.1 if direct downloads fail. When the VPN is on, requests use the active profile.';
+
+  @override
+  String get tipAndroidApps =>
+      'Choose which apps use the VPN. Apps outside its coverage can send data directly.';
+
+  @override
+  String get tipAndroidAppsMode =>
+      'Route all apps, only selected apps or everything except the selected apps through the VPN. Check the mode before saving.';
+
+  @override
+  String get tipAndroidSystem =>
+      'Include Android system apps in the list. Changing their routes can affect phone services.';
+
+  @override
+  String get tipNativeLimits =>
+      'Limit core memory and open connections on a busy phone. Low limits may slow down the connection.';
+
+  @override
+  String get tipMemoryLimit =>
+      'The core will try to stay within this memory budget. It can exceed the limit, and low values can slow it down.';
+
+  @override
+  String get tipFlowLimit =>
+      'New connections of this type may be rejected when the limit is reached. Enter zero to remove the limit.';
+
+  @override
+  String get tipScreenStop =>
+      'When you lock the screen, the VPN disconnects and traffic may go directly. Reconnect manually after unlocking.';
+
+  @override
+  String get tipTile =>
+      'Use the Quick Settings tile to control the VPN without opening the app. If Android does not add it, drag it into place in the Quick Settings editor.';
+
+  @override
+  String get tipTileDetails =>
+      'Show the server name and connection state in Quick Settings. Turn this off to keep them private.';
+
+  @override
+  String get tipPinWidget =>
+      'Place VPN controls on the home screen. If the launcher shows no prompt, use its widget menu to add the widget.';
+
+  @override
+  String get tipAutomation =>
+      'Allow Tasker to connect and disconnect the VPN without confirmation. Command links include a secret key, so keep them private.';
+
+  @override
+  String get tipSeparateAuth =>
+      'Use separate credentials for SOCKS5 and HTTP. The app creates a password automatically for ports without custom credentials.';
+
+  @override
+  String get tipManualAuth =>
+      'Choose your own proxy username and password. Avoid reusing a password from another account.';
+
+  @override
+  String get tipProxyUser =>
+      'Enter this username in the app that uses the proxy. The username must match the one saved here.';
+
+  @override
+  String get tipProxyPassword =>
+      'Apps will need this password to use the proxy. Use the generator to create a new password.';
+
+  @override
+  String get tipSchedule =>
+      'See when your subscriptions are due and which retries are pending. Refresh selected subscriptions now if needed.';
+
+  @override
+  String get tipRefreshBackground =>
+      'Allow Android to check subscriptions while the app is closed. Power restrictions can delay checks.';
+
+  @override
+  String get tipDensity =>
+      'Change row height to show more servers or make them easier to tap.';
+
+  @override
+  String get tipSeason =>
+      'Follow the calendar or keep a favorite scene all year. Turn scenes off to use only your base theme.';
+
+  @override
+  String get tipSeasonLevel =>
+      'Choose how much detail to show in the scene. Lower it if scrolling slows down.';
+
+  @override
+  String get tipSeasonMotion =>
+      'Let elements in the scene move. Turn this off or reduce motion in system settings for a still background.';
+
+  @override
+  String get tipRecord =>
+      'Choose which events the app records. Detailed logs may include addresses, so review them before sharing.';
+
+  @override
+  String get tipRetention =>
+      'Choose how long to keep event history. If you shorten the period, older records are deleted after confirmation.';
+
+  @override
+  String get tipFallback =>
+      'If a download fails temporarily, the app can retry at another address. Use an address provided by your subscription service.';
+
+  @override
+  String get tipOrder =>
+      'Move the subscription in the list. Your current server and connection stay the same.';
+
+  @override
+  String get tipHiddenHome =>
+      'Hide this subscription’s summary and inline list. Its servers remain available in the full list.';
+
+  @override
+  String get tipSelectorEnabled =>
+      'Enable or pause this group without losing its addresses or action. Group order matters when multiple rules match.';
+
+  @override
+  String get tipSelectorName =>
+      'Name the group so you can find it among other rules. Its name is only for display.';
+
+  @override
+  String get tipSelectorAction =>
+      'Choose what to do with addresses in this group. A direct connection sends traffic outside the VPN.';
+
+  @override
+  String get tipSelectorTarget =>
+      'Use the selected server for these destinations. Review this rule if that server disappears from the subscription.';
+
+  @override
+  String get tipSelectorSites =>
+      'Enter one site, IP or category per line. Test a sample address before connecting.';
+
+  @override
+  String get tipSelectorProfile =>
+      'Choose a rule set for this subscription. Profile rules take priority when JSON routing is enabled.';
+
+  @override
+  String get tipProxyPeer =>
+      'Enter a trusted device’s IPv4 address to grant access for 15 minutes. Use a protected network because the proxy password travels unencrypted.';
+
+  @override
+  String get tipGateway =>
+      'Find the gateway in Wi-Fi details on the other device. A wrong address can prevent hotspot access.';
+
+  @override
+  String get tipRouteUpdate =>
+      'Save a copy to try new rules first. Replacing the set affects subscriptions that use it.';
+
+  @override
+  String get tipPreferences =>
+      'Save interface and test preferences or move them to another device. This file excludes subscriptions and server addresses.';
+
+  @override
+  String get tipLockedProfile =>
+      'Disconnect before editing or removing this profile.';
+
+  @override
+  String get tipBusyPing =>
+      'Testing will be available when the current test or refresh finishes.';
+
+  @override
+  String optionHelpTitle(String title) {
+    return 'Help with $title';
+  }
+
+  @override
+  String get connectionRetry => 'Retry';
+
+  @override
+  String get connectionFix => 'Fix';
+
+  @override
+  String get androidPreviousUnsupported =>
+      'The previous server uses unsupported settings. Retry with the selected server.';
+
+  @override
+  String get androidRecentResults =>
+      'The app uses results from the last 5 minutes.';
 
   @override
   String get settingsSystemTitle => 'System';
@@ -2516,7 +3357,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get installFallback =>
-      'Automatic installation failed. Open the verified file in the Android installer? No new download is needed.';
+      'Android could not start the installation. Open the verified file in the system installer? No new download is needed.';
 
   @override
   String get forgetSub => 'Remove subscription';
@@ -2637,7 +3478,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get releaseFetching => 'Downloading update…';
 
   @override
-  String get releaseVerified => 'SHA-256 verified. Installing update…';
+  String get releaseVerified => 'File verified. Waiting for the installer…';
 
   @override
   String get themePackIn => 'Import theme';
@@ -3210,6 +4051,332 @@ class AppLocalizationsEn extends AppLocalizations {
   String get batteryPage => 'Battery optimization';
 
   @override
+  String get backgroundWorkTitle => 'Background activity';
+
+  @override
+  String get backgroundWorkHint => 'Permissions, battery and service status';
+
+  @override
+  String get backgroundWorkHelp =>
+      'If VPN disconnects when the screen locks, check whether your phone allows the app to run in the background.';
+
+  @override
+  String get backgroundVpn => 'VPN permission';
+
+  @override
+  String get backgroundVpnHelp =>
+      'When connecting, Android may ask for permission and replace another VPN. Tap here to open VPN settings.';
+
+  @override
+  String get backgroundVpnActive => 'Granted for this tunnel';
+
+  @override
+  String get backgroundVpnDenied =>
+      'The last request was denied or access was revoked. Reconnect to try again.';
+
+  @override
+  String get backgroundVpnPending =>
+      'Android will check access when you connect';
+
+  @override
+  String get backgroundNotificationsHelp =>
+      'The notification lets you disconnect from the notification shade. The service can keep running even when the notification is hidden.';
+
+  @override
+  String get backgroundNotificationsOff => 'App notifications are off';
+
+  @override
+  String get backgroundNotificationsOn => 'Notifications allowed';
+
+  @override
+  String get backgroundChannelOff => 'VPN notification channel is off';
+
+  @override
+  String get backgroundBatteryHelp =>
+      'Battery saving can interrupt VPN while the phone sleeps. Removing limits increases battery use.';
+
+  @override
+  String get backgroundOptimized => 'Android battery optimization is on';
+
+  @override
+  String get backgroundRestricted => 'Android restricts background activity';
+
+  @override
+  String get backgroundExempt => 'Exempt from Android battery optimization';
+
+  @override
+  String get backgroundBatteryXiaomi =>
+      'On Xiaomi, open Power → Battery details → Battery saver and check No restrictions.';
+
+  @override
+  String get backgroundPowerSaving => 'Battery saver is on';
+
+  @override
+  String get backgroundAutostart => 'Autostart';
+
+  @override
+  String get backgroundAutostartHelp =>
+      'Your phone may block the app from starting in the background. To restore VPN after a reboot, also turn on that setting in PVPNASS.';
+
+  @override
+  String get backgroundXiaomiStart =>
+      'On Xiaomi, look for PVPNASS in Background autostart.';
+
+  @override
+  String get backgroundCheckSettings => 'Check in settings';
+
+  @override
+  String get backgroundFallback =>
+      'PVPNASS app info opened. Check the setting manually.';
+
+  @override
+  String get backgroundUnavailable =>
+      'Android did not return status information. Refresh or open the setting directly.';
+
+  @override
+  String get backgroundLoading => 'Reading Android settings…';
+
+  @override
+  String get backgroundDiagnostics => 'VPN diagnostics';
+
+  @override
+  String get backgroundSampled => 'Measured at';
+
+  @override
+  String get backgroundWifiTitle => 'Suggest switching servers on Wi-Fi';
+
+  @override
+  String get backgroundWifiHelp =>
+      'When your phone switches from mobile data to Wi-Fi during a VPN session, tap the notification to see the server list. You decide whether to switch.';
+
+  @override
+  String get backgroundWifiHint =>
+      'Only sends a notification when mobile data changes to Wi-Fi';
+
+  @override
+  String get backgroundWifiDenied =>
+      'Allow VPN notifications to get suggestions';
+
+  @override
+  String get reserveTitle => 'Backup server';
+
+  @override
+  String get reserveHelp =>
+      'Choose one server from the same subscription for your current VPN. Stopping the VPN or switching manually cancels this choice.';
+
+  @override
+  String get reserveDisabled =>
+      'Off. Connect a VPN from a subscription with local ports off.';
+
+  @override
+  String get reserveOff => 'Off. Choose for this session';
+
+  @override
+  String get reserveEmpty => 'This subscription has no other eligible server.';
+
+  @override
+  String get reserveWifi => 'Switch on stable Wi-Fi';
+
+  @override
+  String get reserveWifiHelp =>
+      'The timer starts when Android confirms internet access over Wi-Fi, including an existing connection. Changing or losing the network resets it.';
+
+  @override
+  String get reserveDelay => 'Wait on Wi-Fi';
+
+  @override
+  String get reserveDelayHelp =>
+      'Choose 1 to 20 minutes of continuous Wi-Fi. Android may delay the check while the screen is off.';
+
+  @override
+  String get reserveRecovery => 'Switch if Xray fails';
+
+  @override
+  String get reserveRecoveryHelp =>
+      'Switches after four unsuccessful attempts to restore Xray with a working network. A slow site or a lost signal alone never triggers this.';
+
+  @override
+  String get reserveConsent => 'Allow one automatic attempt';
+
+  @override
+  String get reserveEffect =>
+      'The chosen profile’s rules will apply. If the switch fails, the app will try to restore the working server or keep VPN traffic blocked.';
+
+  @override
+  String get reserveDuration =>
+      'Permission lasts until the first attempt or until you stop the VPN. Your original selection stays in place for the next connection.';
+
+  @override
+  String get reserveArm => 'Allow once';
+
+  @override
+  String get reserveCancel => 'Cancel automatic switch';
+
+  @override
+  String get reserveFailed => 'Automatic switch failed. Check VPN status.';
+
+  @override
+  String get reserveUsedWifi => 'Switched to the backup server on Wi-Fi';
+
+  @override
+  String get reserveUsedRecovery => 'Xray started with the backup server';
+
+  @override
+  String get reserveWifiOnly => 'This server is for Wi-Fi only.';
+
+  @override
+  String get reservePending => 'Automatic switch is pending';
+
+  @override
+  String get backgroundExcludedHelp =>
+      'Excluded apps connect directly and may go offline while Android blocks connections without a VPN.';
+
+  @override
+  String get androidCleanupFailed =>
+      'Could not confirm shutdown. Open PVPNASS app info, tap Force stop, then reopen the app.';
+
+  @override
+  String get androidOtherVpn =>
+      'Check whether another VPN is connected. PVPNASS won’t turn it off automatically.';
+
+  @override
+  String get androidSwitchIncompatible =>
+      'The connection settings changed. Stop the VPN or proxy manually, then reconnect to apply them.';
+
+  @override
+  String get androidSwitchUnconfirmed =>
+      'Android did not confirm the server switch. Check the VPN status before trying again.';
+
+  @override
+  String get backgroundDiagnosticHelp =>
+      'For a website response through this profile, use Check connection on Home. If the button is hidden, enable it under Server latency.';
+
+  @override
+  String get backgroundService => 'VPN service';
+
+  @override
+  String get backgroundCore => 'Xray core';
+
+  @override
+  String get backgroundTunnel => 'TUN interface';
+
+  @override
+  String get backgroundNetwork => 'Tunnel network';
+
+  @override
+  String get backgroundNotification => 'Notification in Android';
+
+  @override
+  String get backgroundRunning => 'Running';
+
+  @override
+  String get backgroundStopped => 'Stopped';
+
+  @override
+  String get backgroundOpen => 'Open';
+
+  @override
+  String get backgroundClosed => 'Closed';
+
+  @override
+  String get backgroundReady => 'Selected';
+
+  @override
+  String get backgroundWaiting => 'Waiting for network';
+
+  @override
+  String get backgroundPosted => 'Posted';
+
+  @override
+  String get backgroundNotPosted => 'Not posted';
+
+  @override
+  String get backgroundUnknown => 'No data';
+
+  @override
+  String get backgroundEvents => 'Events in the last hour';
+
+  @override
+  String get backgroundEventsHelp =>
+      'Up to 16 events remain here while the app process is running. Links and addresses are never recorded.';
+
+  @override
+  String get backgroundLastExit => 'Last app exit reported by Android';
+
+  @override
+  String get backgroundStarted => 'Tunnel and Xray started';
+
+  @override
+  String get backgroundOffline => 'Network lost or unavailable at startup';
+
+  @override
+  String get backgroundRetry => 'Restarting Xray';
+
+  @override
+  String get backgroundCoreLost => 'Xray did not respond';
+
+  @override
+  String get backgroundTunLost => 'TUN interface lost';
+
+  @override
+  String get backgroundRevoked => 'Android revoked VPN access';
+
+  @override
+  String get backgroundManualStop => 'VPN stop requested';
+
+  @override
+  String get backgroundScreenStop => 'Stopped when the screen locked';
+
+  @override
+  String get backgroundRemoved => 'Window removed from recent apps';
+
+  @override
+  String get backgroundDestroyed => 'Android stopped the service';
+
+  @override
+  String get backgroundNotifyFailed => 'Notification update failed';
+
+  @override
+  String get backgroundStartFailed => 'Service failed to start';
+
+  @override
+  String get backgroundCheckOk => 'Site responded to a manual check';
+
+  @override
+  String get backgroundCheckFailed =>
+      'Manual check could not confirm a response';
+
+  @override
+  String get backgroundCheckDirect => 'Manual check stopped at a direct route';
+
+  @override
+  String get backgroundCheckBlocked => 'Routing rules blocked the manual check';
+
+  @override
+  String get backgroundRestoreSkipped => 'Automatic recovery skipped';
+
+  @override
+  String get backgroundExitMemory => 'Android reclaimed memory';
+
+  @override
+  String get backgroundExitCrash => 'App crash';
+
+  @override
+  String get backgroundExitHang => 'App was unresponsive';
+
+  @override
+  String get backgroundExitPermission => 'Permissions changed';
+
+  @override
+  String get backgroundExitUpdate => 'App update';
+
+  @override
+  String get backgroundExitUser => 'User request or app replacement';
+
+  @override
+  String get backgroundExitOther => 'Other or unknown reason';
+
+  @override
   String get batteryHelp => 'Open Android battery settings';
 
   @override
@@ -3368,6 +4535,64 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dnsV6 => 'IPv6 only';
 
   @override
+  String get androidDnsBootstrap => 'DNS for VPN server names';
+
+  @override
+  String get androidDnsBootstrapHint =>
+      'Enter a public IP or a DoH URL with an IP and the path /dns-query. This lookup runs directly before the tunnel starts, and clearing the field restores the usual resolver.';
+
+  @override
+  String get androidDnsSplit => 'Direct DNS for direct sites';
+
+  @override
+  String get androidDnsSplitHint =>
+      'Explicit direct domains use the direct DNS server, 77.88.8.8 by default. DNS requests stay in the tunnel when proxy or blocking rules might overlap.';
+
+  @override
+  String get androidDnsHosts => 'Local DNS records';
+
+  @override
+  String get androidDnsHostsHint =>
+      'Enter an exact site name and public IP separated by a space on each of up to 32 lines. Leave out the VPN server name.';
+
+  @override
+  String get androidDnsFake => 'Virtual addresses with FakeDNS';
+
+  @override
+  String get androidDnsFakeHint =>
+      'In VPN mode without local proxy or DNS ports, Xray uses temporary addresses to identify domains. Some sites may be unavailable after disconnecting until the DNS cache clears.';
+
+  @override
+  String get androidDnsFakeOff =>
+      'FakeDNS only runs in VPN mode without local ports.';
+
+  @override
+  String get androidDnsLocalHint =>
+      'Split DNS and FakeDNS use local rules. A full subscription JSON keeps its own DNS and routing by default.';
+
+  @override
+  String get androidDnsImported => 'Remove imported DNS';
+
+  @override
+  String get androidDnsImportedHint =>
+      'Imported DNS only applies to the approved set of rules. Editing your own DNS addresses also revokes this approval.';
+
+  @override
+  String get androidDnsApprove => 'Apply DNS with these rules';
+
+  @override
+  String get androidDnsConsent =>
+      'The selected resolvers see the names you request, and local records can change site addresses. Review the values before applying, especially the direct resolver.';
+
+  @override
+  String get androidDnsOnlyApply =>
+      'DNS only applies to these rules when activated. Saving a copy alone does not import DNS.';
+
+  @override
+  String get androidDnsRevoke =>
+      'Applying this set removes the previous imported DNS approval.';
+
+  @override
   String get dnsScope =>
       'These settings control how website addresses are looked up. Choosing IPv4 or IPv6 for DNS does not block other IP connections.';
 
@@ -3486,6 +4711,161 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get themePreview => 'Theme preview';
+
+  @override
+  String get appearanceHueHelp =>
+      'Pick a hue from the colour bar. For an exact match, enter six digits or letters from A to F in the HEX field.';
+
+  @override
+  String get appearanceSaturationHelp =>
+      'Lower saturation for a greyer colour. Increase it for a more vivid colour.';
+
+  @override
+  String get appearanceLightnessHelp =>
+      'Lower values bring the colour closer to black. For white choose 100% brightness and 0% saturation.';
+
+  @override
+  String get appearancePositionHelp =>
+      'Use the sliders to move the crop. At 50% it is centred. Zoom in first if the edges are already visible.';
+
+  @override
+  String get reduceTransparency => 'Reduce transparency';
+
+  @override
+  String get opaqueSurfaceHelp =>
+      'Cards, help and menus become solid for easier reading. Turn this off to restore the transparency of your theme.';
+
+  @override
+  String get resetAppearance => 'Reset appearance';
+
+  @override
+  String get resetAppearanceConfirm =>
+      'Restore the dark Aura theme, default text size and effects? Your language, app icon, subscriptions, rules and theme library will be kept.';
+
+  @override
+  String get resetAppearanceDone => 'Default appearance restored';
+
+  @override
+  String get appearanceLanguageHelp =>
+      'Choose the language of the app. System mode follows the device language.';
+
+  @override
+  String get appearanceBrightnessHelp =>
+      'Choose a fixed appearance, follow your device or set a schedule. You can design separate day and night themes in the studio.';
+
+  @override
+  String get appearanceScheduleHelp =>
+      'Set when each theme starts, using local time. Day and night must start at different times.';
+
+  @override
+  String get appearanceSizeHelp =>
+      'This changes the text size in this app and respects your system text scale. Larger labels may wrap on small screens.';
+
+  @override
+  String get appearanceStudioHelp =>
+      'Compare themes on a sample Home screen. Changes take effect when you save.';
+
+  @override
+  String get appearanceAccentHelp =>
+      'Pick the colour of controls and highlights. Text may use a lighter or darker shade to stay readable.';
+
+  @override
+  String get appearanceAccentOverride =>
+      'Your device accent is active. Turn off the system accent in Appearance to use this colour in the app.';
+
+  @override
+  String get appearanceOpacityOverride =>
+      'Cards stay solid while Reduce transparency is on or the lowest effects level is selected.';
+
+  @override
+  String get appearanceMotionOverride =>
+      'Motion is off. Check your device animation settings and the effects level in the app.';
+
+  @override
+  String get appearanceColorHelp =>
+      'Set the connected colour or status text colour. Check it against both light and dark backgrounds.';
+
+  @override
+  String get appearanceBlackHelp =>
+      'Use black as the base of the dark theme. To also hide the artwork, enable the black background in Appearance.';
+
+  @override
+  String get appearanceCardsHelp =>
+      'Choose the material for cards and menus. Matte surfaces stay opaque even on bright wallpapers.';
+
+  @override
+  String get appearanceRadiusHelp =>
+      'Adjust the corners of cards, menus and dialogs. Button sizes stay the same.';
+
+  @override
+  String get appearanceBlurHelp =>
+      'Simplified blur replaces glass with solid surfaces. Try it if scrolling feels slow.';
+
+  @override
+  String get appearanceGlassHelp =>
+      'Higher values reveal more of the background behind cards. Reduce transparency if text is hard to read.';
+
+  @override
+  String get appearanceImageHelp =>
+      'Choose a wallpaper or a built-in scene. Check the labels and power button in the full-screen preview.';
+
+  @override
+  String get appearanceGradientHelp =>
+      'Choose two colours, direction and intensity. The background is softened in light mode.';
+
+  @override
+  String get appearancePictureHelp =>
+      'Adjust the crop and zoom, or use dimming to improve readability. The original picture is kept.';
+
+  @override
+  String get appearanceAnimationHelp =>
+      'Motion plays while you interact with the app. Artwork stays still when idle or when animations are disabled.';
+
+  @override
+  String get appearancePowerHelp =>
+      'Choose a style and size for the power button. Tapping the preview never starts a VPN.';
+
+  @override
+  String get appearanceFrameHelp =>
+      'Choose a frame and scale for the button image. Preview all three states before saving.';
+
+  @override
+  String get appearanceBadgeHelp =>
+      'Seasonal decorations can appear on the button. Turn this off if the decoration covers your artwork.';
+
+  @override
+  String get appearanceDynamicHelp =>
+      'The character is grey while the VPN is off. Its colour returns as you connect.';
+
+  @override
+  String get appearanceLayoutHelp =>
+      'Choose a large power button or a panel layout for Home. You can switch back at any time.';
+
+  @override
+  String get appearanceHomeHelp =>
+      'Show this item on Home. Hiding it only changes what you see and does not affect the connection.';
+
+  @override
+  String get appearanceTimerHelp =>
+      'Choose how digits look on the session timer. This does not change the connection time.';
+
+  @override
+  String get appearancePairHelp =>
+      'Design separate day and night themes. For automatic changes choose a schedule or follow your device.';
+
+  @override
+  String get appearanceThemePrevious => 'Previous theme';
+
+  @override
+  String get appearanceThemeNext => 'Next theme';
+
+  @override
+  String get appearanceThemeDraft => 'Custom style';
+
+  @override
+  String appearanceThemeLabels(String scene, String power) {
+    return '$scene background, $power button';
+  }
 
   @override
   String get themeWallpaper => 'Background photo or video';
@@ -3706,7 +5086,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get proxySwap =>
-      'Switching servers changes the proxy password and closes Wi-Fi sharing.';
+      'Switching servers stops Wi-Fi proxy sharing. An automatically generated password will change.';
+
+  @override
+  String get androidProxyConfirm =>
+      'The app asks before switching servers. This helps prevent accidental interruptions to proxy access.';
+
+  @override
+  String get androidSwitchFaq =>
+      'The VPN tunnel stays open while switching between compatible servers, though data may pause briefly. Enable confirmation to avoid accidental switches. You can allow one attempt to return to the previous server if startup fails. When system VPN settings change, the app may ask you to disconnect and reconnect. Proxy only mode has no VPN tunnel.';
 
   @override
   String get proxyStart => 'Start proxy';
@@ -3719,8 +5107,72 @@ class AppLocalizationsEn extends AppLocalizations {
       'Allow VPN access in the system prompt and try again.';
 
   @override
+  String get androidRevoked =>
+      'Android revoked VPN access. Check other VPN apps or system settings, then reconnect.';
+
+  @override
   String get androidMissing =>
       'An app was removed. Update your VPN app selection.';
+
+  @override
+  String get androidListImport => 'Import app list';
+
+  @override
+  String get androidListHint =>
+      'Enter package names separated by commas or new lines. Use TXT, CSV, Base64 with a base64: prefix or an HTTPS link to a TXT or CSV file.';
+
+  @override
+  String get androidListHelp =>
+      'Add keeps your current selection, and Replace selects only the listed apps. Invert selects all available apps outside the list, including system apps, without changing your VPN mode.';
+
+  @override
+  String get androidListBad =>
+      'Check the package names and VPN mode. The limit is 512 entries and 64 KiB. The entire list was rejected.';
+
+  @override
+  String get androidListMissing =>
+      'Some packages are unavailable to Android. The list was not applied. Check the installed apps and try again.';
+
+  @override
+  String get androidListAllow =>
+      'Only selected apps will use VPN. All others will be outside the tunnel.';
+
+  @override
+  String get androidListDeny =>
+      'Selected apps will be outside the tunnel. All others will use VPN.';
+
+  @override
+  String get androidListSet => 'Replace';
+
+  @override
+  String get androidListInvert => 'Invert';
+
+  @override
+  String get androidListChange => 'Use selection';
+
+  @override
+  String get androidListDraft =>
+      'Review the selection and tap Save. Changes take effect on the next connection.';
+
+  @override
+  String androidListDownload(String host) {
+    return 'Download app list from $host?';
+  }
+
+  @override
+  String androidListAddCount(String count) {
+    return 'New selections ($count)';
+  }
+
+  @override
+  String androidListRemoveCount(String count) {
+    return 'Deselected apps ($count)';
+  }
+
+  @override
+  String androidListTotal(String count, String system) {
+    return 'Selected $count, including $system system apps';
+  }
 
   @override
   String get androidApps => 'VPN apps';
@@ -3854,7 +5306,133 @@ class AppLocalizationsEn extends AppLocalizations {
   String get updateCheck => 'Check for updates';
 
   @override
-  String get updateBeta => 'Include beta versions';
+  String get updateBeta => 'Get beta versions';
+
+  @override
+  String get updateBetaHelp =>
+      'Try new features sooner. Test versions can have more bugs.';
+
+  @override
+  String get updateAutoHelp =>
+      'PVPNASS checks GitHub for new versions periodically. You decide when to download and install them.';
+
+  @override
+  String get releaseStable => 'Stable release';
+
+  @override
+  String get releasePreview => 'Preview release';
+
+  @override
+  String get releaseAwaitStable =>
+      'You have a preview build. It will stay installed until a newer compatible stable release is available.';
+
+  @override
+  String releaseSize(String size) {
+    return '$size MB';
+  }
+
+  @override
+  String get releaseLater => 'Later';
+
+  @override
+  String get releaseConfirm => 'Install update?';
+
+  @override
+  String get releaseConfirmed =>
+      'APK signature, version and SHA-256 verified. Confirm the installation in Android.';
+
+  @override
+  String get releasePermission =>
+      'Allow installs from PVPNASS in Android settings, then return to the app.';
+
+  @override
+  String get releaseInterruption =>
+      'Android may interrupt the VPN while replacing this app. Traffic could go directly until you reconnect. Choose Later if you need continuous protection.';
+
+  @override
+  String get releaseProtected =>
+      'You may temporarily lose your connection during the update. Android will still block traffic without VPN.';
+
+  @override
+  String get releaseProxyInterruption =>
+      'Updating may stop the proxy. Check the connection in apps that use it, or choose Later.';
+
+  @override
+  String get releaseDisconnected =>
+      'The VPN is off and will stay off after the update.';
+
+  @override
+  String get releaseChannelChanged =>
+      'The channel or package changed. Check for updates again.';
+
+  @override
+  String get releaseStateChanged =>
+      'The VPN state changed. Wait for the switch to finish, then try again.';
+
+  @override
+  String get releaseSpace =>
+      'Not enough storage for the update. Free some space and try again.';
+
+  @override
+  String get releaseSigner =>
+      'The APK signature does not match this app. Do not install the file.';
+
+  @override
+  String get releasePackage =>
+      'This package is not compatible with your installed version of PVPNASS. Check for updates again.';
+
+  @override
+  String get releaseSystem =>
+      'The system installer is unavailable. Check your app installation settings.';
+
+  @override
+  String get releaseNoAccess =>
+      'Android did not allow installation from PVPNASS. You can change this permission in app settings.';
+
+  @override
+  String get releaseCancelled =>
+      'Installation cancelled. You can try again later.';
+
+  @override
+  String get releaseResultUnknown =>
+      'Installation was not confirmed. Check your version before trying again.';
+
+  @override
+  String get releaseRestored =>
+      'Update installed. Profiles, routes, appearance and update channel verified.';
+
+  @override
+  String get releaseChanged =>
+      'Settings or profiles changed during the update. Check your server, routes, appearance and update channel before reconnecting.';
+
+  @override
+  String get releaseReconnect => 'Reconnect';
+
+  @override
+  String get releaseStopped =>
+      'The connection was interrupted during the update. Reconnect to your previous server?';
+
+  @override
+  String get releaseLinuxHint =>
+      'PVPNASS will verify SHA-256 and open the DEB package in your system app. Finish the installation there and restart PVPNASS.';
+
+  @override
+  String get releaseLinuxInstall =>
+      'PVPNASS will disconnect the VPN before opening the package. Traffic could go directly. If the package cannot be opened, the app will try to restore your connection. Choose Later if you need continuous protection.';
+
+  @override
+  String get releaseLinuxUnavailable =>
+      'Could not open the DEB package. Install a package manager or download it from GitHub.';
+
+  @override
+  String get releaseLinuxActive =>
+      'The VPN session could not be stopped safely. Check your connection and crash protection. Installation has been postponed.';
+
+  @override
+  String get releaseAndroidRetry => 'Check and retry';
+
+  @override
+  String get releaseTransfer => 'Download update';
 
   @override
   String get updateFailed => 'Could not check GitHub. Try again later.';
@@ -3907,7 +5485,85 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get providerDetailsSkipped =>
-      'Some instructions were skipped. You can review up to 5 embedded profiles totaling 64 KiB. External links and requests to disable routing are ignored.';
+      'Some instructions were skipped. You can review up to 5 proposals totaling 64 KiB. Downloads require confirmation. Requests to disable routing are ignored.';
+
+  @override
+  String get providerBannerNew => 'New provider message';
+
+  @override
+  String get providerBannerOpen => 'Read message';
+
+  @override
+  String get providerBannerAction => 'Open in browser';
+
+  @override
+  String get providerHttpWarning =>
+      'This site uses HTTP. Data is sent without encryption.';
+
+  @override
+  String get providerBannerWarning =>
+      'This link from your provider opens in an external browser. Check the address first.';
+
+  @override
+  String get providerBannerExpiry => 'Subscription expiry reminder';
+
+  @override
+  String get providerProposalOrder => 'Suggested server order';
+
+  @override
+  String get providerProposalInterval => 'Suggested refresh interval';
+
+  @override
+  String get providerProposalOrderHelp =>
+      'Pin the suggested order for this subscription only. You can change it later in the server list sorting menu.';
+
+  @override
+  String get providerProposalIntervalHelp =>
+      'Pin the proposed interval for this subscription only and change how often it requests updates. To follow future changes, select the provider default.';
+
+  @override
+  String providerProposalReview(String current, String proposed) {
+    return 'Current value is $current. Pin “$proposed” for this subscription?';
+  }
+
+  @override
+  String get providerProposalPin => 'Pin value';
+
+  @override
+  String get providerProposalManual =>
+      'In manual mode the suggested interval does not apply.';
+
+  @override
+  String get replaceMessages =>
+      'The old address’s message history will be deleted. You can enable history separately for the new address.';
+
+  @override
+  String get providerProposalSaved => 'Saved for this subscription';
+
+  @override
+  String get providerHistoryTitle => 'Message history';
+
+  @override
+  String get providerHistoryHint =>
+      'Starting with the next update, save up to ten messages from the main HTTPS subscription on this device? Only text is kept, without links or buttons.';
+
+  @override
+  String get providerHistoryEnable => 'Start saving';
+
+  @override
+  String get providerHistoryOff => 'Turn off and clear';
+
+  @override
+  String get providerHistoryRemove =>
+      'Delete saved messages for this subscription and stop recording new ones? The current banner will remain on the subscription card.';
+
+  @override
+  String get providerHistoryEmpty =>
+      'No eligible messages yet. New messages can be added when you refresh the subscription.';
+
+  @override
+  String get providerHistoryChanged =>
+      'The subscription changed or did not use HTTPS. Close this window and check the source.';
 
   @override
   String get providerDetailsInfo => 'Provider information';
@@ -3951,6 +5607,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wireguardInvalid => 'Could not read the WireGuard profile';
+
+  @override
+  String get wireguardBatchPreview =>
+      'Each WireGuard profile adds a separate server. AllowedIPs limits addresses within its tunnel. Each server uses the DNS addresses from its own profile or the core defaults.';
 
   @override
   String get wireguardCorrect =>
@@ -4241,6 +5901,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get providerPrivateOnce => 'Continue once';
 
   @override
+  String get fallbackAndroidScope =>
+      'Enter the full HTTPS URL. Another domain is only used when the VPN is off. Certificate errors and access denials do not trigger another request.';
+
+  @override
+  String get fallbackAndroidInvalid =>
+      'Enter a complete HTTPS URL without credentials or a fragment after #. For another domain use a public DNS name and port 443.';
+
+  @override
+  String get fallbackOtherHost => 'Backup domain';
+
+  @override
+  String get fallbackApproveTitle => 'Trust another domain?';
+
+  @override
+  String get fallbackApproveText =>
+      'If the main site is temporarily unavailable, the app may request the URL you entered, even during automatic updates. The other site sees the entire URL and can replace your servers and their rules. Verify the address with your provider.';
+
+  @override
+  String get fallbackApprovePrivacy =>
+      'The main URL, device identifier and personal headers stay private. This backup works only when the VPN is off. You can revoke access here.';
+
+  @override
+  String get fallbackAllow => 'Allow';
+
+  @override
   String get fallbackTitle => 'Backup subscription URL';
 
   @override
@@ -4448,6 +6133,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get helpSubtitle => 'Offline guides and shortcuts to settings';
 
   @override
+  String get androidHelpIntro =>
+      'Ask a question in your own words. Get offline answers and links to settings.';
+
+  @override
+  String get androidHelpAsk => 'Find an offline answer';
+
+  @override
+  String get androidHelpSearch => 'Ask or search';
+
+  @override
+  String get androidHelpAnswer => 'Answer from on-device help';
+
+  @override
+  String get androidHelpClarify => 'Several topics match. Choose one.';
+
+  @override
   String get helpSearch => 'Search questions and answers';
 
   @override
@@ -4581,7 +6282,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get helpJsonAnswer =>
-      'Press and hold or right-click a server row and choose View JSON. When both versions are available, compare Original profile JSON and Configuration for Xray. The second shows settings for the next connection. The text may contain access keys.';
+      'Tap the info icon in a server row or press and hold the row, then choose View JSON. When both versions are available, compare Original profile JSON and Configuration for Xray. The second shows settings for the next connection. The text may contain access keys.';
 
   @override
   String get helpFoldersQuestion =>
@@ -4657,7 +6358,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get helpScreenAnswer =>
-      'Check Disconnect VPN when the screen locks. Unlocking the screen does not restart the VPN after this stop. If it only happens in the background, check Battery optimization in System. Enabling Keep the CPU awake increases battery use.';
+      'Check Disconnect VPN when the screen locks. Unlocking does not reconnect the VPN. Open System → Background activity to check battery limits, autostart and service status. Keeping the CPU awake lasts up to 10 minutes after connecting and uses more battery.';
 
   @override
   String get helpShareQuestion =>
@@ -4757,7 +6458,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get helpReleaseAnswer =>
-      'Go back to About and select Check for updates. This check needs internet access. Turn off Include beta versions to see stable releases only. Refreshing servers is a separate action on the subscription card.';
+      'Open App updates and select Check for updates. This check needs internet access. Turn off Get beta versions to see stable releases only. Refresh your server list separately on the subscription card.';
 
   @override
   String get helpSeasonsQuestion =>
@@ -5156,14 +6857,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get nativeWake => 'Keep the CPU awake';
+  String get nativeWake => 'Keep the CPU awake for up to 10 minutes';
 
   @override
   String get nativeScreenStop => 'Disconnect VPN when the screen locks';
 
   @override
   String get nativeWakeHint =>
-      'The screen can turn off while the CPU stays awake during a VPN session. This uses more battery. On Xiaomi, battery saver may still restrict the app.';
+      'The CPU can stay awake with the screen off for the first 10 minutes after connecting. This uses more battery, and Android limits still apply.';
 
   @override
   String get nativeScreenWarning =>
@@ -5295,7 +6996,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get okHttpHint =>
-      'If a subscription fails to load, try the Android client with HTTP/1.1. This only changes direct downloads. Retries through the local proxy work as before.';
+      'Use HTTP/1.1 only for direct subscription downloads. When the VPN is on, the active profile controls routing.';
 
   @override
   String get nativeSocksEnabled => 'Enable SOCKS5 port';
@@ -5334,7 +7035,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nativeWidgetRequest =>
-      'Android will ask you to confirm. The widget opens the app without connecting.';
+      'Android will ask you to confirm. The widget shows the last known status and opens the app without connecting.';
 
   @override
   String get nativeWidgetManual =>
@@ -5351,7 +7052,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get networkFilterNetworkHint =>
-      'Servers marked only WiFi or only Mobile in a name or tag are shown on matching networks. If the network is unknown, both remain visible.';
+      'In a name or tag, only WiFi includes Wi-Fi and Ethernet, and only Mobile means mobile data. If the network type is unknown, both remain visible.';
 
   @override
   String get networkFilterQuota => 'Hide servers with no data left';
@@ -5493,6 +7194,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pickRecentHint =>
       'Already connected. Use results from the last 5 minutes. Switching servers briefly interrupts the connection.';
+
+  @override
+  String get serverListChanged =>
+      'The server list changed. Select a server again.';
 
   @override
   String get pickNoRecent =>
@@ -5859,7 +7564,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get releaseHint =>
-      'PVPNASS will verify SHA-256 and the APK signature, then start installation. If prompted by Android, allow installs from PVPNASS and return to the app.';
+      'PVPNASS will verify SHA-256, the APK signature and compatibility. After downloading, you can install the update or defer it.';
 
   @override
   String get appTitle => 'PVPNASS';
@@ -6011,6 +7716,36 @@ class AppLocalizationsEn extends AppLocalizations {
       'Copy the subscription link itself (for VPN apps), not the address of the page.';
 
   @override
+  String get failSubEncryptedTitle =>
+      'Your provider sent an encrypted subscription';
+
+  @override
+  String get failSubRouteTitle =>
+      'The subscription route changed or is unavailable';
+
+  @override
+  String get failSubRedirectTitle => 'Unsafe subscription redirect';
+
+  @override
+  String get failSubRedirectAction =>
+      'The redirect would share your link or password with another site. Ask your provider for a direct link.';
+
+  @override
+  String get failSubActiveTitle => 'The update affects the active connection';
+
+  @override
+  String get failSubActiveAction =>
+      'Your current profile is safe. Disconnect the VPN when ready and refresh the subscription again.';
+
+  @override
+  String get failSubRouteAction =>
+      'Wait for the VPN to finish switching, then try again. An active profile requires a public HTTPS link.';
+
+  @override
+  String get failSubEncryptedAction =>
+      'Ask your provider for a standard Xray link or an unencrypted JSON profile.';
+
+  @override
   String get failSubUnknownFormatTitle => 'Unknown subscription format';
 
   @override
@@ -6081,6 +7816,15 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get failImportEmptyAction =>
       'Copy a subscription link or a server link and try again.';
+
+  @override
+  String importUnsupportedSchemes(String names) {
+    return 'This version of Xray does not support $names. Ask your provider for a link using a supported protocol.';
+  }
+
+  @override
+  String get importUnsupportedHysteria =>
+      'Hysteria 2 requires a separate link from your provider.';
 
   @override
   String get failImportUnsupportedLinkTitle => 'This protocol isn\'t supported';
@@ -6164,4 +7908,108 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get prefsRestored => 'Settings applied';
+
+  @override
+  String get linuxHelperProtocol => 'TUN helper protocol';
+
+  @override
+  String get linuxLicensesSummary =>
+      'App and helper · GPL-3.0-or-later / Xray · MPL-2.0';
+
+  @override
+  String get linuxTunnelInfo =>
+      'The system tunnel covers IPv4 and IPv6. Confirm the request from polkit to allow the helper to set up routes and DNS.';
+
+  @override
+  String get linuxProtectOnCrash => 'Block traffic if the core stops';
+
+  @override
+  String get linuxProtectHint =>
+      'If Xray cannot restart, traffic stays blocked until you disconnect. Closing the app ends this protection.';
+
+  @override
+  String get linuxLaunch => 'Open at sign-in';
+
+  @override
+  String get linuxLaunchHint =>
+      'PVPNASS opens when you sign in. Use the separate auto-connect switch to start a tunnel.';
+
+  @override
+  String get linuxTrayHint =>
+      'Hiding the window keeps the tunnel running. Reopen PVPNASS from the tray or app menu. Closing the window or choosing Quit disconnects.';
+
+  @override
+  String get linuxNoTray =>
+      'No system tray detected. Minimize to the taskbar and reopen from the app menu. Closing the window disconnects.';
+
+  @override
+  String get linuxPerAppInfo =>
+      'Rules by app need access to other processes. Use site and IP rules instead.';
+
+  @override
+  String get linuxDnsInfo =>
+      'Set DNS using IP addresses, including in HTTPS URLs. This avoids sending lookups back into the tunnel.';
+
+  @override
+  String get linuxMissing =>
+      'TUN helper not found. Reinstall the PVPNASS package and polkit.';
+
+  @override
+  String get linuxDenied =>
+      'Network permission was not granted. Check the polkit prompt and retry.';
+
+  @override
+  String get linuxBusy =>
+      'A tunnel or network rule conflicts with this session. Check other VPNs before retrying.';
+
+  @override
+  String get linuxNoTun => 'TUN is unavailable. Check access to /dev/net/tun.';
+
+  @override
+  String get linuxNoDns =>
+      'Cannot set up DNS. Check systemd-resolved and the profile DNS settings.';
+
+  @override
+  String get linuxCleanupFailed =>
+      'The tunnel may still be active. Check routes and DNS before reconnecting.';
+
+  @override
+  String get linuxUnsupported =>
+      'Some profile rules cannot be applied. Check the DNS and per-app rules or choose a different server.';
+
+  @override
+  String get linuxWaiting =>
+      'No network. Waiting for the connection to return…';
+
+  @override
+  String get linuxRecovering => 'Restarting the VPN core…';
+
+  @override
+  String get linuxBlocked =>
+      'Traffic blocked after a failure. Disconnect to release the tunnel.';
+
+  @override
+  String get linuxHelpTunnel => 'How do I enable the system tunnel?';
+
+  @override
+  String get linuxHelpWindow => 'What happens when I close the window?';
+
+  @override
+  String get linuxHelpRouting => 'Which rules can I use?';
+
+  @override
+  String get linuxSwitchHint =>
+      'The VPN tunnel stays open while servers switch. Connections may pause briefly.';
+
+  @override
+  String get linuxConfirmSwitch =>
+      'Ask before switching servers. The VPN tunnel stays open while the new server starts.';
+
+  @override
+  String get linuxRestoreSwitch =>
+      'If the new server cannot start, try the previous one once. If neither server is running, traffic stays blocked until you disconnect.';
+
+  @override
+  String get linuxSwitchUnconfirmed =>
+      'The helper did not confirm the switch. Disconnect before trying again.';
 }

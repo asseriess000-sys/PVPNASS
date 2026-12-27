@@ -22,6 +22,7 @@ class ProxyService : Service() {
     @Volatile private var ticket = 0
     private var request: JSONObject? = null
     private var running = false
+    private var attempted = false
     private var tick: ScheduledFuture<*>? = null
     private var startTime = 0L
     private var lastTime = 0L
@@ -32,14 +33,14 @@ class ProxyService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent == null || !VpnState.proxyOnly) {
+        if (VpnState.cleanup.failed || intent == null || !VpnState.proxyOnly) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
         if (intent.action == "stop") {
             // Старая кнопка в шторке не должна гасить новый сеанс.
             if (intent.getIntExtra("ticket", ticket) != ticket) return START_NOT_STICKY
-            VpnState.stops.stop(intent.getBooleanExtra("managed", false))
+            VpnState.stop(intent.getBooleanExtra("managed", false))
             val current = ticket
             worker.execute {
                 if (ticket == current && VpnState.proxyOnly) finish(null)
@@ -60,9 +61,11 @@ class ProxyService : Service() {
                     "vpn", "PVPNASS", NotificationManager.IMPORTANCE_LOW))
             }
             startForeground(2, notification(r, ticket = ticket))
+            VpnState.widgetStop = runCatching { stopAction(ticket) }.getOrNull()
+            VpnWidget.changed(applicationContext)
         } catch (_: Exception) {
             ticket = 0
-            VpnState.emit("error", r, "permissionDenied")
+            VpnState.emit("error", r, "connectionFailed")
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -70,7 +73,7 @@ class ProxyService : Service() {
             request = r
             try {
                 if (!VpnState.stops.accepts(epoch)) return@execute finish(null)
-                val profile = AndroidPolicy.prepareProxy(this, r)
+                val profile = AndroidPolicy.prepareProxy(this, r, starting = true)
                     ?: return@execute finish("unsupportedProfile")
                 // Данные профиля нужны до запуска. В памяти службы остаются
                 // только подписи для уведомления и локальные данные доступа.
@@ -78,6 +81,7 @@ class ProxyService : Service() {
                 val local = checkNotNull(AndroidPolicy.proxyAccess(profile.access()))
                 if (!VpnState.stops.accepts(epoch)) return@execute finish(null)
                 AndroidPolicy.configure(r)
+                attempted = true
                 val error = profile.start()
                 if (error.isNotEmpty()) return@execute finish(error)
                 running = true
@@ -89,6 +93,13 @@ class ProxyService : Service() {
                 lastDown = 0
                 VpnState.proxyAccess = local
                 VpnState.refreshStats = { worker.execute { if (running) sampleIn(0) } }
+                VpnState.background = {
+                    mapOf("tun" to false, "core" to (running && Bridge.isRunning()))
+                }
+                AndroidBackground.observeNotifications(this) {
+                    lastDisplay = null
+                    show(null, null)
+                }
                 VpnState.emit("connected", r)
                 show(null, null)
                 sampleIn(1)
@@ -144,11 +155,15 @@ class ProxyService : Service() {
         if (old != null) VpnState.emit("disconnecting", old)
         VpnState.proxyAccess = null
         VpnState.refreshStats = null
+        VpnState.background = null
+        VpnState.reviewNotifications = null
+        VpnState.widgetStop = null
         tick?.cancel(false)
         tick = null
         lastDisplay = null
         runCatching { ProxyShare.stop() }
-        if (running) runCatching { Bridge.stop() }
+        if (attempted) VpnState.cleanup.release({ Bridge.stop() })
+        attempted = false
         running = false
         request = null
         ticket = 0

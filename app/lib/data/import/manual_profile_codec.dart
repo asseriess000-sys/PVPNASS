@@ -74,10 +74,15 @@ abstract final class ManualProfileCodec {
 
   static String encode(LinkNode? old, LinkNode next) {
     if (next.outbound.protocol == ProxyProtocol.http) {
-      if (old != null) _object(old.rawSource);
+      if (old != null && old.rawSource.trimLeft().startsWith('{')) {
+        _object(old.rawSource);
+      }
       return Json.compact(_http(next));
     }
-    final encoded = LinkEncoder.encode(next, vmessUri: true);
+    final encoded = LinkEncoder.encode(
+      old == null ? next : next.copyWith(rawSource: old.rawSource),
+      vmessUri: true,
+    );
     if (old == null) return encoded;
 
     final source = _Parts(old.rawSource);

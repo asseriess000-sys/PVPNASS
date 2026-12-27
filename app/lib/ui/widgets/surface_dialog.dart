@@ -3,6 +3,7 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/private_display.dart';
 
@@ -64,7 +65,7 @@ class SurfaceAlert extends StatelessWidget {
         builder: (context, box) {
           final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
           final compact = box.maxWidth < 335 || box.maxHeight < 360;
-          final inset = compact ? 15.0 : 22.0;
+          final inset = compact ? PvSpace.md : PvSpace.lg;
           final together =
               box.maxHeight < 320 * scale || box.maxWidth < 210 * scale;
           final heading = Semantics(
@@ -78,7 +79,7 @@ class SurfaceAlert extends StatelessWidget {
             ),
           );
           final buttons = Padding(
-            padding: const EdgeInsets.only(top: 14),
+            padding: const EdgeInsets.only(top: PvSpace.md),
             child: OverflowBar(
               alignment: MainAxisAlignment.end,
               overflowAlignment: OverflowBarAlignment.end,
@@ -128,7 +129,7 @@ class SurfaceAlert extends StatelessWidget {
               inset,
               inset,
               inset,
-              actions.isEmpty ? inset : 14,
+              actions.isEmpty ? inset : PvSpace.md,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -287,7 +288,7 @@ Future<T?> showSurfaceMenu<T>({
           delegate: _MenuPosition(anchor),
           child: Frost(
             menu: true,
-            radius: 19,
+            radius: PvRadii.lg,
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(vertical: 7),
               child: Semantics(

@@ -9,12 +9,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/files/android_documents.dart';
+import 'package:pvpnass/data/import/config_zip.dart';
 import 'package:pvpnass/data/import/import_service.dart';
 import 'package:pvpnass/data/parsers/subscription_text.dart';
 import 'package:pvpnass/data/sharing/android_pair.dart';
+import 'package:pvpnass/data/sharing/pair_invite.dart';
+import 'package:pvpnass/data/sharing/pair_server.dart';
+import 'package:pvpnass/data/sharing/profile_transfer.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/domain/subscription/subscription_entry.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
+import 'package:pvpnass/domain/subscription/unsupported_link.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/import/manual_profile.dart';
@@ -22,6 +27,7 @@ import 'package:pvpnass/features/import/qr_camera.dart';
 import 'package:pvpnass/features/import/qr_image.dart';
 import 'package:pvpnass/features/settings/backup_tile.dart';
 import 'package:pvpnass/features/sharing/pair_dialog.dart';
+import 'package:pvpnass/features/sharing/profile_file_dialog.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -51,8 +57,8 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
   bool _saving = false;
   bool _partial = false;
   bool _paired = false;
+  bool _localFile = false;
 
-  String? _clipboard;
   @override
   void initState() {
     super.initState();
@@ -73,20 +79,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
           await _pick(qr: true);
           return;
         case ImportSource.input:
-          break;
-      }
-      try {
-        final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-        if (mounted &&
-            text != null &&
-            _input.text.isEmpty &&
-            !_saving &&
-            text.length <= 65536 &&
-            ImportService.analyze(text) is! ImportFailure) {
-          setState(() => _clipboard = text);
-        }
-      } on Object {
-        /* Clipboard access is optional. */
+          return;
       }
     });
   }
@@ -106,24 +99,32 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
 
   void _accept(String text) {
     _paired = false;
-    if (_tooLarge(text)) return;
-    _input.text = text;
+    // Внешний ввод не попадает в поле, системную клавиатуру и историю
+    // редактирования даже при неудачном разборе файла или QR.
+    _input.clear();
     _partial = false;
-    _clipboard = null;
-    _analyze();
+    _analyze(text);
   }
 
   Future<void> _receive() async {
     if (!mounted) return;
-    final link = await receiveFromPhone(context);
+    final link = await receiveFromPhone(
+      context,
+      openServer: widget.subscriptionOnly
+          ? null
+          : (cancelled) =>
+                AndroidPairReceiver.start(cancelled, kind: PairKind.server),
+    );
     if (!mounted || link == null) return;
     // Ссылка не попадает ни в системную клавиатуру, ни в поле ввода.
-    final result = ImportService.singleSubscription(link);
+    final result =
+        (!widget.subscriptionOnly ? PairServer.preview(link) : null) ??
+        ImportService.singleSubscription(link);
     setState(() {
       _input.clear();
-      _clipboard = null;
       _partial = false;
-      _paired = result is ImportSubscriptions;
+      _localFile = false;
+      _paired = result is ImportSubscriptions || result is ImportNodes;
       _preview = _paired ? result : null;
       _error = _paired
           ? null
@@ -174,6 +175,12 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
           qr ? LocalDocumentKind.qr : LocalDocumentKind.config,
         );
         if (bytes == null || !mounted) return;
+        if (!qr &&
+            !widget.subscriptionOnly &&
+            (ProfileTransfer.matches(bytes) || ConfigZip.matches(bytes))) {
+          await _archive(bytes);
+          return;
+        }
         text = qr
             ? await compute(readQrImage, bytes)
             : SubscriptionText.decode(bytes);
@@ -182,7 +189,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
           type: FileType.custom,
           allowedExtensions: qr
               ? ['png', 'jpg', 'jpeg', 'bmp', 'webp']
-              : ['txt', 'json', 'conf', 'url', 'list'],
+              : ['txt', 'json', 'conf', 'url', 'list', 'happ'],
         );
         final path = result?.files.single.path;
         if (path == null) return;
@@ -208,6 +215,38 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
     }
   }
 
+  Future<void> _archive(Uint8List bytes) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _input.clear();
+      _preview = null;
+      _error = null;
+      _partial = false;
+      _paired = false;
+      _localFile = false;
+    });
+    final zip = ConfigZip.matches(bytes);
+    try {
+      final result = zip
+          ? await compute(ConfigZip.preview, bytes)
+          : await openProfileFile(context, bytes);
+      if (!mounted || result == null) return;
+      setState(() {
+        _preview = result;
+        _localFile = result is ImportNodes;
+      });
+    } on Object {
+      if (!mounted) return;
+      final l = AppLocalizations.of(context);
+      setState(
+        () => _error = FailureText(
+          zip ? l.configZipInvalid : l.profileFileInvalid,
+          '',
+        ),
+      );
+    }
+  }
+
   @override
   void dispose() {
     _documents.cancel();
@@ -215,21 +254,29 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
     super.dispose();
   }
 
-  void _analyze() {
+  void _analyze([String? source]) {
     _paired = false;
-    if (_tooLarge(_input.text)) return;
+    _localFile = false;
+    final text = source ?? _input.text;
+    if (_tooLarge(text)) return;
     final result = widget.subscriptionOnly
-        ? ImportService.singleSubscription(_input.text)
-        : ImportService.analyze(_input.text);
-    // У файла есть открытый PrivateKey. Для подтверждения достаточно
-    // формата и количества серверов, текст файла на экране не нужен.
-    if (result is ImportNodes &&
-            result.parsed.format == SubscriptionFormat.wireguardConfig ||
-        result is ImportFailure &&
-            result.code == ImportFailureCode.wireguardConfig) {
+        ? ImportService.singleSubscription(text)
+        : ImportService.analyze(text);
+    final l = AppLocalizations.of(context);
+    final reason = result is ImportFailure
+        ? unsupportedLinkText(
+            l,
+            result.unsupported,
+            platform: Theme.of(context).platform,
+          )
+        : null;
+    // После проверки достаточно доменов и количества записей.
+    if (result is! ImportFailure ||
+        reason != null ||
+        result.code == ImportFailureCode.wireguardConfig) {
+      FocusScope.of(context).unfocus();
       _input.clear();
     }
-    final l = AppLocalizations.of(context);
     setState(() {
       _preview = result is ImportFailure ? null : result;
       _error = result is ImportFailure
@@ -239,6 +286,8 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                     l.failSubInvalidUrlTitle,
                     l.failSubInvalidUrlAction,
                   )
+                : reason != null
+                ? FailureText(l.failImportUnsupportedLinkTitle, reason)
                 : importFailureText(l, result.code)
           : null;
     });
@@ -252,8 +301,11 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
       if (text == null || text.trim().isEmpty) throw const FormatException();
       _accept(text);
     } on Object {
-      if (mounted) {
+      if (mounted && !_saving) {
         setState(() {
+          _preview = null;
+          _partial = false;
+          _paired = false;
           _error = FailureText(AppLocalizations.of(context).clipboardError, '');
         });
       }
@@ -277,7 +329,6 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
       return;
     }
     _input.clear();
-    _clipboard = null;
     _partial = false;
     _preview = result;
     _paired = false;
@@ -288,7 +339,9 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
     if (_saving) return;
     final result = _preview;
     var saved = 0;
-    final skipped = <int>[];
+    var accepted = 0;
+    var rejected = 0;
+    final skipped = <(String?, List<int>, Set<UnsupportedLink>)>[];
     final repository = ref.read(subscriptionRepositoryProvider);
     final db = ref.read(appDatabaseProvider);
     setState(() {
@@ -298,7 +351,6 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
     try {
       switch (result) {
         case ImportNodes(:final parsed):
-          skipped.addAll(parsed.failures.map((f) => f.position));
           final added = await repository.addManualNodes([
             for (final entry in parsed.nodes) entry.node,
           ]);
@@ -311,10 +363,27 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
             );
             return;
           }
+          accepted = added.length;
+          rejected = parsed.failures.length;
+          if (rejected > 0) {
+            skipped.add((
+              null,
+              parsed.failures.map((f) => f.position).toList(),
+              UnsupportedLink.fromFailures(parsed.failures),
+            ));
+          }
         case ImportSubscriptions(:final links):
           for (final link in links) {
             final imported = await repository.add(link.url, name: link.name);
-            skipped.addAll(imported.skipped);
+            accepted += imported.accepted;
+            rejected += imported.skipped.length;
+            if (imported.skipped.isNotEmpty) {
+              skipped.add((
+                Uri.parse(link.url).authority,
+                imported.skipped,
+                imported.unsupported,
+              ));
+            }
             saved++;
             if (widget.subscriptionOnly) {
               await db.transaction(() async {
@@ -335,12 +404,32 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
           return;
       }
       if (mounted && skipped.isNotEmpty) {
+        setState(() => _saving = false);
         final l = AppLocalizations.of(context);
         await showDialog<void>(
           context: context,
           builder: (ctx) => SurfaceAlert(
             title: Text(l.partialProfile),
-            content: Text(l.invalidEntries(skipped.take(10).join(', '))),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l.importAccepted(accepted, rejected)),
+                for (final (domain, positions, unsupported) in skipped) ...[
+                  const SizedBox(height: 8),
+                  if (domain != null)
+                    Text(domain, textDirection: TextDirection.ltr),
+                  Text(l.invalidEntries(positions.take(10).join(', '))),
+                  if (unsupportedLinkText(
+                        l,
+                        unsupported,
+                        platform: Theme.of(ctx).platform,
+                      )
+                      case final reason?)
+                    Text(reason),
+                ],
+              ],
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
@@ -379,7 +468,7 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
               saved < result.links.length) {
             final remaining = result.links.skip(saved).toList();
             _preview = ImportSubscriptions(remaining);
-            _input.text = remaining.map((v) => v.url).join('\n');
+            _input.clear();
             _partial = true;
           }
         });
@@ -517,11 +606,6 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (_clipboard != null)
-                      ActionChip(
-                        label: Text(l.clipboardFound),
-                        onPressed: _saving ? null : () => _accept(_clipboard!),
-                      ),
                     TextField(
                       controller: _input,
                       autofocus: widget.source == ImportSource.input,
@@ -535,8 +619,8 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                       decoration: InputDecoration(labelText: l.inputLabel),
                       onChanged: (_) => setState(() {
                         _paired = false;
+                        _localFile = false;
                         _partial = false;
-                        _clipboard = null;
                         _preview = null;
                         _error = null;
                       }),
@@ -598,19 +682,60 @@ class _ImportDialogState extends ConsumerState<ImportDialog> {
                       ],
                     ),
                     const Divider(height: 20),
-                    if (_paired && preview is ImportSubscriptions) ...[
-                      Text(l.pairReceived),
+                    if (preview is ImportSubscriptions) ...[
+                      if (_paired) Text(l.pairReceived),
+                      for (final domain
+                          in preview.links
+                              .map((item) => Uri.parse(item.url).authority)
+                              .toSet())
+                        Text(
+                          domain,
+                          textDirection: TextDirection.ltr,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (_paired && preview is ImportNodes) ...[
                       Text(
-                        Uri.parse(preview.links.single.url).host,
-                        style: Theme.of(context).textTheme.titleMedium,
+                        l.pairServerReceived(
+                          preview.parsed.nodes.single.node.summary.protocol
+                              .toUpperCase(),
+                        ),
                       ),
                       const SizedBox(height: 8),
                     ],
+                    if (_localFile && preview is ImportNodes)
+                      Text(l.profileFileLocal),
                     if (_partial) Text(l.partialImport),
+                    if (preview is ImportNodes &&
+                        preview.parsed.failures.isNotEmpty) ...[
+                      Text(
+                        l.invalidEntries(
+                          preview.parsed.failures
+                              .take(10)
+                              .map((failure) => failure.position)
+                              .join(', '),
+                        ),
+                      ),
+                      if (unsupportedLinkText(
+                            l,
+                            UnsupportedLink.fromFailures(
+                              preview.parsed.failures,
+                            ),
+                            platform: Theme.of(context).platform,
+                          )
+                          case final reason?)
+                        Text(reason),
+                      const SizedBox(height: 8),
+                    ],
                     if (preview is ImportNodes &&
                         preview.parsed.format ==
                             SubscriptionFormat.wireguardConfig)
-                      Text(l.wireguardPreview),
+                      Text(
+                        preview.parsed.nodes.length == 1
+                            ? l.wireguardPreview
+                            : l.wireguardBatchPreview,
+                      ),
                     if (summary != null)
                       Row(
                         children: [

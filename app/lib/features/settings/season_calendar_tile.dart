@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/domain/settings/season_calendar.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/seasonal/season_emblem.dart';
 import 'package:pvpnass/ui/seasonal/season_preferences.dart';
@@ -86,47 +87,54 @@ class SeasonCalendarTile extends ConsumerWidget {
     final scene = ref.watch(seasonalLookProvider).scene;
     final mode = ref.watch(optionProvider(SeasonCalendar.modeKey)).value;
     final auto = DecorScene.parse(mode) == null;
-    return ListTile(
-      key: const Key('season-open'),
-      leading: scene == null
-          ? const GlassGlyph(Icons.auto_awesome_outlined)
-          : SizedBox.square(
-              dimension: 40,
-              child: CustomPaint(
-                painter: SeasonEmblemPainter(
-                  scene,
-                  theme.colorScheme.secondary,
-                  dark: theme.brightness == Brightness.dark,
+    return OptionHelp(
+      title: l.decorTitle,
+      message: l.tipSeason,
+      child: ListTile(
+        key: const Key('season-open'),
+        leading: scene == null
+            ? const GlassGlyph(Icons.auto_awesome_outlined)
+            : SizedBox.square(
+                dimension: 40,
+                child: CustomPaint(
+                  painter: SeasonEmblemPainter(
+                    scene,
+                    theme.colorScheme.secondary,
+                    dark: theme.brightness == Brightness.dark,
+                  ),
                 ),
               ),
-            ),
-      title: Text(l.decorTitle),
-      subtitle: Text(
-        scene == null
-            ? l.decorNone
-            : [
-                if (auto) l.decorAuto else l.decorManual,
-                scene.label(l),
-              ].join(' · '),
+        title: Text(l.decorTitle),
+        subtitle: Text(
+          scene == null
+              ? l.decorNone
+              : [
+                  if (auto) l.decorAuto else l.decorManual,
+                  scene.label(l),
+                ].join(' · '),
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () async {
+          try {
+            final values = await ref
+                .read(appDatabaseProvider)
+                .settingsDao
+                .all();
+            if (!context.mounted) return;
+            final saved = await Navigator.push<bool>(
+              context,
+              MaterialPageRoute(builder: (_) => SeasonEditor(values: values)),
+            );
+            if (saved == true && context.mounted) {
+              notice(context, l.decorSaved, kind: NoticeKind.success);
+            }
+          } on Object {
+            if (context.mounted) {
+              notice(context, l.storageFailed, kind: NoticeKind.error);
+            }
+          }
+        },
       ),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: () async {
-        try {
-          final values = await ref.read(appDatabaseProvider).settingsDao.all();
-          if (!context.mounted) return;
-          final saved = await Navigator.push<bool>(
-            context,
-            MaterialPageRoute(builder: (_) => SeasonEditor(values: values)),
-          );
-          if (saved == true && context.mounted) {
-            notice(context, l.decorSaved, kind: NoticeKind.success);
-          }
-        } on Object {
-          if (context.mounted) {
-            notice(context, l.storageFailed, kind: NoticeKind.error);
-          }
-        }
-      },
     );
   }
 }
@@ -362,6 +370,10 @@ class _SeasonEditorState extends ConsumerState<SeasonEditor> {
                                       runSpacing: 4,
                                       alignment: WrapAlignment.center,
                                       children: [
+                                        OptionHelpButton(
+                                          title: l.decorTitle,
+                                          message: l.tipSeason,
+                                        ),
                                         chip(
                                           l.decorAuto,
                                           'auto',
@@ -430,21 +442,30 @@ class _SeasonEditorState extends ConsumerState<SeasonEditor> {
                         if (automatic) ...[
                           const SizedBox(height: 12),
                           Frost(
-                            child: ListTile(
-                              key: const Key('season-customize'),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 5,
+                            child: OptionHelp(
+                              title: l.decorCustomize,
+                              message: l.decorSkipHint,
+                              child: ListTile(
+                                key: const Key('season-customize'),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                  vertical: 5,
+                                ),
+                                leading: const GlassGlyph(
+                                  Icons.event_available_outlined,
+                                ),
+                                title: Text(l.decorCustomize),
+                                subtitle: Text(
+                                  l.decorCount(
+                                    holidays - skip.length,
+                                    holidays,
+                                  ),
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                ),
+                                onTap: () => selectHolidays(date.year),
                               ),
-                              leading: const GlassGlyph(
-                                Icons.event_available_outlined,
-                              ),
-                              title: Text(l.decorCustomize),
-                              subtitle: Text(
-                                l.decorCount(holidays - skip.length, holidays),
-                              ),
-                              trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: () => selectHolidays(date.year),
                             ),
                           ),
                         ],
@@ -456,7 +477,10 @@ class _SeasonEditorState extends ConsumerState<SeasonEditor> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 ListTile(
-                                  title: Text(l.decorLevel),
+                                  title: OptionHelpLabel(
+                                    title: l.decorLevel,
+                                    message: l.tipSeasonLevel,
+                                  ),
                                   subtitle: Wrap(
                                     spacing: 6,
                                     runSpacing: 4,
@@ -475,11 +499,15 @@ class _SeasonEditorState extends ConsumerState<SeasonEditor> {
                                     ],
                                   ),
                                 ),
-                                GlassSwitch(
-                                  title: Text(l.decorMoving),
-                                  value: motion,
-                                  onChanged: (value) =>
-                                      setState(() => motion = value),
+                                OptionHelp(
+                                  title: l.decorMoving,
+                                  message: l.tipSeasonMotion,
+                                  child: GlassSwitch(
+                                    title: Text(l.decorMoving),
+                                    value: motion,
+                                    onChanged: (value) =>
+                                        setState(() => motion = value),
+                                  ),
                                 ),
                                 if (motion && !canMove)
                                   Padding(

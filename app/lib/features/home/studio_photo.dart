@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
@@ -12,6 +13,9 @@ Future<Map<String, String>?> choosePhotoPosition(
   ThemeData preview,
 ) => showDialog<Map<String, String>>(
   context: context,
+  animationStyle: MediaQuery.disableAnimationsOf(context)
+      ? AnimationStyle.noAnimation
+      : null,
   builder: (context) => _Position(draft: draft, preview: preview),
 );
 
@@ -50,16 +54,27 @@ class _PositionState extends State<_Position> {
     ) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          '$title · ${(id == 'photoZoom' ? current + 100 : current).round()}%', // i18n-ignore percent
-          style: text.labelLarge,
+        OptionHelp(
+          title: title,
+          message: id == 'photoZoom'
+              ? l.appearancePictureHelp
+              : l.appearancePositionHelp,
+          child: Text(
+            '$title · ${(id == 'photoZoom' ? current + 100 : current).round()}%', // i18n-ignore percent
+            style: text.labelLarge,
+          ),
         ),
-        Slider(
-          key: Key('studio-position-$id'),
-          max: 100,
-          divisions: 100,
-          value: current,
-          onChanged: (v) => setState(() => change(v)),
+        Semantics(
+          label: title,
+          child: Slider(
+            key: Key('studio-position-$id'),
+            max: 100,
+            divisions: 100,
+            value: current,
+            semanticFormatterCallback: (v) =>
+                '${(id == 'photoZoom' ? v + 100 : v).round()}%',
+            onChanged: (v) => setState(() => change(v)),
+          ),
         ),
       ],
     );

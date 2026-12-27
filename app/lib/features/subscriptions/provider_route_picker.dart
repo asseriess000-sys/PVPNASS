@@ -26,12 +26,16 @@ class _RoutePicker extends StatelessWidget {
         : paused
         ? l.providerOptionsProfilePaused(name)
         : l.providerOptionsLocal(name);
-    return ListTile(
-      key: const Key('provider-option-vpn.routingProfile'),
-      title: Text(l.providerOptionsProfile),
-      subtitle: Text(value),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: busy ? null : () => pick(context),
+    return OptionHelp(
+      title: l.providerOptionsProfile,
+      message: l.tipSelectorProfile,
+      child: ListTile(
+        key: const Key('provider-option-vpn.routingProfile'),
+        title: Text(l.providerOptionsProfile),
+        subtitle: Text(value),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: busy ? null : () => pick(context),
+      ),
     );
   }
 

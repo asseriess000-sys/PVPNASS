@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/vpn/android_proxy.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
@@ -21,38 +22,42 @@ class AndroidAutomationTile extends ConsumerWidget {
     final available =
         engine is AndroidVpnEngine &&
         (int.tryParse(engine.device['sdk'] ?? '') ?? 0) >= 29;
-    return ListTile(
-      key: const Key('native-automation'),
-      title: Text(l.nativeAutomation),
-      subtitle: Text(
-        !available
-            ? l.nativeAndroid10
-            : proxyOnly
-            ? l.nativeAutomationVpnOnly
-            : l.nativeAutomationHint,
-      ),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: !available
-          ? null
-          : () async {
-              final enabled = await _call('automationState');
-              if (!context.mounted ||
-                  ModalRoute.of(context)?.isCurrent != true) {
-                return;
-              }
-              if (enabled == null) {
-                notice(
-                  context,
-                  l.nativeAutomationError,
-                  kind: NoticeKind.error,
+    return OptionHelp(
+      title: l.nativeAutomation,
+      message: l.tipAutomation,
+      child: ListTile(
+        key: const Key('native-automation'),
+        title: Text(l.nativeAutomation),
+        subtitle: Text(
+          !available
+              ? l.nativeAndroid10
+              : proxyOnly
+              ? l.nativeAutomationVpnOnly
+              : l.nativeAutomationHint,
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: !available
+            ? null
+            : () async {
+                final enabled = await _call('automationState');
+                if (!context.mounted ||
+                    ModalRoute.of(context)?.isCurrent != true) {
+                  return;
+                }
+                if (enabled == null) {
+                  notice(
+                    context,
+                    l.nativeAutomationError,
+                    kind: NoticeKind.error,
+                  );
+                  return;
+                }
+                await showDialog<void>(
+                  context: context,
+                  builder: (_) => _AutomationDialog(enabled),
                 );
-                return;
-              }
-              await showDialog<void>(
-                context: context,
-                builder: (_) => _AutomationDialog(enabled),
-              );
-            },
+              },
+      ),
     );
   }
 }
@@ -191,13 +196,18 @@ class _AutomationDialogState extends ConsumerState<_AutomationDialog> {
                 ? l.nativeAutomationHint
                 : l.nativeAutomationVpnOnly,
           ),
-          GlassSwitch(
-            key: const Key('native-automation-switch'),
-            title: Text(l.nativeAutomationAllow),
-            value: enabled,
-            onChanged: busy || (!vpn && !enabled)
-                ? null
-                : (on) => change(on ? 'automationEnable' : 'automationRevoke'),
+          OptionHelp(
+            title: l.nativeAutomationAllow,
+            message: l.tipAutomation,
+            child: GlassSwitch(
+              key: const Key('native-automation-switch'),
+              title: Text(l.nativeAutomationAllow),
+              value: enabled,
+              onChanged: busy || (!vpn && !enabled)
+                  ? null
+                  : (on) =>
+                        change(on ? 'automationEnable' : 'automationRevoke'),
+            ),
           ),
           if (copied == null && status != null) message(),
           if (enabled) ...[

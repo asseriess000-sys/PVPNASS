@@ -1,0 +1,138 @@
+{
+  "dns": {
+    "tag": "internal-dns",
+    "servers": [
+      "192.0.2.53"
+    ]
+  },
+  "outbounds": [
+    {
+      "protocol": "socks",
+      "tag": "edge",
+      "settings": {
+        "servers": [
+          {
+            "address": "192.0.2.9",
+            "port": 1080
+          }
+        ]
+      }
+    },
+    {
+      "tag": "local",
+      "protocol": "freedom"
+    },
+    {
+      "tag": "deny",
+      "protocol": "blackhole"
+    },
+    {
+      "tag": "pvpnass-dns",
+      "protocol": "dns"
+    }
+  ],
+  "observatory": {
+    "subjectSelector": [
+      "ed"
+    ],
+    "probeURL": "https://observer.invalid/health",
+    "probeInterval": "30s"
+  },
+  "routing": {
+    "domainStrategy": "AsIs",
+    "balancers": [
+      {
+        "tag": "pool",
+        "selector": [
+          "ed"
+        ],
+        "strategy": {
+          "type": "roundRobin"
+        }
+      }
+    ],
+    "rules": [
+      {
+        "inboundTag": [
+          "tun-in"
+        ],
+        "ip": [
+          "172.19.0.2/32"
+        ],
+        "port": "53",
+        "outboundTag": "pvpnass-dns"
+      },
+      {
+        "inboundTag": [
+          "internal-dns"
+        ],
+        "outboundTag": "edge"
+      },
+      {
+        "ruleTag": "alpha.invalid",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "domain": [
+          "full:alpha.invalid"
+        ],
+        "outboundTag": "local"
+      },
+      {
+        "ruleTag": "beta.invalid",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "domain": [
+          "full:beta.invalid"
+        ],
+        "outboundTag": "deny"
+      },
+      {
+        "ruleTag": "gamma.invalid",
+        "inboundTag": [
+          "tun-in"
+        ],
+        "domain": [
+          "full:gamma.invalid"
+        ],
+        "balancerTag": "pool"
+      },
+      {
+        "network": "tcp,udp",
+        "outboundTag": "deny"
+      }
+    ]
+  },
+  "inbounds": [
+    {
+      "tag": "tun-in",
+      "protocol": "tun",
+      "settings": {
+        "name": "pvpnass-tun",
+        "mtu": 1500
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls",
+          "quic"
+        ],
+        "routeOnly": true
+      }
+    }
+  ],
+  "stats": {},
+  "policy": {
+    "system": {
+      "statsInboundUplink": true,
+      "statsInboundDownlink": true
+    }
+  },
+  "log": {
+    "loglevel": "none",
+    "access": "none",
+    "error": "none"
+  }
+}

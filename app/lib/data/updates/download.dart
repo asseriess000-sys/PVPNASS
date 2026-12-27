@@ -1,14 +1,15 @@
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:pvpnass/data/updates/release_transport.dart';
 import 'package:pvpnass/data/updates/releases.dart';
-
-const int _limit = 128 * 1024 * 1024;
 
 bool trustedDownload(Uri url) =>
     url.scheme == 'https' &&
     url.port == 443 &&
     url.userInfo.isEmpty &&
+    !url.hasFragment &&
+    url.path.isNotEmpty &&
     const {
       'release-assets.githubusercontent.com',
       'objects.githubusercontent.com',
@@ -20,7 +21,7 @@ Future<int> verifyRelease(Stream<List<int>> stream, String expected) async {
       .bind(
         stream.map((chunk) {
           length += chunk.length;
-          if (length > _limit) throw const FormatException('size');
+          if (length > releaseByteLimit) throw const FormatException('size');
           return chunk;
         }),
       )
@@ -45,27 +46,29 @@ Future<void> stageRelease(
     var size = 0;
     var last = -1;
     final throttle = Stopwatch()..start();
-    final sink = file.openWrite();
+    final sink = await file.open(mode: FileMode.writeOnly);
     try {
-      await sink.addStream(
-        stream.map((chunk) {
-          size += chunk.length;
-          if (size > _limit) throw const FormatException('size');
-          if (total != null && total > 0 && onProgress != null) {
-            final percent = (size * 100 ~/ total).clamp(0, 100);
-            if (percent > last &&
-                (percent == 100 || throttle.elapsedMilliseconds >= 120)) {
-              last = percent;
-              throttle.reset();
-              onProgress(percent);
-            }
+      await for (final chunk in stream) {
+        size += chunk.length;
+        if (size > releaseByteLimit || total != null && size > total) {
+          throw const FormatException('size');
+        }
+        await sink.writeFrom(chunk);
+        if (total != null && total > 0 && onProgress != null) {
+          final percent = (size * 100 ~/ total).clamp(0, 100);
+          if (percent > last &&
+              (percent == 100 || throttle.elapsedMilliseconds >= 120)) {
+            last = percent;
+            throttle.reset();
+            onProgress(percent);
           }
-          return chunk;
-        }),
-      );
+        }
+      }
+      await sink.flush();
     } finally {
       await sink.close();
     }
+    if (total != null && size != total) throw const FormatException('size');
     await verifyRelease(file.openRead(), digest);
   } on Object {
     if (file.existsSync()) await file.delete();
@@ -77,6 +80,20 @@ bool validPackage(ReleaseAsset asset, String platform) {
   final version = asset.version.name;
   final name = asset.file;
   final tag = asset.url.pathSegments.elementAtOrNull(4);
+  if (platform.startsWith('android-') &&
+      ReleaseVersion.androidTag(tag ?? '')?.name != version) {
+    return false;
+  }
+  if (platform.isEmpty ||
+      !const {
+        'android-arm64-v8a.apk',
+        'android-armeabi-v7a.apk',
+        'android-x86_64.apk',
+        'windows-x64-setup.exe',
+        'linux-x64.deb',
+      }.contains(platform)) {
+    return false;
+  }
   return (name == 'PVPNASS-$version-$platform' ||
           platform.startsWith('android-') &&
               name == 'PVPNASS-$version-android-universal.apk') &&
@@ -90,38 +107,58 @@ bool validPackage(ReleaseAsset asset, String platform) {
 }
 
 class ReleaseDownload {
-  ReleaseDownload({this.onProgress});
+  ReleaseDownload({
+    this.onProgress,
+    String? current,
+    ReleaseTransport? transport,
+    String? platform,
+  }) : _transport = transport ?? ReleaseTransport(current ?? 'unknown'),
+       _platform = platform ?? platformAsset ?? '';
+
   final void Function(int)? onProgress;
-  final _client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
-  void close() => _client.close(force: true);
+  final ReleaseTransport _transport;
+  final String _platform;
+  bool _closed = false;
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _transport.close();
+  }
+
   Future<void> fetch(ReleaseAsset asset, File destination) async {
-    if (!validPackage(asset, platformAsset ?? '')) {
-      throw const FormatException('url');
-    }
+    if (!validPackage(asset, _platform)) throw const FormatException('url');
     var url = asset.url;
     for (var step = 0; step < 4; step++) {
-      final request = await _client.getUrl(url);
-      request.followRedirects = false;
-      final response = await request.close().timeout(
-        const Duration(seconds: 20),
-      );
-      if (response.isRedirect) {
-        final next = url.resolve(
-          response.headers.value(HttpHeaders.locationHeader) ?? '',
-        );
+      if (_closed) throw const HttpException('closed');
+      final response = await _transport.open(url);
+      if (_closed) throw const HttpException('closed');
+      if (const {301, 302, 303, 307, 308}.contains(response.status)) {
+        final location = response.headers['location'];
+        if (location == null || location.isEmpty || location.length > 16384) {
+          throw const FormatException('location');
+        }
+        final next = url.resolve(location);
         if (!trustedDownload(next)) throw const FormatException('redirect');
-        await response.drain<void>().timeout(const Duration(seconds: 10));
+        // Закрываем предыдущий ответ перед следующим шагом. Не скачиваем
+        // тело перенаправления, размер которого не связан с размером APK.
+        await response.body.take(0).drain<void>();
         url = next;
         continue;
       }
-      if (response.statusCode != 200 || response.contentLength > _limit) {
-        throw const FormatException('response');
+      if (response.status != 200) throw const HttpException('response');
+      final length = response.length;
+      final size = asset.size ?? length;
+      if (size == null ||
+          size <= 0 ||
+          size > releaseByteLimit ||
+          length != null && length != size) {
+        throw const FormatException('size');
       }
       await stageRelease(
-        response.timeout(const Duration(seconds: 25)),
+        response.body.timeout(const Duration(seconds: 25)),
         destination,
         asset.digest,
-        total: response.contentLength,
+        total: size,
         onProgress: onProgress,
       );
       return;

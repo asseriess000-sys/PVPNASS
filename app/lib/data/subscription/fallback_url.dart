@@ -1,4 +1,8 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:pvpnass/data/parsers/link_uri.dart';
+import 'package:pvpnass/data/parsers/subscription_url.dart';
 import 'package:pvpnass/data/parsers/text_codecs.dart';
 
 /// Секрет принадлежит именно этой ссылке, даже если id строки использован
@@ -15,7 +19,10 @@ abstract final class FallbackUrl {
   static String manual(Uri address) => '$_manualPrefix$address';
   static String provider(Uri address) => '$_providerPrefix$address';
   static String imported(Uri address) => '$_importPrefix$address';
-  static bool isManual(String? raw) => raw?.startsWith(_manualPrefix) ?? false;
+  static bool isManual(String? raw) =>
+      raw != null &&
+      (raw.startsWith(_manualPrefix) ||
+          raw.startsWith(ConfirmedFallback._prefix));
   static bool isImported(String? raw) =>
       raw?.startsWith(_importPrefix) ?? false;
 
@@ -118,5 +125,74 @@ abstract final class FallbackUrl {
       }
     }
     return null;
+  }
+}
+
+/// Согласие на запасной адрес другой панели хранится под тем же секретным
+/// ключом, что и обычный резерв. У старых ручных, импортированных и выданных
+/// панелью адресов такого права нет. Смена исходной ссылки отменяет согласие.
+final class ConfirmedFallback {
+  const ConfirmedFallback._(this._base, this._target);
+
+  static const _prefix = 'approved-v1:';
+  final Uri _base;
+  final Uri _target;
+  String get source => _base.authority;
+  String get destination => _target.authority;
+  Uri? forPrimary(Uri main) => main == _base ? _target : null;
+
+  static String _stamp(Uri base) =>
+      sha256.convert(utf8.encode(base.toString())).toString();
+
+  /// Записывать можно только после отдельного подтверждения двух доменов.
+  String get stored => '$_prefix${_stamp(_base)}:$_target';
+
+  static ConfirmedFallback? read(String primary, String? stored) {
+    if (stored == null || !stored.startsWith(_prefix)) return null;
+    final main = FallbackUrl._https(primary.split('#').first);
+    if (main == null) return null;
+    final prefix = '$_prefix${_stamp(main)}:';
+    if (!stored.startsWith(prefix)) return null;
+    return prepare(primary, stored.substring(prefix.length));
+  }
+
+  static final _label = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
+  static bool _domain(String host) {
+    final labels = host.split('.');
+    return host.length <= 253 &&
+        labels.length > 1 &&
+        RegExp(r'^[a-z]{2,63}$').hasMatch(labels.last) &&
+        !const {
+          'localhost',
+          'local',
+          'internal',
+          'lan',
+          'onion',
+          'home',
+          'arpa',
+          'corp',
+        }.contains(labels.last) &&
+        labels.every(
+          (label) => !label.startsWith('xn--') && _label.hasMatch(label),
+        );
+  }
+
+  static ConfirmedFallback? prepare(String primary, String candidate) {
+    final main = FallbackUrl._https(primary.split('#').first);
+    final next = FallbackUrl._https(candidate);
+    if (main == null ||
+        next == null ||
+        next.hasFragment ||
+        main.host == next.host ||
+        next.port != 443 ||
+        !_domain(main.host) ||
+        !_domain(next.host) ||
+        (next.path.isEmpty || next.path == '/') && !next.hasQuery ||
+        candidate.contains(RegExp(r'[^\x21-\x7e]')) ||
+        SubscriptionUrl.parse(candidate) != next ||
+        SubscriptionUrl.exposesCredentials(main, next)) {
+      return null;
+    }
+    return ConfirmedFallback._(main, next);
   }
 }

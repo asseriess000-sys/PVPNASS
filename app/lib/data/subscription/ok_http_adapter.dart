@@ -6,15 +6,68 @@ import 'package:flutter/services.dart';
 import 'package:pvpnass/data/subscription/subscription_client.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 
-/// Прямой GET через Android. Клиент подписок по-прежнему проверяет каждый
+/// Канал закрепляет маршрут до чтения идентификатора устройства. Для
+/// выбора режима Android достаточно origin, без пути и секрета подписки.
+final class AndroidSubscriptionRoute implements SubscriptionRoute {
+  AndroidSubscriptionRoute._(this._id, this.allowExternalFallback);
+
+  final int _id;
+  @override
+  final bool allowExternalFallback;
+
+  static const _blocked = SubscriptionFailure(
+    SubscriptionFailureCode.routeChanged,
+  );
+
+  static Future<AndroidSubscriptionRoute> acquire(
+    Uri source, {
+    required bool compatibility,
+  }) async {
+    try {
+      final raw = await OkHttpAdapter.channel.invokeMethod<Object?>('acquire', {
+        'scheme': source.scheme,
+        'host': source.host,
+        'port': source.port,
+        'compatibility': compatibility,
+      });
+      if (raw case {'id': final int id, 'path': final String path}
+          when id > 0 && const {'direct', 'loopback', 'xray'}.contains(path)) {
+        return AndroidSubscriptionRoute._(id, path == 'direct');
+      }
+    } on Object {
+      throw _blocked;
+    }
+    throw _blocked;
+  }
+
+  @override
+  HttpClientAdapter adapter(SubscriptionClientOptions options) =>
+      OkHttpAdapter(options, route: _id);
+
+  @override
+  Future<void> finish() async {
+    try {
+      final current = await OkHttpAdapter.channel.invokeMethod<bool>(
+        'finishRoute',
+        {'route': _id},
+      );
+      if (current != true) throw _blocked;
+    } on Object {
+      throw _blocked;
+    }
+  }
+}
+
+/// Один GET через Android. Клиент подписок по-прежнему проверяет каждый
 /// переход, выбирает заголовки для новой панели и ограничивает размер тела.
-final class OkHttpAdapter implements HttpClientAdapter {
-  OkHttpAdapter(this.options);
+final class OkHttpAdapter implements PublicFallbackAdapter {
+  OkHttpAdapter(this.options, {this.route});
 
   static const channel = MethodChannel('pvpnass/subscription/http');
   static const _fields = {
     'accept',
     'user-agent',
+    'if-none-match',
     'x-hwid',
     'x-device-os',
     'x-ver-os',
@@ -22,6 +75,7 @@ final class OkHttpAdapter implements HttpClientAdapter {
   };
   static int _sequence = 0;
   final int _session = ++_sequence;
+  final int? route;
   final SubscriptionClientOptions options;
   final _requests = <int, _Exchange>{};
   bool _closed = false;
@@ -57,7 +111,9 @@ final class OkHttpAdapter implements HttpClientAdapter {
       final name = entry.key.toLowerCase();
       if (!_fields.contains(name)) continue;
       final Object? value = entry.value;
-      if (value is! String || value.codeUnits.any((c) => c < 32 || c > 126)) {
+      if (value is! String ||
+          value.codeUnits.any((c) => c < 32 || c > 126) ||
+          name == 'if-none-match' && !SubscriptionClient.validTag(value)) {
         throw const SubscriptionFailure(SubscriptionFailureCode.invalidUrl);
       }
       headers[name] = value;
@@ -80,6 +136,8 @@ final class OkHttpAdapter implements HttpClientAdapter {
     try {
       final raw = await exchange.call('get', connect + receive, {
         'session': _session,
+        'route': ?route,
+        if (request.extra['publicFallback'] == true) 'publicFallback': true,
         'url': uri.removeFragment().toString(),
         'scheme': uri.scheme,
         'host': uri.host,
@@ -214,6 +272,7 @@ class _Exchange {
     } on PlatformException catch (error) {
       throw SubscriptionFailure(switch (error.code) {
         'cancelled' => SubscriptionFailureCode.cancelled,
+        'routeChanged' => SubscriptionFailureCode.routeChanged,
         'timeout' => SubscriptionFailureCode.timeout,
         'invalidUrl' => SubscriptionFailureCode.invalidUrl,
         'tooLarge' => SubscriptionFailureCode.tooLarge,

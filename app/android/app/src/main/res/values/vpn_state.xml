@@ -1,0 +1,4 @@
+<resources>
+    <string name="vpn_held">VPN traffic paused after a failure. Disconnect to release the tunnel.</string>
+    <string name="vpn_stop_uncertain">Could not confirm VPN shutdown. Open PVPNASS.</string>
+</resources>

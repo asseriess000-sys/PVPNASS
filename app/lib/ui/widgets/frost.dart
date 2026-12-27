@@ -11,21 +11,27 @@ import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 class Frost extends ConsumerWidget {
   const Frost({
     required this.child,
-    this.radius = 26,
+    this.radius = PvRadii.panel,
     this.menu = false,
+    this.card = false,
     this.row = false,
     this.flat = false,
     this.highlight = false,
     this.previewStyle,
+    this.quality,
+    this.tint,
     this.padding = EdgeInsets.zero,
     super.key,
   });
   final Widget child;
   final double radius;
   final bool menu;
+  final bool card;
   final bool row;
   final bool flat;
   final bool highlight;
+  final GlassQuality? quality;
+  final Color? tint;
 
   /// Карточки предпросмотра отражают черновик до сохранения темы.
   final Map<String, String>? previewStyle;
@@ -34,77 +40,109 @@ class Frost extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final style =
         previewStyle ?? ref.watch<Map<String, String>>(studioProvider);
-    final quality = ref.watch(glassQualityProvider);
+    final quality = this.quality ?? ref.watch(glassQualityProvider);
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final tint = colors.secondary;
-    final blur = usesGlass(style) && quality != GlassQuality.low;
+    final blur =
+        usesGlass(style) &&
+        quality != GlassQuality.low &&
+        !ref.watch(reduceTransparencyProvider);
     final opaque = !blur;
     final corner = studioRadius(style, radius);
     final r = BorderRadius.circular(corner);
     final transparency = (double.tryParse(style['transparency'] ?? '') ?? 78)
         .clamp(0, 100);
-    final opacity = opaque
-        ? 1.0
-        : menu
-        ? (1 - transparency * (dark ? .0038 : .0028))
-        : ((flat ? .17 : .07) + (100 - transparency) * .006);
-    final base = colors.surface;
-    final tone = Color.lerp(base, tint, highlight ? .16 : .035)!;
+    // У меню нет гарантированного фона. Сохраняем видимый контекст
+    // под панелью, а под текстом оставляем плотную подложку.
+    final transmission = menu
+        ? (dark ? .20 : .15)
+        : flat || row
+        ? (dark ? .47 : .39)
+        : (dark ? .62 : .51);
+    final opacity = opaque ? 1.0 : 1 - transparency * transmission / 100;
+    final base = this.tint == null || opaque
+        ? colors.surface
+        : Color.alphaBlend(this.tint!, colors.surface);
+    final tone = Color.lerp(base, tint, highlight ? .13 : .018)!;
     final matte = style['card'] == 'classic'
         ? colors.surfaceContainerHighest
         : tone;
     final top = Color.alphaBlend(
-      Colors.white.withValues(alpha: dark ? (menu ? .068 : .043) : .48),
+      Colors.white.withValues(alpha: dark ? (menu ? .047 : .033) : .42),
       tone.withValues(alpha: opacity),
     );
     final bottom = Color.alphaBlend(
       tint.withValues(alpha: highlight ? .092 : .028),
       tone.withValues(alpha: opacity * .91),
     );
+    final fill = opaque
+        ? null
+        : LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            stops: const [0, .23, .7, 1],
+            colors: [
+              top,
+              tone.withValues(alpha: opacity),
+              bottom,
+              tone.withValues(alpha: (opacity + .04).clamp(0, 1)),
+            ],
+          );
+    final content = Material(
+      type: MaterialType.transparency,
+      child: Padding(padding: padding, child: child),
+    );
+    final sigma = menu
+        ? (quality == GlassQuality.high ? PvBlur.dialog : PvBlur.dialogBalanced)
+        : (quality == GlassQuality.high ? PvBlur.card : PvBlur.cardBalanced);
+    final filter = !blur || flat || row
+        ? null
+        : ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
+    final rim = _Lip(
+      corner,
+      tint,
+      dark: dark,
+      highlight: highlight,
+      row: row,
+      opaque: opaque,
+      outline: style['card'] == 'outline',
+    );
+    if (card &&
+        !menu &&
+        filter != null &&
+        fill != null &&
+        Theme.of(context).platform == TargetPlatform.android) {
+      final cache = ref.watch(_cardSkinCache);
+      final ratio = MediaQuery.devicePixelRatioOf(context);
+      return ClipRRect(
+        borderRadius: r,
+        child: BackdropFilter.grouped(
+          filter: filter,
+          child: CustomPaint(
+            painter: _CardSkin(cache, ratio, fill, rim, foreground: false),
+            foregroundPainter: _CardSkin(
+              cache,
+              ratio,
+              fill,
+              rim,
+              foreground: true,
+            ),
+            child: content,
+          ),
+        ),
+      );
+    }
     final panel = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: r,
         color: opaque ? (highlight ? tone : matte) : null,
-        gradient: opaque
-            ? null
-            : LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                stops: const [0, .23, .7, 1],
-                colors: [
-                  top,
-                  tone.withValues(alpha: opacity),
-                  bottom,
-                  tone.withValues(alpha: (opacity + .04).clamp(0, 1)),
-                ],
-              ),
+        gradient: fill,
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: Padding(padding: padding, child: child),
-      ),
+      child: content,
     );
-    final sigma = menu
-        ? (quality == GlassQuality.high ? 19.0 : 13.0)
-        : row
-        ? 3.5
-        : quality == GlassQuality.high
-        ? 9.0
-        : 5.0;
-    final filter = !blur || flat
-        ? null
-        : ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
     return CustomPaint(
-      foregroundPainter: _Lip(
-        corner,
-        tint,
-        dark: dark,
-        highlight: highlight,
-        row: row,
-        opaque: opaque,
-        outline: style['card'] == 'outline',
-      ),
+      foregroundPainter: rim,
       child: ClipRRect(
         borderRadius: r,
         child: filter == null
@@ -115,6 +153,134 @@ class Frost extends ConsumerWidget {
       ),
     );
   }
+}
+
+final Provider<_CardSkinCache> _cardSkinCache =
+    Provider.autoDispose<_CardSkinCache>((ref) {
+      final cache = _CardSkinCache();
+      WidgetsBinding.instance.addObserver(cache);
+      ref.onDispose(() {
+        WidgetsBinding.instance.removeObserver(cache);
+        cache.clear();
+      });
+      return cache;
+    });
+
+/// Храним только рисунок стекла без текста, значков и фона под карточкой.
+/// Две половины текстуры сохраняют порядок рисования заливки и кромок.
+class _CardSkinCache with WidgetsBindingObserver {
+  ui.Image? image;
+  Size? _size;
+  double? _ratio;
+  LinearGradient? _gradient;
+  _Lip? _lip;
+
+  @override
+  void didHaveMemoryPressure() => clear();
+
+  void clear() {
+    image?.dispose();
+    image = null;
+    _size = null;
+    _ratio = null;
+    _gradient = null;
+    _lip = null;
+  }
+
+  ui.Image? resolve(
+    Size size,
+    double ratio,
+    LinearGradient gradient,
+    _Lip lip,
+  ) {
+    if (size == _size &&
+        _ratio == ratio &&
+        _gradient == gradient &&
+        _lip != null &&
+        !lip.shouldRepaint(_lip!)) {
+      return image;
+    }
+    final w = (size.width * ratio).ceil();
+    final h = (size.height * ratio).ceil();
+    // По одному рисунку на экран, не более 3 МиБ при RGBA8.
+    if (w == 0 || h == 0 || w > 4096 || h > 2048 || w * h > 393216) {
+      clear();
+      return null;
+    }
+    final recorder = ui.PictureRecorder();
+    final surface = Canvas(recorder)
+      ..save()
+      ..scale(ratio);
+    final rect = Offset.zero & size;
+    surface
+      ..drawRect(rect, Paint()..shader = gradient.createShader(rect))
+      ..restore()
+      ..translate(0, h.toDouble())
+      ..scale(ratio);
+    lip.paint(surface, size);
+    final picture = recorder.endRecording();
+    try {
+      final result = picture.toImageSync(w, h * 2);
+      image?.dispose();
+      image = result;
+      _ratio = ratio;
+      _size = size;
+      _gradient = gradient;
+      _lip = lip;
+      return result;
+    } finally {
+      picture.dispose();
+    }
+  }
+}
+
+class _CardSkin extends CustomPainter {
+  const _CardSkin(
+    this.cache,
+    this.ratio,
+    this.gradient,
+    this.rim, {
+    required this.foreground,
+  });
+  final _CardSkinCache cache;
+  final double ratio;
+  final LinearGradient gradient;
+  final _Lip rim;
+  final bool foreground;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final image = cache.resolve(size, ratio, gradient, rim);
+    final rect = Offset.zero & size;
+    if (image == null) {
+      if (foreground) {
+        rim.paint(canvas, size);
+      } else {
+        canvas.drawRect(rect, Paint()..shader = gradient.createShader(rect));
+      }
+      return;
+    }
+    final source = Rect.fromLTWH(
+      0,
+      foreground ? image.height / 2 : 0,
+      size.width * ratio,
+      size.height * ratio,
+    );
+    canvas.drawImageRect(
+      image,
+      source,
+      rect,
+      Paint()..filterQuality = FilterQuality.low,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CardSkin old) =>
+      cache != old.cache ||
+      ratio != old.ratio ||
+      gradient != old.gradient ||
+      foreground != old.foreground ||
+      rim.shouldRepaint(old.rim);
 }
 
 class _Lip extends CustomPainter {
@@ -149,8 +315,8 @@ class _Lip extends CustomPainter {
         : opaque
         ? .14
         : row
-        ? .26
-        : .42;
+        ? .19
+        : .32;
     if (opaque) {
       canvas.drawRRect(
         rect.deflate(.65),
@@ -232,20 +398,18 @@ class Reveal extends ConsumerWidget {
   final bool back;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final motion = ref.watch(optionProvider('ui.motion'));
     final animate =
-        motion.hasValue &&
-        motion.value != 'off' &&
+        ref.watch(motionAllowedProvider) &&
         !MediaQuery.disableAnimationsOf(context);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: animate ? 0.0 : 1.0, end: 1),
-      duration: animate ? const Duration(milliseconds: 330) : Duration.zero,
+      duration: animate ? PvDurations.fast : Duration.zero,
       curve: Curves.easeOutCubic,
       builder: (_, v, item) => Opacity(
         opacity: v,
         child: Transform.translate(
-          offset: Offset((1 - v) * (back ? -14 : 22), (1 - v) * 6),
-          child: Transform.scale(scale: .976 + .024 * v, child: item),
+          offset: Offset((1 - v) * (back ? -8 : 12), (1 - v) * 4),
+          child: Transform.scale(scale: .988 + .012 * v, child: item),
         ),
       ),
       child: child,
@@ -284,7 +448,7 @@ class _PressFeedbackState extends ConsumerState<PressFeedback> {
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(optionProvider('ui.motion')).value == 'off' ||
+    if (!ref.watch(motionAllowedProvider) ||
         MediaQuery.disableAnimationsOf(context)) {
       return widget.child;
     }
@@ -293,9 +457,9 @@ class _PressFeedbackState extends ConsumerState<PressFeedback> {
       onPointerCancel: (_) => change(false),
       onPointerUp: (_) => change(false),
       child: AnimatedScale(
-        scale: pressing ? .934 : 1,
-        duration: Duration(milliseconds: pressing ? 96 : 318),
-        curve: pressing ? Curves.easeOutQuad : Curves.easeOutBack,
+        scale: pressing ? .96 : 1,
+        duration: pressing ? PvDurations.press : PvDurations.fast,
+        curve: pressing ? Curves.easeOutQuad : Curves.easeOutCubic,
         child: widget.child,
       ),
     );
@@ -358,7 +522,7 @@ class GlassHeader extends StatelessWidget {
             title,
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w600, letterSpacing: .84),
+                ?.copyWith(fontWeight: FontWeight.w600, letterSpacing: -.24),
           ),
         ),
       ),

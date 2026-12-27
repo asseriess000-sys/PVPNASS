@@ -13,7 +13,7 @@ const studioCycleKey = 'ui.themeCycle';
 final Provider<bool> daylightProvider = Provider.autoDispose<bool>((ref) {
   final now = DateTime.now();
   final schedule = readSchedule(
-    ref.watch(optionProvider('ui.daySchedule')).value,
+    ref.watch(appearanceValueProvider('ui.daySchedule')),
   );
   final timer = Timer(Duration(seconds: 60 - now.second), ref.invalidateSelf);
   final life = AppLifecycleListener(onResume: ref.invalidateSelf);

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/app/app_updates.dart';
 import 'package:pvpnass/app/router.dart';
+import 'package:pvpnass/app/routing_refresh.dart';
 import 'package:pvpnass/app/subscription_refresh.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/domain/settings/app_preferences.dart';
@@ -14,6 +15,7 @@ import 'package:pvpnass/ui/theme/app_theme.dart';
 import 'package:pvpnass/ui/theme/appearance_cycle.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:pvpnass/ui/widgets/ambient_clock.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 
 /// Корневой виджет: тема, язык и навигация.
@@ -57,18 +59,20 @@ class _PvpnassAppState extends ConsumerState<PvpnassApp>
     if (widget.autoRefresh) {
       ref
         ..watch(subscriptionRefreshProvider)
+        ..watch(routingRefreshProvider)
         ..watch(updateScheduleProvider);
     }
     final prefs = ref.watch(appPreferencesProvider);
     final style = ref.watch(studioProvider);
     final size =
-        int.tryParse(ref.watch(optionProvider('ui.font')).value ?? '') ?? 100;
+        int.tryParse(ref.watch(appearanceValueProvider('ui.font')) ?? '') ??
+        100;
     final code = prefs.language.languageCode;
     // Учитываем обе настройки даже в диалогах и второстепенных экранах,
     // которые получают информацию о движении только из MediaQuery.
     final reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||
-        ref.watch(optionProvider('ui.motion')).value == 'off';
+        ref.watch(appearanceValueProvider('ui.motion')) == 'off';
 
     return MaterialApp.router(
       routerConfig: _router,
@@ -95,14 +99,24 @@ class _PvpnassAppState extends ConsumerState<PvpnassApp>
                         100,
                   ),
           ),
-          child: TooltipVisibility(visible: false, child: child!),
+          child: DecorationActivity(
+            child: TooltipVisibility(
+              visible: switch (Theme.of(context).platform) {
+                TargetPlatform.linux ||
+                TargetPlatform.windows ||
+                TargetPlatform.macOS => true,
+                _ => false,
+              },
+              child: child!,
+            ),
+          ),
         ),
       ),
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       theme: AppTheme.light(style),
       darkTheme: AppTheme.dark(
-        ref.watch(optionProvider('ui.amoled')).value == 'on'
+        ref.watch(appearanceValueProvider('ui.amoled')) == 'on'
             ? {...style, 'black': 'on'}
             : style,
       ),

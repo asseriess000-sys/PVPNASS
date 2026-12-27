@@ -1,15 +1,27 @@
-import 'dart:typed_data';
+import 'dart:async';
+import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/app/routing_refresh.dart';
 import 'package:pvpnass/core/di/providers.dart';
+import 'package:pvpnass/data/files/android_documents.dart';
+import 'package:pvpnass/data/settings/android_app_list.dart';
+import 'package:pvpnass/data/settings/routing_source.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
+import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/glow_background.dart';
+import 'package:pvpnass/ui/widgets/surface_dialog.dart';
+
+part 'android_app_import.dart';
 
 Map<String, String> _labels(AppLocalizations l) => {
   'all': l.androidAll,
@@ -30,27 +42,31 @@ class AndroidApps extends ConsumerWidget {
         .where((id) => id.isNotEmpty)
         .toSet();
     final ready = mode.hasValue && ids.hasValue;
-    return ListTile(
-      leading: const Icon(Icons.apps),
-      title: Text(l.androidApps),
-      subtitle: mode.hasError || ids.hasError
-          ? Text(l.storageFailed)
-          : !ready
-          ? const LinearProgressIndicator()
-          : Text(
-              [
-                _labels(l)[current] ?? l.invalidSetting,
-                if (current != 'all') chosen.length.toString(),
-              ].join(' · '),
-            ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: !ready
-          ? null
-          : () => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => _Picker(mode: current, chosen: chosen),
+    return OptionHelp(
+      title: l.androidApps,
+      message: l.tipAndroidApps,
+      child: ListTile(
+        leading: const Icon(Icons.apps),
+        title: Text(l.androidApps),
+        subtitle: mode.hasError || ids.hasError
+            ? Text(l.storageFailed)
+            : !ready
+            ? const LinearProgressIndicator()
+            : Text(
+                [
+                  _labels(l)[current] ?? l.invalidSetting,
+                  if (current != 'all') chosen.length.toString(),
+                ].join(' · '),
               ),
-            ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: !ready
+            ? null
+            : () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => _Picker(mode: current, chosen: chosen),
+                ),
+              ),
+      ),
     );
   }
 }
@@ -93,6 +109,7 @@ class _PickerState extends ConsumerState<_Picker> {
   late final Set<String> selected = Set.of(widget.chosen);
   bool system = false;
   bool saving = false;
+  bool imported = false;
   final search = TextEditingController();
   // Для режима «Все» Android не нужно читать и сжимать сотни значков.
   late Future<List<_App>> apps = _installedApps();
@@ -101,6 +118,27 @@ class _PickerState extends ConsumerState<_Picker> {
   void dispose() {
     search.dispose();
     super.dispose();
+  }
+
+  Future<void> importList(List<_App> available) async {
+    if (saving || (mode != 'allow' && mode != 'deny')) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final chosen = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => _AppImport(
+        mode: mode,
+        all: available,
+        chosen: Set.unmodifiable(selected),
+      ),
+    );
+    if (!mounted || chosen == null) return;
+    setState(() {
+      imported = true;
+      selected
+        ..clear()
+        ..addAll(chosen);
+      search.clear();
+    });
   }
 
   Future<void> save() async {
@@ -112,9 +150,29 @@ class _PickerState extends ConsumerState<_Picker> {
     final db = ref.read(appDatabaseProvider);
     setState(() => saving = true);
     try {
-      // Плитка не должна незаметно запустить старый список исключений.
-      await AndroidVpnEngine.channel.invokeMethod<void>('clearProfile');
+      if (imported && mode != 'all') {
+        final actual = await _installedApps();
+        if (!mounted) return;
+        if (!actual.map((item) => item.id).toSet().containsAll(selected)) {
+          setState(() {
+            apps = Future.value(actual);
+            saving = false;
+          });
+          return;
+        }
+      }
       await db.transaction(() async {
+        final previous = (await db.settingsDao.get('android.apps') ?? '')
+            .split('\n')
+            .where((id) => id.isNotEmpty)
+            .toSet();
+        if ((await db.settingsDao.get('android.mode') ?? 'all') !=
+                widget.mode ||
+            !setEquals(previous, widget.chosen)) {
+          throw const FormatException();
+        }
+        // Плитка не должна незаметно запустить старый список исключений.
+        await AndroidVpnEngine.channel.invokeMethod<void>('clearProfile');
         await db.settingsDao.put('android.mode', mode);
         await db.settingsDao.put('android.apps', selected.join('\n'));
       });
@@ -204,6 +262,23 @@ class _PickerState extends ConsumerState<_Picker> {
     );
     final controls = Column(
       children: [
+        Row(
+          children: [
+            Expanded(
+              child: OptionHelpLabel(
+                title: l.androidApps,
+                message: l.tipAndroidAppsMode,
+              ),
+            ),
+            if (filter && !loading && !failed)
+              IconButton(
+                key: const Key('app-list-open'),
+                tooltip: l.androidListImport,
+                onPressed: canSave ? () => importList(all) : null,
+                icon: const Icon(Icons.playlist_add),
+              ),
+          ],
+        ),
         Wrap(
           alignment: WrapAlignment.center,
           spacing: PvSpace.sm,
@@ -223,6 +298,8 @@ class _PickerState extends ConsumerState<_Picker> {
           ],
         ),
         const SizedBox(height: PvSpace.sm),
+        if (imported && filter)
+          Text(mode == 'allow' ? l.androidListAllow : l.androidListDeny),
         if (saving || loading) const LinearProgressIndicator(),
         if (!filter)
           Text(l.networkPrefsHint, textAlign: TextAlign.center)
@@ -259,10 +336,14 @@ class _PickerState extends ConsumerState<_Picker> {
             ),
             onChanged: (_) => setState(() {}),
           ),
-          GlassSwitch(
-            title: Text(l.androidSystem),
-            value: system,
-            onChanged: saving ? null : (v) => setState(() => system = v),
+          OptionHelp(
+            title: l.androidSystem,
+            message: l.tipAndroidSystem,
+            child: GlassSwitch(
+              title: Text(l.androidSystem),
+              value: system,
+              onChanged: saving ? null : (v) => setState(() => system = v),
+            ),
           ),
           if (visible.isEmpty)
             Text(l.androidAppsNoMatches, textAlign: TextAlign.center),

@@ -11,6 +11,7 @@ import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/common/failure_text.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/subscriptions/provider_options_screen.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
@@ -30,21 +31,25 @@ class SubscriptionScheduleTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return ListTile(
-      key: const Key('subscription-schedule'),
-      enabled: enabled,
-      leading: const Icon(Icons.schedule_rounded),
-      title: Text(l.scheduleTitle),
-      subtitle: Text(l.scheduleHint),
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: !enabled
-          ? null
-          : () => Navigator.push<void>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => SubscriptionScheduleScreen(initial: initial),
+    return OptionHelp(
+      title: l.scheduleTitle,
+      message: l.tipSchedule,
+      child: ListTile(
+        key: const Key('subscription-schedule'),
+        enabled: enabled,
+        leading: const Icon(Icons.schedule_rounded),
+        title: Text(l.scheduleTitle),
+        subtitle: Text(l.scheduleHint),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: !enabled
+            ? null
+            : () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SubscriptionScheduleScreen(initial: initial),
+                ),
               ),
-            ),
+      ),
     );
   }
 }
@@ -305,25 +310,33 @@ class _SubscriptionScheduleState
         children: [
           Text(l.scheduleHint, style: theme.textTheme.bodyMedium),
           if (android) ...[
-            SwitchListTile(
-              key: const Key('schedule-background'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(l.scheduleBackground),
-              value: background,
-              onChanged: busy
-                  ? null
-                  : (v) => preference(SubscriptionSchedule.background, v),
+            OptionHelp(
+              title: l.scheduleBackground,
+              message: l.tipRefreshBackground,
+              child: SwitchListTile(
+                key: const Key('schedule-background'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(l.scheduleBackground),
+                value: background,
+                onChanged: busy
+                    ? null
+                    : (v) => preference(SubscriptionSchedule.background, v),
+              ),
             ),
             Text(l.scheduleBackgroundHint, style: theme.textTheme.bodySmall),
             if (background) ...[
-              SwitchListTile(
-                key: const Key('schedule-unmetered'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(l.scheduleUnmetered),
-                value: values[SubscriptionSchedule.unmetered] == 'on',
-                onChanged: busy
-                    ? null
-                    : (v) => preference(SubscriptionSchedule.unmetered, v),
+              OptionHelp(
+                title: l.scheduleUnmetered,
+                message: l.scheduleUnmeteredHint,
+                child: SwitchListTile(
+                  key: const Key('schedule-unmetered'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.scheduleUnmetered),
+                  value: values[SubscriptionSchedule.unmetered] == 'on',
+                  onChanged: busy
+                      ? null
+                      : (v) => preference(SubscriptionSchedule.unmetered, v),
+                ),
               ),
               Text(l.scheduleUnmeteredHint, style: theme.textTheme.bodySmall),
             ],

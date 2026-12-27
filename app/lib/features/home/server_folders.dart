@@ -7,6 +7,7 @@ import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/domain/settings/server_sort.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/node_details.dart';
 import 'package:pvpnass/features/home/server_groups.dart';
 import 'package:pvpnass/features/home/server_name.dart';
@@ -385,10 +386,11 @@ Future<ListOptions?> listOptions(
         order[a] = order[b];
         order[b] = old;
       });
-      Widget caption(String text) => Padding(
-        padding: const EdgeInsets.only(top: 18, bottom: 8),
-        child: Text(
-          text,
+      Widget caption(String text, String help) => Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 4),
+        child: OptionHelpLabel(
+          title: text,
+          message: help,
           style: theme.textTheme.labelMedium?.copyWith(
             letterSpacing: .6,
             color: colors.onSurfaceVariant,
@@ -426,19 +428,23 @@ Future<ListOptions?> listOptions(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (filter != null)
-                      ListTile(
-                        key: const Key('servers-network-filter'),
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          Icons.filter_alt_outlined,
-                          color: colors.secondary,
+                      OptionHelp(
+                        title: filter.title,
+                        message: l.tipFilter,
+                        child: ListTile(
+                          key: const Key('servers-network-filter'),
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            Icons.filter_alt_outlined,
+                            color: colors.secondary,
+                          ),
+                          title: Text(filter.title),
+                          subtitle: Text(filter.hint),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            filter.run();
+                          },
                         ),
-                        title: Text(filter.title),
-                        subtitle: Text(filter.hint),
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          filter.run();
-                        },
                       ),
                     if (automatic != null)
                       ListTile(
@@ -455,7 +461,7 @@ Future<ListOptions?> listOptions(
                           automatic.run();
                         },
                       ),
-                    caption(l.listDensity),
+                    caption(l.listDensity, l.tipDensity),
                     LayoutBuilder(
                       builder: (ctx, box) {
                         final columns =
@@ -538,7 +544,7 @@ Future<ListOptions?> listOptions(
                         );
                       },
                     ),
-                    caption(l.folderVisibility),
+                    caption(l.folderVisibility, l.tipFolders),
                     Wrap(
                       spacing: 7,
                       runSpacing: 4,
@@ -630,6 +636,7 @@ Future<ListOptions?> listOptions(
                       subscriptionName == null
                           ? l.sortTooltip
                           : l.sortForSubscription(subscriptionName),
+                      l.tipSort,
                     ),
                     for (final (index, choice) in choices.indexed) ...[
                       if (index > 0) const Divider(height: 1),

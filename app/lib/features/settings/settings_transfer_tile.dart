@@ -9,6 +9,7 @@ import 'package:pvpnass/data/files/android_documents.dart';
 import 'package:pvpnass/data/settings/probe_settings.dart';
 import 'package:pvpnass/data/settings/settings_transfer.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/settings/backup_tile.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -146,7 +147,11 @@ class _SettingsTransferState extends ConsumerState<SettingsTransferTile> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l.prefsTransfer, style: Theme.of(context).textTheme.titleMedium),
+          OptionHelpLabel(
+            title: l.prefsTransfer,
+            message: l.tipPreferences,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 4),
           Text(l.prefsScope, style: Theme.of(context).textTheme.bodySmall),
           Wrap(

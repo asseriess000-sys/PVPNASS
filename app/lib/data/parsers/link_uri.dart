@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:pvpnass/data/parsers/text_codecs.dart';
 
 /// Ссылка, разрезанная на части: `scheme://userinfo@host:port/path?query#name`.
@@ -16,6 +18,8 @@ class LinkUri {
     required this.query,
     required this.name,
   });
+
+  static final _portInPath = RegExp(r':\d+/');
 
   /// Разобрать ссылку. Возвращает null, если нет `://`.
   static LinkUri? tryParse(String link) {
@@ -38,6 +42,11 @@ class LinkUri {
     final queryAt = rest.indexOf('?');
     final at = rest.lastIndexOf('@', queryAt < 0 ? rest.length : queryAt);
     final rawUserInfo = at >= 0 ? rest.substring(0, at) : null;
+    // У base64-логина бывает '/', но нет ':'. У пути после порта
+    // может быть '@', такой путь не должен стать адресом другого сервера.
+    if (rawUserInfo != null && _portInPath.hasMatch(rawUserInfo)) {
+      return null;
+    }
     final afterUser = at + 1;
 
     // 3. Параметры после '?', путь — после первого '/' за userinfo.
@@ -62,6 +71,10 @@ class LinkUri {
       final close = hostPort.indexOf(']');
       if (close < 0) return null;
       host = hostPort.substring(1, close);
+      if (host.contains('%') ||
+          InternetAddress.tryParse(host)?.type != InternetAddressType.IPv6) {
+        return null;
+      }
       final tail = hostPort.substring(close + 1);
       if (tail.isNotEmpty && !tail.startsWith(':')) return null;
       if (tail.startsWith(':')) rawPort = tail.substring(1);
@@ -79,8 +92,8 @@ class LinkUri {
     return LinkUri._(
       scheme: scheme,
       rawUserInfo: rawUserInfo,
-      host: TextCodecs.percentDecode(host).trim(),
-      rawPort: rawPort?.trim(),
+      host: TextCodecs.percentDecode(host),
+      rawPort: rawPort,
       path: TextCodecs.percentDecode(path),
       query: QueryParams.parse(queryString),
       name: name,
@@ -106,8 +119,14 @@ class LinkUri {
   int? get port => parsePort(rawPort);
 
   static int? parsePort(String? raw) {
-    final p = int.tryParse(raw ?? '');
-    return p != null && p > 0 && p < 65536 ? p : null;
+    if (raw == null || raw.isEmpty || raw.length > 5) return null;
+    var port = 0;
+    for (var i = 0; i < raw.length; i++) {
+      final digit = raw.codeUnitAt(i) - 48;
+      if (digit < 0 || digit > 9) return null;
+      port = port * 10 + digit;
+    }
+    return port > 0 && port < 65536 ? port : null;
   }
 }
 
@@ -115,10 +134,12 @@ class LinkUri {
 /// `allowinsecure` встречаются оба), запоминаем, что прочитали —
 /// всё непрочитанное уходит в «неизвестные параметры» и не теряется.
 class QueryParams {
-  QueryParams._(this._pairs);
+  const QueryParams._(this._pairs, this._values, this._consumed);
 
   factory QueryParams.parse(String query) {
+    if (query.isEmpty) return const QueryParams._([], {}, {});
     final pairs = <MapEntry<String, String>>[];
+    final values = <String, List<String>>{};
     for (final part in query.split('&')) {
       if (part.isEmpty) continue;
       final eq = part.indexOf('=');
@@ -128,39 +149,53 @@ class QueryParams {
       final value = eq < 0
           ? ''
           : TextCodecs.percentDecode(part.substring(eq + 1));
-      if (key.isNotEmpty) pairs.add(MapEntry(key, value));
+      if (key.isNotEmpty) {
+        pairs.add(MapEntry(key, value));
+        (values[key.toLowerCase()] ??= []).add(value);
+      }
     }
-    return QueryParams._(pairs);
+    return QueryParams._(pairs, values, {});
   }
 
+  // Одно построение индекса вместо обхода всего query для каждого поля.
+  // Исходный регистр и порядок непрочитанных параметров храним отдельно.
   final List<MapEntry<String, String>> _pairs;
-  final Set<String> _consumed = {};
+  final Map<String, List<String>> _values;
+  final Set<String> _consumed;
+  bool get isEmpty => _pairs.isEmpty;
 
   /// Для структурированных параметров важны и повторы, и пустые значения.
   /// Выбор первой непустой строки скрыл бы неоднозначный набор заголовков.
   List<String> takeAll(String key) {
     final lower = key.toLowerCase();
+    final values = _values[lower];
+    if (values == null) return const [];
     _consumed.add(lower);
-    return [
-      for (final item in _pairs)
-        if (item.key.toLowerCase() == lower) item.value,
-    ];
+    return List.of(values);
   }
 
-  /// Значение параметра (первое непустое из синонимов) или null.
+  /// Одно значение независимо от регистра и синонима. Два разных
+  /// назначения одного параметра неоднозначны даже при разном написании.
   String? get(String key, [List<String> aliases = const []]) {
-    for (final k in [key, ...aliases]) {
-      final lower = k.toLowerCase();
-      for (final p in _pairs) {
-        if (p.key.toLowerCase() == lower) {
-          _consumed.add(lower);
-          final v = p.value.trim();
-          if (v.isNotEmpty) return v;
+    if (isEmpty) return null;
+    String? result;
+    for (var i = 0; i <= aliases.length; i++) {
+      final lower = (i == 0 ? key : aliases[i - 1]).toLowerCase();
+      final matches = _values[lower];
+      if (matches == null) continue;
+      _consumed.add(lower);
+      for (final raw in matches) {
+        final value = raw.trim();
+        if (_controls.hasMatch(raw) || result != null && result != value) {
+          throw const FormatException();
         }
+        result = value;
       }
     }
-    return null;
+    return result == '' ? null : result;
   }
+
+  static final _controls = RegExp(r'[\x00-\x1f\x7f]');
 
   bool flag(String key, [List<String> aliases = const []]) {
     final v = get(key, aliases)?.toLowerCase();
@@ -169,15 +204,22 @@ class QueryParams {
 
   int? integer(String key) => int.tryParse(get(key) ?? '');
 
-  List<String> list(String key) => (get(key) ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .where((s) => s.isNotEmpty)
-      .toList();
+  List<String> list(String key) {
+    final values = takeAll(key);
+    if (values.isEmpty) return const [];
+    if (values.any(_controls.hasMatch)) throw const FormatException();
+    return values
+        .expand((value) => value.split(','))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
 
   /// Параметры, которые никто не прочитал (сохраняем как «неизвестные»).
-  Map<String, String> get unconsumed => {
-    for (final p in _pairs)
-      if (!_consumed.contains(p.key.toLowerCase())) p.key: p.value,
-  };
+  Map<String, String> get unconsumed => _values.length == _consumed.length
+      ? const {}
+      : {
+          for (final p in _pairs)
+            if (!_consumed.contains(p.key.toLowerCase())) p.key: p.value,
+        };
 }

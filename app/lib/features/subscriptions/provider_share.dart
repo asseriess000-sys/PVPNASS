@@ -10,6 +10,7 @@ import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/import/qr_image.dart';
 import 'package:pvpnass/features/sharing/pair_dialog.dart';
+import 'package:pvpnass/features/sharing/profile_file_dialog.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/private_display.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
@@ -28,6 +29,8 @@ class SubscriptionShare {
   bool get available =>
       Platform.isAndroid ||
       Platform.isWindows && supportedWindows(Platform.operatingSystemVersion);
+
+  bool get canSaveProfiles => Platform.isAndroid;
 
   Future<void> share(String link) async {
     if (!available) throw UnsupportedError('share');
@@ -59,7 +62,9 @@ class SubscriptionShare {
   }
 }
 
-enum _ShareAction { qr, send, view, pair }
+enum _ShareAction { qr, send, view, pair, profiles }
+
+enum _PrivateAction { revealOnce, profiles }
 
 /// URL извлекаем из хранилища только после отдельного явного выбора.
 /// Передача не затрагивает буфер обмена. Копирование — отдельное действие.
@@ -83,27 +88,45 @@ Future<void> shareSubscription(
   }
   if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) return;
   if (hidden) {
-    final accepted = await showDialog<bool>(
+    final accepted = await showDialog<_PrivateAction>(
       context: context,
       builder: (ctx) => SurfaceAlert(
         title: Text(l.providerPrivateTitle),
-        content: Text(l.providerPrivateBody),
+        content: sharing.canSaveProfiles
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(l.providerPrivateBody),
+                  const SizedBox(height: 12),
+                  _ProfileFileOption(
+                    onTap: () => Navigator.pop(ctx, _PrivateAction.profiles),
+                  ),
+                ],
+              )
+            : Text(l.providerPrivateBody),
         actions: [
           TextButton(
             key: const Key('provider-private-cancel'),
             autofocus: true,
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx),
             child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
           ),
           FilledButton(
             key: const Key('provider-private-once'),
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => Navigator.pop(ctx, _PrivateAction.revealOnce),
             child: Text(l.providerPrivateOnce),
           ),
         ],
       ),
     );
-    if (accepted != true || !context.mounted) return;
+    if (accepted == null || !context.mounted) return;
+    // У сохранения серверов нет разрешения показать, скопировать
+    // или передать сам URL. Сразу выходим из ветки раскрытия ссылки.
+    if (accepted == _PrivateAction.profiles) {
+      await saveProfileFile(context, source);
+      return;
+    }
   }
   final action = await showDialog<_ShareAction>(
     context: context,
@@ -120,6 +143,12 @@ Future<void> shareSubscription(
           const SizedBox(height: 8),
           Text(l.providerOptionsSharePrivacy),
           const SizedBox(height: 14),
+          if (sharing.canSaveProfiles && !hidden) ...[
+            _ProfileFileOption(
+              onTap: () => Navigator.pop(ctx, _ShareAction.profiles),
+            ),
+            const Divider(),
+          ],
           ListTile(
             key: const Key('provider-share-view'),
             contentPadding: EdgeInsets.zero,
@@ -171,6 +200,10 @@ Future<void> shareSubscription(
     ),
   );
   if (action == null || !context.mounted) return;
+  if (action == _ShareAction.profiles) {
+    await saveProfileFile(context, source);
+    return;
+  }
   if (action == _ShareAction.pair) {
     await sendToReceiver(
       context,
@@ -232,15 +265,7 @@ Future<void> shareSubscription(
       bytes.fillRange(0, bytes.length, 0);
       return;
     }
-    var displayed = false;
-    await showPrivateDialog<void>(
-      context: context,
-      builder: (_) {
-        displayed = true;
-        return _SubscriptionQr(bytes);
-      },
-    );
-    if (!displayed) bytes.fillRange(0, bytes.length, 0);
+    await showPrivateQr(context, bytes);
   } on Object {
     if (context.mounted) {
       notice(context, switch (action) {
@@ -248,8 +273,43 @@ Future<void> shareSubscription(
         _ShareAction.qr => l.providerOptionsShareQrFailed,
         _ShareAction.view => l.providerOptionsShareNoUrl,
         _ShareAction.pair => l.pairFailed,
+        _ShareAction.profiles => l.profileFileBlocked,
       }, kind: NoticeKind.error);
     }
+  }
+}
+
+class _ProfileFileOption extends StatelessWidget {
+  const _ProfileFileOption({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return ListTile(
+      key: const Key('provider-share-profiles'),
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.lock_outline_rounded),
+      title: Text(l.profileFileAction),
+      subtitle: Text(l.profileFileHint),
+      onTap: onTap,
+    );
+  }
+}
+
+/// Для QR подписки и сервера применяем одинаковое время жизни и очистку.
+Future<void> showPrivateQr(BuildContext context, Uint8List bytes) async {
+  var displayed = false;
+  try {
+    await showPrivateDialog<void>(
+      context: context,
+      builder: (_) {
+        displayed = true;
+        return _SubscriptionQr(bytes);
+      },
+    );
+  } finally {
+    if (!displayed) bytes.fillRange(0, bytes.length, 0);
   }
 }
 

@@ -1,37 +1,56 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:pvpnass/data/parsers/text_codecs.dart';
+import 'package:pvpnass/data/settings/provider_defaults.dart';
+import 'package:pvpnass/data/settings/routing_source.dart';
 import 'package:pvpnass/data/subscription/fallback_url.dart';
 import 'package:pvpnass/domain/settings/server_sort.dart';
+
+part 'provider_history.dart';
+part 'provider_notices.dart';
 
 /// В открытой строке подписки нужны только признаки доступных кнопок.
 /// Сами данные, включая адреса из исходных правил, остаются в SecureStore.
 final class ProviderExtras {
   const ProviderExtras._({
     this.recommended,
+    this.defaults,
     this.expiryNotice,
+    this.notice,
+    this.expiryBanner,
     this.description,
     this.email,
     this.announcement,
     this.routes = const [],
+    this.issuer,
     this.skippedRoutes = false,
   });
 
   factory ProviderExtras.parse({
     ServerSort? recommended,
+    ProviderDefaults? defaults,
     String? expiryNotice,
+    ProviderNotice? notice,
+    ProviderNotice? expiryBanner,
     String? description,
     String? email,
     String? announcement,
     Iterable<String> routing = const [],
+    Set<String> routingHeaders = const {},
     Iterable<Uri> privateUrls = const [],
     bool skipped = false,
   }) {
     final routes = <String>{};
+    String? issuer;
     var bytes = 0;
     var omitted = skipped;
     for (final raw in routing) {
-      final normalized = _inline(raw);
+      var normalized = _inline(raw);
+      if (normalized == null && routingHeaders.contains(raw)) {
+        normalized = _remote(raw, privateUrls);
+        if (normalized != null) issuer = privateUrls.first.origin;
+      }
       if (normalized == null) {
         omitted = true;
         continue;
@@ -46,13 +65,15 @@ final class ProviderExtras {
     }
     return ProviderExtras._(
       recommended: recommended,
-      expiryNotice: expiryNotice == null || expiryNotice.length > 512
-          ? null
-          : _publicText(expiryNotice),
+      defaults: defaults,
+      notice: notice,
+      expiryBanner: expiryBanner,
+      expiryNotice: ProviderNotice._text(expiryNotice, 512),
       description: _publicText(description),
       email: _email(email),
       announcement: _announcement(announcement, privateUrls),
       routes: List.unmodifiable(routes),
+      issuer: issuer,
       skippedRoutes: omitted,
     );
   }
@@ -61,48 +82,59 @@ final class ProviderExtras {
   static const prefix = 'pvpnass.provider-extra.';
   static String key(String urlSecretKey) => '$prefix$urlSecretKey';
 
-  // Эти две открытые подсказки не требуют чтения SecureStore для списка.
-  // Ссылки, кнопки, цвета и команды из баннера никогда не используем.
+  // Эти открытые подсказки не требуют чтения SecureStore для списка.
   final ServerSort? recommended;
+  final ProviderDefaults? defaults;
   final String? expiryNotice;
+  final ProviderNotice? notice;
+  final ProviderNotice? expiryBanner;
   final String? description;
   final String? email;
   final Uri? announcement;
   final List<String> routes;
+  final String? issuer;
   final bool skippedRoutes;
 
   bool get hasInfo =>
       description != null || email != null || announcement != null;
+  bool get hasBanner => notice != null || expiryBanner != null;
 
   String? get hint {
     final actions = [
       if (routes.isNotEmpty) 'r',
       if (skippedRoutes) 's',
       if (hasInfo) 'i',
+      if (hasBanner) 'b',
     ].join();
     return actions.isEmpty ? null : 'provider1:$actions';
   }
 
   /// Старые версии сохраняли произвольное значение routing. Оно не даёт
   /// разрешения на импорт и не попадает ни в текст, ни в исходник действия.
-  static ({bool info, bool routing, bool skipped}) actions(String? hint) {
-    final value = hint != null && RegExp(r'^provider1:r?s?i?$').hasMatch(hint)
+  static ({bool info, bool routing, bool skipped, bool banner}) actions(
+    String? hint,
+  ) {
+    final value = hint != null && RegExp(r'^provider1:r?s?i?b?$').hasMatch(hint)
         ? hint.substring('provider1:'.length)
         : '';
     return (
       info: value.contains('i'),
       routing: value.contains('r'),
       skipped: value.contains('s'),
+      banner: value.contains('b'),
     );
   }
 
-  String? encode() => !hasInfo && routes.isEmpty
+  String? encode() => !hasInfo && !hasBanner && routes.isEmpty
       ? null
       : jsonEncode({
           if (description != null) 'description': description,
           if (email != null) 'email': email,
           if (announcement != null) 'announcement': announcement.toString(),
+          if (notice != null) 'notice': notice!._json(),
+          if (expiryBanner != null) 'expiryBanner': expiryBanner!._json(),
           if (routes.isNotEmpty) 'routes': routes,
+          if (issuer != null) 'issuer': issuer,
           if (skippedRoutes) 'skipped': true,
         });
 
@@ -112,11 +144,24 @@ final class ProviderExtras {
       final item = jsonDecode(value) as Map<String, Object?>;
       final routes = (item['routes'] as List<Object?>? ?? const [])
           .cast<String>();
+      final issuer = item['issuer'] as String?;
+      final origin = issuer == null ? null : Uri.parse(issuer);
+      if (origin != null &&
+          (!RoutingSource.allowsSite(origin) || issuer != origin.origin)) {
+        return null;
+      }
       final result = ProviderExtras.parse(
         description: item['description'] as String?,
         email: item['email'] as String?,
         announcement: item['announcement'] as String?,
+        notice: ProviderNotice._restore(item['notice']),
+        expiryBanner: ProviderNotice._restore(
+          item['expiryBanner'],
+          expiry: true,
+        ),
         routing: routes,
+        routingHeaders: origin == null ? const {} : routes.toSet(),
+        privateUrls: [?origin],
         skipped: item['skipped'] == true,
       );
       return result.hint == hint ? result : null;
@@ -139,6 +184,48 @@ final class ProviderExtras {
 
   static bool isRoutingLine(String line) => _command.hasMatch(line);
 
+  // Только предложение из HTTP-заголовка исходной HTTPS-подписки.
+  // На этом этапе нет DNS, запроса файла или разрешения на обновления.
+  static String? _remote(String raw, Iterable<Uri> privateUrls) {
+    final primary = privateUrls.firstOrNull;
+    if (primary == null || !RoutingSource.allowsSite(primary)) return null;
+    final source = RoutingSource.parse(raw);
+    if (source == null) return null;
+    final target = source.uri;
+    if (target.origin != primary.origin &&
+        !(target.host == 'raw.githubusercontent.com' &&
+            target.pathSegments.length >= 4)) {
+      return null;
+    }
+    // У файла уже исключены параметры запроса, userinfo и фрагмент.
+    // Не переносим личный адрес и его идентификатор даже в путь файла.
+    try {
+      for (final url in privateUrls) {
+        if (url.toString().length > 4096 ||
+            url.host == target.host && url.path == target.path) {
+          return null;
+        }
+        final pieces = [
+          ...url.pathSegments,
+          ...url.queryParametersAll.values.expand((values) => values),
+        ];
+        for (final piece in pieces) {
+          if (piece.isEmpty) continue;
+          if (target.pathSegments.contains(piece) ||
+              target.pathSegments.last.split('.').first == piece ||
+              piece.length >= 8 && target.path.contains(piece)) {
+            return null;
+          }
+        }
+      }
+    } on FormatException {
+      return null;
+    }
+    final command = source.auto ? 'autorouting' : 'routing';
+    final action = source.activate ? 'onadd' : 'add';
+    return 'pvpnass://$command/$action/$target';
+  }
+
   static String? _inline(String raw) {
     final text = raw.trim();
     if (text.isEmpty || text.length > maxInput) return null;
@@ -150,8 +237,7 @@ final class ProviderExtras {
     final source = payload.toLowerCase().startsWith('base64:')
         ? payload.substring(7)
         : payload;
-    // Здесь не разбираем JSON и не открываем URI. В частности, формы
-    // autorouting/onadd/https://... и их URL-кодирование не сохраняются.
+    // Строки тела и старый кэш могут предлагать только встроенные правила.
     final decoded = TextCodecs.percentDecode(source);
     if (!RegExp(r'^[A-Za-z0-9+/_-]+={0,2}$').hasMatch(decoded)) return null;
     return 'pvpnass://routing/$action/$decoded';

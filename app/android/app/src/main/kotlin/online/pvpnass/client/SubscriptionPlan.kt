@@ -18,7 +18,16 @@ internal data class SubscriptionPlan(val due: Long, val unmetered: Boolean) {
         }
 
         fun permits(phase: Any?, error: Any?, pending: Boolean): Boolean =
-            !pending && (phase == "disconnected" || (phase == "error" && error != "cleanupFailed"))
+            !pending && (phase == "disconnected" && error == null ||
+                    phase == "error" && error == "permissionDenied")
+
+        fun canReplace(changed: Set<Long>, active: Set<Long>, connected: Boolean,
+                       idle: Boolean, busy: Boolean): Boolean {
+            if (busy || changed.isEmpty() || changed.any { it <= 0 }) return false
+            if (idle) return !connected && active.isEmpty()
+            return connected && active.isNotEmpty() &&
+                active.all { it > 0 && it !in changed }
+        }
 
         fun stale(changed: Set<Long>, primary: Long, selectors: Set<String>): Boolean =
             changed.isEmpty() || primary in changed ||

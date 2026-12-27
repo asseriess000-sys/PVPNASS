@@ -28,9 +28,11 @@ internal class SessionPower(
 
     fun start() {
         if (policy.awake) {
-            wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PVPNASS:VPN").apply {
-                setReferenceCounted(false)
-            }
+            wake = runCatching {
+                power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PVPNASS:VPN").apply {
+                    setReferenceCounted(false)
+                }
+            }.getOrNull()
         } else if (policy.listen) {
             val listener = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
@@ -71,8 +73,9 @@ internal class SessionPower(
         val lock = wake ?: return
         // Если очередь службы неожиданно остановится, ОС сама отпустит CPU.
         // Без сети и при перезапуске ядра удержание также не требуется.
-        when (policy.update(running, lock.isHeld, SystemClock.elapsedRealtime())) {
-            PowerSchedule.Action.ACQUIRE -> lock.acquire(PowerSchedule.TIMEOUT)
+        val now = SystemClock.elapsedRealtime()
+        when (policy.update(running, lock.isHeld, now)) {
+            PowerSchedule.Action.ACQUIRE -> runCatching { lock.acquire(policy.remaining(now)) }
             PowerSchedule.Action.RELEASE -> runCatching { lock.release() }
             PowerSchedule.Action.KEEP -> Unit
         }

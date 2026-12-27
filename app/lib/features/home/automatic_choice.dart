@@ -10,27 +10,39 @@ class AutomaticChoice {
     required this.current,
     required this.preferJson,
     this.runningProfile,
+    this.protectPairs = false,
   });
 
   final ServerNodeRow? current;
   final bool preferJson;
   final bool? runningProfile;
+  final bool protectPairs;
   static const lifetime = Duration(minutes: 5);
 
   static bool _json(ServerNodeRow row) =>
       row.providerJson != null || row.rawSource.trimLeft().startsWith('{');
+
+  /// У некоторых панелей обычная ссылка в паре служит только подписью.
+  /// Быстрый ответ и звёздочка не заменяют явный выбор этой ссылки.
+  int? preferredVariant(ServerGroup group) {
+    final profile = group.balancer;
+    if (!protectPairs || !preferJson || profile == null) return null;
+    return current?.id == group.first.id ? group.first.id : profile.id;
+  }
 
   ServerNodeRow? candidate(ServerGroup group, List<ServerNodeRow> matches) {
     final previous = current;
     final previousId = previous?.id;
     final keepVariant =
         previousId != null && group.variants.any((row) => row.id == previousId);
+    final requiredVariant = preferredVariant(group);
     final useProfile =
         runningProfile ??
         (previous == null ? null : preferJson && _json(previous));
     final allowed = matches.where((row) {
       if (row.address == 'demo.invalid') return false;
       if (keepVariant && row.id != previousId) return false;
+      if (requiredVariant != null && row.id != requiredVariant) return false;
       if (!preferJson && row.id == group.balancer?.id) return false;
       final profile = preferJson && _json(row);
       if (useProfile != null && useProfile != profile) return false;

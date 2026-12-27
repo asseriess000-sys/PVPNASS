@@ -18,7 +18,7 @@ abstract final class PvColors {
   static const accentGlow = Color(0x52FF174C); // rgba(255,23,76,.32)
 
   static const textPrimary = Color(0xFFF5F5F7);
-  static const textSecondary = Color(0xFFA9A9B4);
+  static const textSecondary = Color(0xFFC1C1CD);
   static const textDisabled = Color(0xFF52525B);
 
   static const signal = Color(0xFF28C38B);
@@ -51,6 +51,7 @@ abstract final class PvRadii {
   static const sm = 8.0;
   static const md = 12.0;
   static const lg = 18.0;
+  static const panel = 24.0;
 }
 
 /// Отступы — кратные 4.
@@ -63,8 +64,10 @@ abstract final class PvSpace {
   static const xxl = 48.0;
 }
 
-/// Длительности анимаций (§7.1: 250–450 мс).
+/// Нажатие короче смены содержимого, чтобы сразу ответить на касание.
 abstract final class PvDurations {
+  static const press = Duration(milliseconds: 88);
+  static const selection = Duration(milliseconds: 220);
   static const fast = Duration(milliseconds: 250);
   static const normal = Duration(milliseconds: 350);
   static const slow = Duration(milliseconds: 450);
@@ -72,6 +75,10 @@ abstract final class PvDurations {
 
 /// Радиусы размытия стекла.
 abstract final class PvBlur {
+  static const cardBalanced = 5.0;
+  static const card = 9.0;
+  static const dialogBalanced = 13.0;
+  static const dialog = 19.0;
   static const balanced = 16.0;
   static const panel = 24.0;
   static const hero = 32.0;
@@ -85,7 +92,7 @@ enum GlassQuality {
   /// Размытие фона без шейдеров.
   balanced,
 
-  /// Без размытия: плоские полупрозрачные панели. Для слабых устройств.
+  /// Непрозрачные панели без размытия для слабых устройств.
   low,
 }
 

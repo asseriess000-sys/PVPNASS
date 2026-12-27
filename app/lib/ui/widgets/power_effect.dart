@@ -59,7 +59,9 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
     final quality = ref.watch(glassQualityProvider);
     final kind =
         style['power'] == 'glass' &&
-            (!usesGlass(style) || quality == GlassQuality.low)
+            (!usesGlass(style) ||
+                ref.watch(reduceTransparencyProvider) ||
+                quality == GlassQuality.low)
         ? 'solid'
         : style['power'];
     final success = studioColor(style, 'onColor', PvColors.signal);
@@ -106,6 +108,7 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
         ref.watch(motionAllowedProvider);
     _pulse.update(
       context,
+      keepProgress: busy && widget.preview == null,
       active:
           motion &&
           (busy ||
@@ -156,7 +159,15 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
           onTap: widget.onPressed,
           excludeSemantics: true,
           child: TweenAnimationBuilder<double>(
-            tween: Tween(end: active ? 1 : 0),
+            // Состояние ожидания рисуем отдельно. Полный свет означает
+            // событие работающего движка, даже при повторном нажатии.
+            tween: Tween(
+              end: busy
+                  ? .38
+                  : connected
+                  ? 1
+                  : 0,
+            ),
             duration: motion
                 ? const Duration(milliseconds: 310)
                 : Duration.zero,
@@ -202,7 +213,10 @@ class _PowerEffectState extends ConsumerState<PowerEffect> {
           : 'off',
       null,
       label: widget.label,
-      animate: motion,
+      animate:
+          motion &&
+          (busy && widget.preview == null ||
+              DecorationActivity.activeOf(context)),
       failed: widget.phase == VpnPhase.error,
     );
     return RepaintBoundary(

@@ -6,28 +6,69 @@ abstract interface class PanelProfiles {
   String get suffix;
   bool matches(SubscriptionMetadata info, Uri uri);
 
+  /// Страница аккаунта у Hiddify содержит часть секретного пути.
+  /// Вычисляем её только по исходной ссылке для фильтра карточки.
+  static Uri? accountPage(Uri source) => _HiddifyXray.parent(source);
+
   static Iterable<Uri> candidates(Uri uri, SubscriptionMetadata info) sync* {
-    final path = [...uri.pathSegments];
-    while (path.isNotEmpty && path.last.isEmpty) {
-      path.removeLast();
+    // Сохраняем закодированные байты пути. pathSegments предварительно
+    // раскодировал бы каждый компонент, включая %2F и не-UTF-8 октеты.
+    var end = uri.path.length;
+    while (end > 0 && uri.path.codeUnitAt(end - 1) == 47) {
+      end--;
     }
-    if (path.isEmpty ||
+    final path = uri.path.substring(0, end);
+    final name = path.substring(path.lastIndexOf('/') + 1);
+    if (name.isEmpty ||
         const {
           'json',
+          'xray',
           'v2ray-json',
           'v2ray',
           'clash',
           'sing-box',
-        }.contains(path.last.toLowerCase())) {
+        }.contains(name.toLowerCase())) {
+      return;
+    }
+    final hiddify = _HiddifyXray.candidate(uri, info);
+    if (hiddify != null) {
+      yield hiddify;
       return;
     }
     for (final adapter in const <PanelProfiles>[_XrayJson(), _V2rayJson()]) {
       if (adapter.matches(info, uri)) {
-        yield uri
-            .replace(pathSegments: [...path, adapter.suffix])
-            .removeFragment();
+        yield uri.replace(path: '$path/${adapter.suffix}').removeFragment();
       }
     }
+  }
+}
+
+// У Hiddify Panel форматы находятся рядом в одном каталоге пользователя.
+// Совпадение имени «sub» само по себе ничего не разрешает. Подтверждение
+// берём только из HTTP-метаданных, URL для запроса строим локально.
+abstract final class _HiddifyXray {
+  static final _format = RegExp(r'/(?:auto|sub|sub64|xray)/?$');
+
+  static Uri? parent(Uri source) {
+    final suffix = _format.firstMatch(source.path);
+    if (suffix == null || suffix.start <= 1) return null;
+    final path = source.path.substring(0, suffix.start + 1);
+    if (path.contains('//')) return null;
+    return source.replace(path: path).removeFragment();
+  }
+
+  static Uri? candidate(Uri source, SubscriptionMetadata info) {
+    if (source.scheme != 'https' ||
+        source.hasQuery ||
+        info.title == null ||
+        info.traffic == null ||
+        info.updateIntervalHours == null ||
+        info.webPageUrl == null) {
+      return null;
+    }
+    final root = parent(source);
+    if (root == null || Uri.tryParse(info.webPageUrl!) != root) return null;
+    return root.resolve('xray');
   }
 }
 

@@ -7,7 +7,8 @@ class _AuraConnection extends ConsumerWidget {
     required this.proxyOnly,
     required this.phase,
     required this.label,
-    required this.mode,
+    required this.powerLabel,
+    required this.recovery,
     required this.toggle,
   });
   final ConnectionCard card;
@@ -15,7 +16,8 @@ class _AuraConnection extends ConsumerWidget {
   final bool proxyOnly;
   final VpnPhase phase;
   final String label;
-  final String mode;
+  final String powerLabel;
+  final Widget recovery;
   final VoidCallback? toggle;
 
   @override
@@ -24,370 +26,364 @@ class _AuraConnection extends ConsumerWidget {
     final c = theme.colorScheme;
     final l = AppLocalizations.of(context);
     final style = ref.watch(studioProvider);
+    final engine = ref.watch(vpnEngineProvider);
     final connected = phase == VpnPhase.connected;
-    final running = connected || phase == VpnPhase.connecting;
+    final pending =
+        phase == VpnPhase.connecting || phase == VpnPhase.disconnecting;
+    final problem =
+        phase == VpnPhase.error ||
+        card.waitingForReply ||
+        (pending && engine.current.error != null);
     final phone = card.openServers != null;
+    final current = card.node;
+    final sub = card.subscription;
     final condensed =
         homeOption(
           ref,
           'ui.compactPower',
-          card.node?.subscriptionId ?? card.subscription?.id,
+          current?.subscriptionId ?? sub?.id,
         ) ==
         'on';
     final inline =
         phone && ref.watch(optionProvider('ui.inlineServers')).value == 'on';
-    final available = MediaQuery.sizeOf(context).height;
-    final short = available < 740 || !phone || inline || condensed;
-    final lowWindow = !phone && available < 740;
+    final lowWindow = !phone && MediaQuery.sizeOf(context).height < 740;
+    final short =
+        MediaQuery.sizeOf(context).height < 740 ||
+        !phone ||
+        inline ||
+        condensed;
     final gap = condensed || inline
-        ? 5.0
+        ? 4.0
         : lowWindow
         ? 8.0
-        : (short ? 14.0 : 31.0);
+        : short
+        ? 12.0
+        : 20.0;
     final diameter = condensed
         ? 76.0
         : lowWindow
         ? 120.0
         : (short ? 132.0 : 153.0);
-    final normal = theme.textTheme.bodySmall?.copyWith(letterSpacing: .68);
-    final current = card.node;
-    final sub = card.subscription;
-    final surface = panelColor(style, c.surface, .29);
-    final accent = card.waitingForReply
+    final signal = theme.brightness == Brightness.dark
+        ? PvColors.signal
+        : PvLightColors.signal;
+    final accent = problem
         ? c.error
         : connected
-        ? studioColor(
-            style,
-            'statusColor',
-            studioColor(style, 'onColor', PvColors.signal),
-          )
-        : phase == VpnPhase.error
-        ? c.error
+        ? studioStatusColor(style, c)
+        : pending
+        ? c.secondary
         : c.onSurfaceVariant;
-    final radius = BorderRadius.circular(studioRadius(style, 26));
-    final power = SeasonPower(
-      style: style,
-      phase: phase,
-      child: PowerEffect(
-        phase: phase,
-        label: managed
-            ? l.sysVpn
-            : proxyOnly && current != null
-            ? (running ? l.proxyStop : l.proxyStart)
-            : running
-            ? l.disconnectAction
-            : current == null && phone
-            ? l.chooseServer
-            : l.connectAction,
-        onPressed: toggle,
-      ),
-    );
-    final button = Frost(
-      radius: 26,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: phone ? 68 : 66),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            key: const Key('server-picker'),
-            onTap: card.openServers,
-            borderRadius: radius,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  if (current != null &&
-                      ServerName.singleFlag(current.name) != null)
-                    ClipOval(
-                      child: SizedBox.square(
-                        dimension: phone ? 32 : 30,
-                        child: FittedBox(
-                          fit: BoxFit.cover,
-                          child: ServerFlag(
-                            ServerName.singleFlag(current.name)!,
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    Icon(Icons.public_rounded, color: c.secondary),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: DefaultTextStyle(
-                      style: theme.textTheme.titleSmall!.copyWith(
-                        letterSpacing: .75,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      child: current == null
-                          ? Text(l.chooseServer)
-                          : ServerName(
-                              current.name,
-                              maxLines: 2,
-                              separateFlag: true,
-                            ),
-                    ),
-                  ),
-                  if (phone)
-                    const Icon(
-                      Icons.keyboard_double_arrow_right_rounded,
-                      size: 20,
-                    ),
-                ],
-              ),
+    final power = SizedBox.square(
+      dimension: diameter * buttonSize(style),
+      child: PressFeedback(
+        child: FittedBox(
+          child: SeasonPower(
+            style: style,
+            phase: phase,
+            child: PowerEffect(
+              phase: phase,
+              label: powerLabel,
+              onPressed: toggle,
             ),
           ),
         ),
       ),
     );
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 510),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          if (!condensed)
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(height: short ? 6 : 28),
-                if (style['timer'] != 'off')
-                  const FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: _SessionClock(),
-                  ),
-                SizedBox(height: lowWindow ? 8 : 16),
-                if (proxyOnly ||
-                    style['status'] != 'off' ||
-                    phase == VpnPhase.error ||
-                    card.waitingForReply)
-                  Semantics(
-                    liveRegion: true,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          connected && !card.waitingForReply
-                              ? Icons.check_circle
-                              : Icons.info,
-                          size: 16,
-                          color: connected
-                              ? accent
-                              : phase == VpnPhase.error
-                              ? c.error
-                              : const Color(0xfffedd55),
-                        ),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text(
-                            label,
-                            style: normal?.copyWith(color: accent),
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+    final showStatus =
+        proxyOnly ||
+        style['status'] != 'off' ||
+        pending ||
+        problem ||
+        (condensed && style['timer'] == 'off');
+    final status = Semantics(
+      liveRegion: true,
+      child: AnimatedContainer(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        padding: EdgeInsets.symmetric(
+          horizontal: condensed ? 0 : 12,
+          vertical: 6,
+        ),
+        decoration: BoxDecoration(
+          color: condensed ? Colors.transparent : accent.withValues(alpha: .10),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!condensed) ...[
+              Icon(
+                problem
+                    ? Icons.error_outline_rounded
+                    : connected
+                    ? Icons.check_circle_rounded
+                    : pending
+                    ? Icons.sync_rounded
+                    : Icons.circle_outlined,
+                size: problem || connected || pending ? 18 : 12,
+                color: accent,
+              ),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: problem ? c.error : c.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
+                textAlign: condensed ? TextAlign.start : TextAlign.center,
+              ),
             ),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(height: short ? gap : 28),
-              if (condensed)
-                Frost(
-                  radius: studioRadius(style, 26),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                  child: Row(
+          ],
+        ),
+      ),
+    );
+    final hero = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (condensed)
+          Frost(
+            radius: 24,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                power,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox.square(
-                        dimension: diameter * buttonSize(style),
-                        child: PressFeedback(child: FittedBox(child: power)),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (style['status'] != 'off' ||
-                                phase == VpnPhase.error ||
-                                proxyOnly ||
-                                card.waitingForReply)
-                              Semantics(
-                                liveRegion: true,
-                                child: Text(
-                                  label,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    color: accent,
-                                  ),
-                                ),
-                              ),
-                            if (style['timer'] != 'off')
-                              const FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: _SessionClock(),
-                              ),
-                            if (style['status'] == 'off' &&
-                                style['timer'] == 'off')
-                              Text(mode, style: normal),
-                          ],
+                      if (showStatus) status,
+                      if (style['timer'] != 'off')
+                        const FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: _SessionClock(),
                         ),
-                      ),
                     ],
                   ),
-                )
-              else
-                SizedBox.square(
-                  dimension: diameter * buttonSize(style),
-                  child: PressFeedback(child: FittedBox(child: power)),
                 ),
-              SizedBox(height: short ? gap : 40),
-              if (managed)
-                Text(l.alwaysOpen, style: normal, textAlign: TextAlign.center),
+              ],
+            ),
+          )
+        else ...[
+          if (style['timer'] != 'off') ...[
+            const FittedBox(fit: BoxFit.scaleDown, child: _SessionClock()),
+            SizedBox(height: short ? 4 : 8),
+          ],
+          if (showStatus) status,
+          SizedBox(height: gap),
+          power,
+        ],
+        SizedBox(height: gap),
+        // На обычном экране Android скорость и проверка занимают две строки.
+        // Резервируем их сразу, чтобы смена состояния не сдвигала кнопку
+        // под пальцем. При крупном шрифте и ошибках разрешаем рост.
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: engine is AndroidVpnEngine && phone && !short ? 80 : 0,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (managed) Text(l.alwaysOpen, textAlign: TextAlign.center),
               if (connected) const _LiveMemory(),
               if (connected &&
                   ref.watch(optionProvider('ui.showSpeed')).value != 'off')
                 _LiveRates(compact: phone || lowWindow)
               else if (!managed &&
                   style['hint'] != 'off' &&
-                  phase != VpnPhase.disconnecting)
+                  !pending &&
+                  !problem &&
+                  current != null)
                 Text(
-                  current == null
-                      ? l.chooseServer
-                      : running
-                      ? l.tapStop
-                      : l.tapConnect,
+                  connected ? l.tapStop : l.tapConnect,
                   textAlign: TextAlign.center,
-                  style: normal?.copyWith(color: c.onSurface),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: c.onSurface,
+                  ),
                 ),
               if (connected) const ActiveOutbounds(),
               if (connected) ActiveCheckButton(current),
-              const SizedBox(height: 8),
-              if ((connected, ref.watch(vpnEngineProvider)) case (
-                true,
-                AndroidVpnEngine(hasLocalProxy: true),
-              ))
+              if (connected &&
+                  engine is AndroidVpnEngine &&
+                  engine.hasLocalProxy)
                 const ProxyAccessButton()
-              else if (connected &&
-                  proxyOnly &&
-                  ref.watch(vpnEngineProvider) is WindowsVpnEngine)
+              else if (connected && proxyOnly && engine is WindowsVpnEngine)
                 const WindowsProxyAccess()
               else
-                card.recoveryAction(
-                  context,
-                  fallback:
-                      !phone ||
-                          connected ||
-                          ref.read(vpnEngineProvider) is! SessionEngine
-                      ? Text(mode, textAlign: TextAlign.center, style: normal)
-                      : null,
-                ),
+                recovery,
             ],
+          ),
+        ),
+        if (engine is! SessionEngine)
+          Text(
+            l.demoHint,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall,
+          ),
+      ],
+    );
+    final flag = current == null ? null : ServerName.singleFlag(current.name);
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final narrow = MediaQuery.sizeOf(context).width < 350 || largeText;
+    final picker = Frost(
+      radius: 24,
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              key: const Key('server-picker'),
+              onTap:
+                  card.openServers ??
+                  (current == null
+                      ? null
+                      : () => card.inspect(context, ref, current)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 68),
+                child: Padding(
+                  padding: EdgeInsetsDirectional.fromSTEB(
+                    narrow ? 12 : 16,
+                    8,
+                    4,
+                    8,
+                  ),
+                  child: Row(
+                    children: [
+                      if (!narrow || current == null) ...[
+                        if (flag == null)
+                          Icon(Icons.public_rounded, color: c.secondary)
+                        else
+                          ClipOval(
+                            child: SizedBox.square(
+                              dimension: 32,
+                              child: FittedBox(
+                                fit: BoxFit.cover,
+                                child: ServerFlag(flag),
+                              ),
+                            ),
+                          ),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: DefaultTextStyle(
+                          style: theme.textTheme.titleMedium!.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          child: current == null
+                              ? Text(l.chooseServer)
+                              : ServerName(
+                                  current.name,
+                                  maxLines: largeText ? 3 : 2,
+                                  separateFlag: !narrow,
+                                ),
+                        ),
+                      ),
+                      if (phone || current != null)
+                        Icon(
+                          phone
+                              ? Icons.chevron_right_rounded
+                              : Icons.more_horiz_rounded,
+                          size: 20,
+                          color: c.onSurfaceVariant,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (current != null) ...[
+            SizedBox(
+              width: narrow ? 48 : 72,
+              child: TextButton(
+                key: const Key('ping-current'),
+                onPressed: card.pingCurrent,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.square(48),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  foregroundColor: c.onSurfaceVariant,
+                ),
+                child:
+                    !card.testingCurrent &&
+                        card.delay == null &&
+                        current.lastDelayAt == null
+                    ? Icon(
+                        Icons.replay_rounded,
+                        size: 19,
+                        semanticLabel: l.quickPing,
+                      )
+                    : LatencyIndicator(
+                        card.delay,
+                        lastDelayAt: current.lastDelayAt,
+                        subscriptionId: current.subscriptionId,
+                        testing: card.testingCurrent,
+                        longPress: true,
+                        label: l.pingNode(current.name),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: signal,
+                        ),
+                      ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 4),
+              child: IconButton(
+                key: const Key('favorite-current'),
+                icon: Icon(
+                  current.isFavorite
+                      ? Icons.favorite_rounded
+                      : Icons.favorite_border_rounded,
+                  color: current.isFavorite ? c.secondary : c.onSurfaceVariant,
+                  size: 24,
+                  semanticLabel: l.favoriteAction,
+                ),
+                isSelected: current.isFavorite,
+                onPressed: () => toggleFavorite(context, ref, current),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 510),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: gap),
+            child: hero,
           ),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (card.quickBar != null) card.quickBar!,
-              Row(
-                children: [
-                  if (!phone || card.hasPendingAction || current == null)
-                    card.actions,
-                  const Spacer(),
-                  if (current != null)
-                    OutlinedButton(
-                      key: const Key('ping-current'),
-                      onPressed: card.pingCurrent,
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(64, 28),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        backgroundColor: surface,
-                        side: BorderSide(
-                          color: c.onSurfaceVariant.withValues(alpha: .34),
-                        ),
-                      ),
-                      child:
-                          !card.testingCurrent &&
-                              card.delay == null &&
-                              current.lastDelayAt == null
-                          ? Icon(
-                              Icons.replay_rounded,
-                              size: 17,
-                              semanticLabel: l.quickPing,
-                              color: c.onSurfaceVariant,
-                            )
-                          : ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: phone ? 72 : 112,
-                              ),
-                              child: LatencyIndicator(
-                                card.delay,
-                                lastDelayAt: current.lastDelayAt,
-                                subscriptionId: current.subscriptionId,
-                                testing: card.testingCurrent,
-                                longPress: true,
-                                label: l.pingNode(current.name),
-                                style: normal?.copyWith(
-                                  color: theme.brightness == Brightness.dark
-                                      ? PvColors.signal
-                                      : PvLightColors.signal,
-                                ),
-                              ),
-                            ),
-                    ),
-                ],
-              ),
+              if (!phone || card.hasPendingAction || current == null)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: card.actions,
+                ),
+              picker,
               if (sub != null && style['subscription'] != 'off') ...[
-                if (!phone) const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 _AuraSummary(
                   key: ValueKey(sub.id),
                   sub: sub,
                   keep: homeOption(ref, 'ui.keepExpanded', sub.id) == 'on',
                   traffic: style['traffic'] != 'off',
-                  previewLines: inline
-                      ? 2
-                      : lowWindow
-                      ? (connected ? 1 : 2)
+                  previewLines: inline || lowWindow
+                      ? 1
                       : short
-                      ? 4
-                      : 6,
+                      ? 2
+                      : 3,
                 ),
-                SizedBox(height: short ? 12 : 26),
               ],
-              Row(
-                children: [
-                  Expanded(child: PressFeedback(child: button)),
-                  if (current != null) ...[
-                    const SizedBox(width: 8),
-                    SizedBox.square(
-                      dimension: phone ? 68 : 66,
-                      child: PressFeedback(
-                        child: Frost(
-                          radius: 28,
-                          child: IconButton(
-                            key: const Key('favorite-current'),
-                            icon: Icon(
-                              current.isFavorite
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              color: current.isFavorite
-                                  ? c.secondary
-                                  : c.onSurfaceVariant,
-                              size: 27,
-                              semanticLabel: l.favoriteAction,
-                            ),
-                            isSelected: current.isFavorite,
-                            onPressed: () =>
-                                toggleFavorite(context, ref, current),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
             ],
           ),
         ],
@@ -414,7 +410,6 @@ class _AuraSummary extends StatefulWidget {
 
 class _AuraSummaryState extends State<_AuraSummary> {
   bool _folded = false;
-  bool get collapsed => _folded && !widget.keep;
   bool full = false;
   @override
   Widget build(BuildContext context) {
@@ -426,6 +421,15 @@ class _AuraSummaryState extends State<_AuraSummary> {
     final usage = TrafficUsage.of(context, sub);
     final expiry = sub.expiresAt?.toLocal();
     final expired = expiry?.isBefore(DateTime.now()) ?? false;
+    // У некоторых провайдеров нет срока, объявлений и даты сброса.
+    // Для них заголовок сразу открывает параметры именно этой подписки.
+    final canFold =
+        !widget.keep &&
+        (message.isNotEmpty ||
+            expiry != null ||
+            sub.neverExpires ||
+            (widget.traffic && sub.refillAt != null));
+    final collapsed = canFold && _folded;
     final small = theme.textTheme.bodySmall?.copyWith(
       letterSpacing: .73,
       fontSize: 12.5,
@@ -473,37 +477,51 @@ class _AuraSummaryState extends State<_AuraSummary> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              InkWell(
-                onTap: widget.keep
-                    ? null
-                    : () => setState(() => _folded = !collapsed),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          l.sourceName(sub.name),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+              Semantics(
+                button: true,
+                expanded: canFold ? !collapsed : null,
+                label: canFold ? null : l.subDetails,
+                child: InkWell(
+                  onTap: canFold
+                      ? () => setState(() => _folded = !collapsed)
+                      : () => showSubscriptionAction(
+                          context,
+                          [sub],
+                          removing: false,
+                          selected: sub.id,
                         ),
-                      ),
-                      if (!widget.keep)
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: canFold ? 8 : 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l.sourceName(sub.name),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         CircleAvatar(
                           radius: 12,
                           backgroundColor: c.onSurface.withValues(alpha: .09),
                           child: Icon(
-                            collapsed ? Icons.expand_more : Icons.expand_less,
+                            !canFold
+                                ? Icons.chevron_right_rounded
+                                : collapsed
+                                ? Icons.expand_more
+                                : Icons.expand_less,
                             color: c.onSurfaceVariant,
                             size: 17,
                           ),
                         ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
               if (sub.lastError != null)
                 Text(l.refreshWarning, style: small.copyWith(color: c.error)),
+              if (!collapsed) ProviderBannerTile(sub),
               if (!collapsed && message.isNotEmpty) ...[
                 LayoutBuilder(
                   builder: (ctx, box) {

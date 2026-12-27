@@ -1,0 +1,4 @@
+<resources>
+    <string name="vpn_held">Трафик VPN остановлен после сбоя. Отключите VPN, чтобы снять блокировку.</string>
+    <string name="vpn_stop_uncertain">Не удалось подтвердить остановку VPN. Откройте PVPNASS.</string>
+</resources>

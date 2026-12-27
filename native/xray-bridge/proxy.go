@@ -54,22 +54,23 @@ func PrepareProxy(config string) (p *ProxyProfile) {
 }
 
 func sessionRoot(config string) bool {
-	// Другие разделы Xray (например, API и metrics) тоже умеют открывать
-	// порты. Список согласован с AndroidProfile.sanitize().
-	var root map[string]json.RawMessage
+	return safeDocument(config) && quietDocument(config, true)
+}
+
+func quietDocument(config string, requireLog bool) bool {
+	var root struct {
+		Log      map[string]string
+		Inbounds []json.RawMessage
+	}
 	if json.Unmarshal([]byte(config), &root) != nil {
 		return false
 	}
-	for k := range root {
-		switch k {
-		case "inbounds", "outbounds", "log", "dns", "routing", "observatory",
-			"burstObservatory", "stats", "policy", "fakedns":
-		default:
-			return false
-		}
+	// Экземпляр замера без входов может не содержать лог вообще.
+	if !requireLog && len(root.Inbounds) == 0 && root.Log == nil {
+		return true
 	}
-	var log map[string]string
-	return json.Unmarshal(root["log"], &log) == nil && len(log) == 3 &&
+	log := root.Log
+	return len(log) == 3 &&
 		log["loglevel"] == "none" && log["access"] == "none" && log["error"] == "none"
 }
 
@@ -190,7 +191,13 @@ func (p *ProxyProfile) Start() (failure string) {
 		if recover() != nil {
 			failure = "connectionFailed"
 		}
+		if cleanupFailed {
+			failure = errCleanup.Error()
+		}
 	}()
+	if cleanupFailed {
+		return errCleanup.Error()
+	}
 	if running != nil || p == nil || proxyInputs(p.config) == nil {
 		return "unsupportedProfile"
 	}

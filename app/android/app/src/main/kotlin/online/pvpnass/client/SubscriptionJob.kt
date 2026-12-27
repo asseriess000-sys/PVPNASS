@@ -33,11 +33,13 @@ class SubscriptionJob : JobService() {
         private const val CHANNEL = "pvpnass/subscription-jobs"
         private const val FIRST = 17603
         private const val SECOND = 17604
+        private const val ROUTING_FIRST = 17608
+        private const val ROUTING_SECOND = 17609
         private const val LIMIT = 150_000L
         private const val STOP_GRACE = 5_000L
-        private var live: Run? = null
-        private var window: MethodChannel? = null
-        private var manual = false
+        @Volatile private var live: Run? = null
+        @Volatile private var window: MethodChannel? = null
+        @Volatile private var manual = false
 
         internal fun attach(
             context: Context,
@@ -46,8 +48,10 @@ class SubscriptionJob : JobService() {
         ): MethodChannel {
             val channel = MethodChannel(messenger, CHANNEL)
             val app = context.applicationContext
+            window?.let { RoutingTransfer.stop(it, detach = true) }
             window = channel
             manual = preview
+            if (!preview) runCatching { GeoJob.moveLegacy(app, FIRST) }
             live?.stop()
             channel.setMethodCallHandler { call, result ->
                 if (window !== channel) {
@@ -56,22 +60,37 @@ class SubscriptionJob : JobService() {
                 }
                 val run = live
                 when (call.method) {
+                    "expiry" -> result.success(!manual && ExpiryReminderJob.update(app, call.arguments))
                     "join" -> {
                         if (run?.cold == true) {
                             run.waiters.add(result)
                             run.stop()
                         } else result.success(null)
                     }
-                    "schedule" -> {
+                    "schedule", "scheduleRouting" -> {
+                        val routing = call.method == "scheduleRouting"
                         val plan = SubscriptionPlan.read(call.arguments)
-                        if (plan == null || manual) result.success(false)
-                        else if (run != null) {
+                        if (plan == null || manual || routing && !plan.unmetered) result.success(false)
+                        else if (run != null && run.routing == routing) {
                             run.replacement = plan
                             if (plan.due == 0L || plan.unmetered != run.plan.unmetered) {
                                 run.stop()
                             }
                             result.success(true)
-                        } else result.success(schedule(app, plan))
+                        } else result.success(schedule(app, plan, routing = routing))
+                    }
+                    "loadRouting" -> {
+                        if (manual) result.error("routeChanged", null, null)
+                        else if ((call.arguments as? Map<*, *>)?.get("background") == false) {
+                            RoutingTransfer.start(app, channel, call.arguments, result, false) {
+                                window === channel && !manual && VpnState.visible
+                            }
+                        } else if (run?.channel === channel && run.routing) run.handle(call, result)
+                        else result.error("routeChanged", null, null)
+                    }
+                    "cancelRouting" -> {
+                        RoutingTransfer.cancel(channel, call.arguments)
+                        result.success(null)
                     }
                     else -> if (run?.channel === channel) run.handle(call, result)
                             else result.success(false)
@@ -82,6 +101,7 @@ class SubscriptionJob : JobService() {
 
         internal fun detach(channel: MethodChannel?) {
             channel?.setMethodCallHandler(null)
+            channel?.let { RoutingTransfer.stop(it, detach = true) }
             if (channel == null || channel !== window) return
             window = null
             manual = false
@@ -95,19 +115,25 @@ class SubscriptionJob : JobService() {
         // Не заменяем выполняющееся задание тем же id. Сначала резервируем
         // следующий запуск, затем завершаем старый. При ошибке ОС повторит
         // старый по своей политике ожидания.
-        private fun schedule(c: Context, plan: SubscriptionPlan, running: Int? = null): Boolean {
+        private fun schedule(c: Context, plan: SubscriptionPlan, running: Int? = null,
+                             routing: Boolean): Boolean {
             return try {
                 val jobs = c.getSystemService(JobScheduler::class.java)
+                if (!routing && jobs.getPendingJob(FIRST)?.service == ComponentName(c, GeoJob::class.java)) {
+                    GeoJob.moveLegacy(c, FIRST)
+                }
                 val now = System.currentTimeMillis()
-                val id = if (running == FIRST) SECOND else FIRST
-                val other = if (id == FIRST) SECOND else FIRST
+                val first = if (routing) ROUTING_FIRST else FIRST
+                val second = if (routing) ROUTING_SECOND else SECOND
+                val id = if (running == first) second else first
+                val other = if (id == first) second else first
                 if (plan.due == 0L) {
                     if (running != id) jobs.cancel(id)
                     if (running != other) jobs.cancel(other)
                     return true
                 }
                 if (running == null) {
-                    for (n in listOf(FIRST, SECOND)) {
+                    for (n in listOf(first, second)) {
                         val old = jobs.getPendingJob(n)?.extras ?: continue
                         if (plan.same(read(old), now)) return true
                     }
@@ -144,8 +170,17 @@ class SubscriptionJob : JobService() {
     }
 
     override fun onStartJob(params: JobParameters): Boolean {
-        if (live != null || params.jobId !in FIRST..SECOND) return false
-        val run = Run(params, read(params.extras), window)
+        val routing = params.jobId == ROUTING_FIRST || params.jobId == ROUTING_SECOND
+        if (!routing && params.jobId != FIRST && params.jobId != SECOND) return false
+        // Сроки могут совпасть. Второй запуск повторит Android, поскольку
+        // одновременно открывать БД в двух холодных движках нельзя.
+        if (live != null) {
+            VpnState.main.post { jobFinished(params, true) }
+            return true
+        }
+        val plan = read(params.extras)
+        if (routing && !plan.unmetered) return false
+        val run = Run(params, plan, window, routing)
         live = run
         // Сразу вернуть управление JobScheduler. Загрузка Flutter выполняется
         // асинхронно, сами сетевые запросы и SQLite выполняются вне main.
@@ -164,6 +199,7 @@ class SubscriptionJob : JobService() {
         val params: JobParameters,
         val plan: SubscriptionPlan,
         host: MethodChannel?,
+        val routing: Boolean,
     ) {
         val cold = host == null
         var channel: MethodChannel? = host
@@ -172,7 +208,8 @@ class SubscriptionJob : JobService() {
         val waiters = mutableListOf<MethodChannel.Result>()
         private val app = applicationContext
         private val manager = getSystemService(ConnectivityManager::class.java)
-        private var stopped = false
+        @Volatile private var stopped = false
+        private val generation = ReleaseHttp.generation()
         private var requireUnmetered = false
         private var engine: FlutterEngine? = null
         private var http: SubscriptionChannel? = null
@@ -183,6 +220,8 @@ class SubscriptionJob : JobService() {
         private fun allowed(): Boolean {
             if (live !== this || stopped || manual || !idle() ||
                 (cold && window != null) || (!cold && window !== channel)) return false
+            if (routing) return generation == ReleaseHttp.generation() &&
+                RoutingTransfer.ready(app, true) != null
             return runCatching {
                 if (!getSystemService(UserManager::class.java).isUserUnlocked) return false
                 val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
@@ -208,7 +247,7 @@ class SubscriptionJob : JobService() {
                 manager.registerDefaultNetworkCallback(watcher)
                 network = watcher
                 if (!cold) {
-                    channel!!.invokeMethod("run", null, object : MethodChannel.Result {
+                    channel!!.invokeMethod(if (routing) "runRouting" else "run", null, object : MethodChannel.Result {
                         override fun success(result: Any?) = finish(SubscriptionPlan.read(result))
                         override fun error(code: String, message: String?, details: Any?) = finish(null)
                         override fun notImplemented() = finish(null)
@@ -237,8 +276,10 @@ class SubscriptionJob : JobService() {
                 flutter.plugins.add(JniFlutterPlugin())
                 flutter.plugins.add(FlutterSecureStoragePlugin())
                 val messenger = flutter.dartExecutor.binaryMessenger
-                http = SubscriptionChannel(messenger)
-                AppAppearance.register(app, messenger)
+                if (!routing) {
+                    http = SubscriptionChannel(messenger, background = true)
+                    AppAppearance.register(app, messenger)
+                }
                 channel = MethodChannel(messenger, CHANNEL).also {
                     it.setMethodCallHandler(::handle)
                 }
@@ -255,9 +296,15 @@ class SubscriptionJob : JobService() {
         @Suppress("DEPRECATION")
         fun handle(call: MethodCall, result: MethodChannel.Result) {
             try {
+                if (routing && call.method !in setOf("start", "finish", "allowedRouting",
+                        "loadRouting", "cancelRouting")) return result.success(false)
                 when (call.method) {
+                    "expiry" -> result.success(
+                        !manual && live === this && !stopped && cold && window == null &&
+                            ExpiryReminderJob.update(app, call.arguments))
                     "start" -> {
                         if (!cold || !allowed()) return result.success(null)
+                        if (routing) return result.success(mapOf("mode" to "routing"))
                         val version = packageManager.getPackageInfo(packageName, 0).versionName
                         result.success(mapOf(
                             "app" to version.orEmpty(),
@@ -266,6 +313,18 @@ class SubscriptionJob : JobService() {
                             "model" to Build.MANUFACTURER + " " + Build.MODEL,
                             "version" to Build.VERSION.RELEASE
                         ))
+                    }
+                    "allowedRouting" -> result.success(routing && allowed())
+                    "loadRouting" -> {
+                        if (!routing || !allowed()) return result.error("routeChanged", null, null)
+                        RoutingTransfer.start(app, checkNotNull(channel), call.arguments, result, true) {
+                            live === this && !stopped && !manual &&
+                                generation == ReleaseHttp.generation() && !VpnState.visible
+                        }
+                    }
+                    "cancelRouting" -> {
+                        channel?.let { RoutingTransfer.cancel(it, call.arguments) }
+                        result.success(null)
                     }
                     "allowed" -> {
                         val required = call.arguments as? Boolean ?: return result.success(false)
@@ -280,10 +339,7 @@ class SubscriptionJob : JobService() {
                         VpnState.worker.execute {
                             val ok = runCatching {
                                 check(idle())
-                                val state = LastSession.prefs(app)
-                                val primary = state.getLong("node", -1)
-                                val others = state.getStringSet("selectorIds", emptySet()).orEmpty()
-                                if (SubscriptionPlan.stale(ids, primary, others)) LastSession.clear(app)
+                                LastSession.invalidateIfStale(app, ids)
                             }.isSuccess
                             VpnState.main.post { if (live === this) result.success(ok && allowed()) }
                         }
@@ -303,6 +359,7 @@ class SubscriptionJob : JobService() {
         fun stop() {
             if (live !== this || stopped) return
             stopped = true
+            if (routing) channel?.let { RoutingTransfer.stop(it, detach = false) }
             if (cold && engine == null) return finish(null)
             VpnState.main.postDelayed(deadline, STOP_GRACE)
             runCatching { channel?.invokeMethod("stop", null) }
@@ -311,6 +368,7 @@ class SubscriptionJob : JobService() {
         fun finish(proposed: SubscriptionPlan?) {
             if (live !== this) return
             live = null
+            if (routing) channel?.let { RoutingTransfer.stop(it, detach = cold) }
             VpnState.main.removeCallbacks(timeout)
             VpnState.main.removeCallbacks(deadline)
             network?.let { runCatching { manager.unregisterNetworkCallback(it) } }
@@ -320,7 +378,8 @@ class SubscriptionJob : JobService() {
                 runCatching { engine?.destroy() }
             }
             val next = replacement ?: if (!stopped) proposed else null
-            val scheduled = next != null && schedule(app, next, params.jobId)
+            val scheduled = next != null && (!routing || next.unmetered) &&
+                schedule(app, next, params.jobId, routing)
             if (!systemStopped) jobFinished(params, !scheduled)
             for (waiter in waiters) runCatching { waiter.success(null) }
             waiters.clear()

@@ -17,7 +17,7 @@ class GlassButton extends StatelessWidget {
     style: FilledButton.styleFrom(
       minimumSize: const Size(48, 48),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PvRadii.sm),
+        borderRadius: BorderRadius.circular(PvRadii.lg),
       ),
     ),
     onPressed: onPressed,
@@ -42,16 +42,8 @@ class GlassSwitch extends StatelessWidget {
     value: value,
     onChanged: onChanged,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(PvRadii.sm),
+      borderRadius: BorderRadius.circular(PvRadii.lg),
     ),
-    activeThumbColor: Colors.white,
-    activeTrackColor: Color.lerp(
-      Theme.of(context).colorScheme.secondary,
-      Colors.black,
-      .09,
-    ),
-    inactiveTrackColor: Theme.of(context).colorScheme.onSurface
-        .withValues(alpha: .095),
   );
 }
 

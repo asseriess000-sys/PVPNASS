@@ -170,7 +170,7 @@ internal object Automation {
     }
 
     private fun allowed(c: Context): Boolean {
-        if (!enabled(c) || VpnState.pending != null) return false
+        if (VpnState.cleanup.failed || !enabled(c) || VpnState.pending != null) return false
         val lock = c.getSystemService(KeyguardManager::class.java)
         if (lock.isDeviceLocked || lock.isKeyguardLocked) return false
         val manager = c.getSystemService(NotificationManager::class.java)
@@ -181,12 +181,15 @@ internal object Automation {
             manager.getNotificationChannel("vpn")?.importance == NotificationManager.IMPORTANCE_NONE) {
             return false
         }
-        return VpnService.prepare(c) == null
+        return true
     }
 
     private fun action(c: Context, op: String, protected: Boolean): String? =
         AutomationPolicy.action(op, VpnState.snapshot["phase"] as? String,
-            VpnState.proxyOnly, allowed(c), LastSession.reusable(c), protected)
+            VpnState.proxyOnly, allowed(c), LastSession.reusable(c), protected)?.takeIf {
+            // Остановка собственной службы никогда не требует prepare.
+            it == "stop" || VpnAdmission.canStart(c) && VpnService.prepare(c) == null
+        }
 
     // Единственный внешний параметр — проверенная команда. В службу не
     // передаём ни её текст, ни Intent, ни дополнительные поля отправителя.

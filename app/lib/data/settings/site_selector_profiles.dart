@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/files/android_documents.dart';
 import 'package:pvpnass/data/settings/provider_options.dart';
+import 'package:pvpnass/data/settings/routing_bindings.dart';
 import 'package:pvpnass/data/settings/site_selectors.dart';
 import 'package:pvpnass/domain/config/site_selector.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
@@ -331,6 +332,7 @@ abstract final class SelectorProfiles {
     }
     if (previous != null &&
         (saved[name] != previous || policies[name] != previousPolicy)) {
+      await RoutingBindings.detach(db, name: name);
       await ProviderRoutes.detachConfirmed(
         db,
         confirmed,

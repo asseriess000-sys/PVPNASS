@@ -1,5 +1,6 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
@@ -13,16 +14,21 @@ import 'package:pvpnass/data/vpn/windows/windows_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_xray_sidecar.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
+import 'package:pvpnass/domain/subscription/subscription_failure.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/home/latency_indicator.dart';
+import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/features/import/manual_profile.dart';
-import 'package:pvpnass/features/import/qr_image.dart';
+import 'package:pvpnass/features/sharing/node_export.dart';
+import 'package:pvpnass/features/subscriptions/provider_share.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/private_display.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
-import 'package:share_plus/share_plus.dart';
+
+part 'profile_overview.dart';
 
 enum NodeAction {
   ping,
@@ -35,6 +41,7 @@ enum NodeAction {
   link,
   qr,
   share,
+  pair,
 }
 
 Future<void> toggleFavorite(
@@ -117,6 +124,7 @@ Future<void> showNodeActions(
   required ValueChanged<NodeAction> onAction,
   bool more = false,
   bool testing = false,
+  bool overview = false,
 }) async {
   final l = AppLocalizations.of(context);
   final colors = Theme.of(context).colorScheme;
@@ -126,72 +134,88 @@ Future<void> showNodeActions(
     testing: testing,
   );
   final summary = sample.describe(context, sample.status(DateTime.now()));
-  final result = await showSurfaceMenu<NodeAction>(
-    context: context,
-    items: [
-      for (final (action, icon, label, enabled) in [
-        if (!more) ...[
-          (NodeAction.ping, Icons.bolt_outlined, l.quickPing, canPing),
-          (NodeAction.edit, Icons.edit_outlined, l.editAction, !active),
-          (
-            NodeAction.favorite,
-            row.isFavorite ? Icons.star_rounded : Icons.star_outline,
-            l.favoriteAction,
-            true,
-          ),
-          (NodeAction.remove, Icons.delete_outline, l.deleteAction, !active),
-          (NodeAction.copy, Icons.link, l.copyConfig, true),
-          (NodeAction.json, Icons.data_object, l.viewJson, true),
-          (NodeAction.more, Icons.more_horiz, l.nodeMore, true),
-        ] else ...[
-          if (!row.rawSource.trimLeft().startsWith('{'))
-            (NodeAction.link, Icons.visibility_outlined, l.profileLink, true),
-          (NodeAction.qr, Icons.qr_code, l.showQr, true),
-          (NodeAction.share, Icons.share_outlined, l.shareAction, true),
-        ],
-      ])
-        PopupMenuItem(
-          value: action,
-          enabled: enabled,
-          height: 44,
-          child: Builder(
-            builder: (context) {
-              final tint = !enabled
-                  ? Theme.of(context).disabledColor
-                  : action == NodeAction.remove
-                  ? colors.secondary
-                  : colors.onSurface;
-              return Row(
-                children: [
-                  Icon(icon, size: 19, color: tint),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: TextStyle(color: tint, fontSize: 14),
-                        ),
-                        if (action == NodeAction.ping)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Text(
-                              summary,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
+  final options = [
+    if (!more) ...[
+      (NodeAction.ping, Icons.bolt_outlined, l.quickPing, canPing),
+      (NodeAction.edit, Icons.edit_outlined, l.editAction, !active),
+      (
+        NodeAction.favorite,
+        row.isFavorite ? Icons.star_rounded : Icons.star_outline,
+        l.favoriteAction,
+        true,
+      ),
+      (NodeAction.remove, Icons.delete_outline, l.deleteAction, !active),
+      (NodeAction.copy, Icons.link, l.copyConfig, true),
+      (NodeAction.json, Icons.data_object, l.viewJson, true),
+      (NodeAction.more, Icons.more_horiz, l.nodeMore, true),
+    ] else ...[
+      if (!row.rawSource.trimLeft().startsWith('{'))
+        (NodeAction.link, Icons.visibility_outlined, l.profileLink, true),
+      (NodeAction.qr, Icons.qr_code, l.showQr, true),
+      if (Platform.isAndroid)
+        (NodeAction.pair, Icons.cast_rounded, l.pairSend, true),
+      if (const SubscriptionShare().available)
+        (NodeAction.share, Icons.share_outlined, l.shareAction, true),
     ],
-  );
+  ];
+  final result = overview
+      ? await _profileOverview(
+          context,
+          row: row,
+          active: active,
+          summary: summary,
+          options: options,
+        )
+      : await showSurfaceMenu<NodeAction>(
+          context: context,
+          items: [
+            for (final (action, icon, label, enabled) in options)
+              PopupMenuItem(
+                value: action,
+                enabled: enabled,
+                height: 44,
+                child: Builder(
+                  builder: (context) {
+                    final tint = !enabled
+                        ? Theme.of(context).disabledColor
+                        : action == NodeAction.remove
+                        ? colors.secondary
+                        : colors.onSurface;
+                    return Row(
+                      children: [
+                        Icon(icon, size: 19, color: tint),
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                label,
+                                style: TextStyle(color: tint, fontSize: 14),
+                              ),
+                              if (action == NodeAction.ping)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 4,
+                                  ),
+                                  child: Text(
+                                    summary,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+          ],
+        );
   if (!context.mounted || result == null) return;
   if (result == NodeAction.more) {
     await showNodeActions(
@@ -251,37 +275,7 @@ Future<void> runNodeAction(
     }
   }
 
-  Future<void> qr() async {
-    try {
-      final bytes = await compute(drawQrImage, row.rawSource);
-      if (context.mounted) {
-        await showPrivateDialog<void>(
-          context: context,
-          builder: (ctx) => SurfaceAlert(
-            title: Text(l.showQr),
-            content: Image.memory(bytes, filterQuality: FilterQuality.none),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(MaterialLocalizations.of(ctx).closeButtonLabel),
-              ),
-            ],
-          ),
-        );
-      }
-    } on Object {
-      if (context.mounted) {
-        notice(context, l.qrTooLong, kind: NoticeKind.error);
-      }
-    }
-  }
-
-  Future<void> copy(String value) async {
-    await Clipboard.setData(ClipboardData(text: value));
-    if (context.mounted) {
-      notice(context, l.copiedNotice, kind: NoticeKind.success);
-    }
-  }
+  final db = ref.read(appDatabaseProvider);
 
   try {
     switch (action) {
@@ -297,7 +291,7 @@ Future<void> runNodeAction(
       case NodeAction.favorite:
         await toggleFavorite(context, ref, row);
       case NodeAction.copy:
-        await copy(row.rawSource);
+        await exportNode(context, db, row, NodeExport.copy);
       case NodeAction.json:
       case NodeAction.link:
         final profile = NodeRows.toNode(row);
@@ -340,80 +334,103 @@ Future<void> runNodeAction(
               final text = json
                   ? (original ? source! : prepared!)
                   : row.rawSource;
-              return SurfaceAlert(
-                title: Text(json ? l.viewJson : l.profileLink),
-                content: SizedBox(
-                  width: 550,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (json && source != null && prepared != null)
-                        Wrap(
-                          spacing: 6,
-                          children: [
-                            for (final showSource in [true, false])
-                              ChoiceChip(
-                                label: Text(
-                                  showSource ? l.profileJson : l.preparedJson,
-                                  softWrap: true,
+              return ExpiringNodeView(
+                child: SurfaceAlert(
+                  title: Text(json ? l.viewJson : l.profileLink),
+                  content: SizedBox(
+                    width: 550,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (json && source != null && prepared != null)
+                          Wrap(
+                            spacing: 6,
+                            children: [
+                              for (final showSource in [true, false])
+                                ChoiceChip(
+                                  label: Text(
+                                    showSource ? l.profileJson : l.preparedJson,
+                                    softWrap: true,
+                                  ),
+                                  selected: original == showSource,
+                                  onSelected: (_) =>
+                                      update(() => original = showSource),
                                 ),
-                                selected: original == showSource,
-                                onSelected: (_) =>
-                                    update(() => original = showSource),
-                              ),
-                          ],
-                        ),
-                      if (json && (!original || prepared == null))
+                            ],
+                          ),
+                        if (json && (!original || prepared == null))
+                          Text(
+                            prepared == null
+                                ? l.previewFailed
+                                : source == null
+                                ? l.generatedFromLink
+                                : l.preparedJsonInfo,
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                          ),
+                        if (json && !android && !original)
+                          Text(
+                            l.previewPorts,
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                          ),
                         Text(
-                          prepared == null
-                              ? l.previewFailed
-                              : source == null
-                              ? l.generatedFromLink
-                              : l.preparedJsonInfo,
+                          l.linkPrivate,
                           style: Theme.of(ctx).textTheme.bodySmall,
                         ),
-                      if (json && !android && !original)
-                        Text(
-                          l.previewPorts,
-                          style: Theme.of(ctx).textTheme.bodySmall,
+                        const SizedBox(height: 10),
+                        ExcludeSemantics(
+                          child: SelectableText(
+                            text,
+                            enableInteractiveSelection: false,
+                            key: ValueKey(original),
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 13,
+                            ),
+                          ),
                         ),
-                      Text(
-                        l.linkPrivate,
-                        style: Theme.of(ctx).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 10),
-                      SelectableText(
-                        text,
-                        key: ValueKey(original),
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => exportNode(
+                        ctx,
+                        db,
+                        row,
+                        NodeExport.copy,
+                        copyText: text,
+                      ),
+                      child: Text(json ? l.copyJson : l.copyAction),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(
+                        MaterialLocalizations.of(ctx).closeButtonLabel,
+                      ),
+                    ),
+                  ],
                 ),
-                actions: [
-                  TextButton(
-                    onPressed: () => copy(text),
-                    child: Text(json ? l.copyJson : l.copyAction),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: Text(MaterialLocalizations.of(ctx).closeButtonLabel),
-                  ),
-                ],
               );
             },
           ),
         );
       case NodeAction.qr:
-        await qr();
+        await exportNode(context, db, row, NodeExport.qr);
       case NodeAction.share:
-        await SharePlus.instance.share(ShareParams(text: row.rawSource));
+        await exportNode(context, db, row, NodeExport.share);
+      case NodeAction.pair:
+        await exportNode(context, db, row, NodeExport.pair);
       case NodeAction.more:
       case NodeAction.ping:
         break;
+    }
+  } on SubscriptionFailure catch (failure) {
+    if (context.mounted) {
+      final message =
+          failure.code == SubscriptionFailureCode.activeProfileChanged
+          ? l.tipLockedProfile
+          : l.wizardChanged;
+      notice(context, message, kind: NoticeKind.error);
     }
   } on Object {
     if (context.mounted) {

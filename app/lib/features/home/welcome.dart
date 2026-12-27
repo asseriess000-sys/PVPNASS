@@ -9,12 +9,20 @@ import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/frost.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
-class WelcomeScreen extends ConsumerWidget {
+class WelcomeScreen extends ConsumerStatefulWidget {
   const WelcomeScreen({required this.onImport, super.key});
   final Future<void> Function(ImportSource, [String?]) onImport;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WelcomeScreen> createState() => _WelcomeScreenState();
+}
+
+class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
+  // Смена ширины окна не должна очищать введённую ссылку.
+  final _formKey = GlobalKey<_WelcomeFormState>();
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final canvas = Color.alphaBlend(
       theme.colorScheme.secondary.withValues(alpha: .038),
@@ -42,24 +50,12 @@ class WelcomeScreen extends ConsumerWidget {
                       excludeFromSemantics: true,
                     ),
                     const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l.appTitle,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1,
-                          ),
-                        ),
-                        Text(
-                          l.appSubtitle,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 11,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                    Text(
+                      l.appTitle,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: .6,
+                      ),
                     ),
                   ],
                 ),
@@ -147,7 +143,16 @@ class WelcomeScreen extends ConsumerWidget {
                       ],
                     ),
                   );
-                  final form = _WelcomeForm(onImport: onImport, wide: wide);
+                  final form = Frost(
+                    radius: 24,
+                    menu: true,
+                    padding: EdgeInsets.all(wide ? 24 : 20),
+                    child: _WelcomeForm(
+                      key: _formKey,
+                      onImport: widget.onImport,
+                      showTitle: wide || !keyboard,
+                    ),
+                  );
                   if (wide) {
                     return SingleChildScrollView(
                       child: ConstrainedBox(
@@ -189,7 +194,7 @@ class WelcomeScreen extends ConsumerWidget {
                                       ),
                                     ),
                                   ),
-                                  SizedBox(width: box.maxWidth > 900 ? 54 : 26),
+                                  SizedBox(width: box.maxWidth > 900 ? 40 : 24),
                                   Expanded(child: form),
                                 ],
                               ),
@@ -209,7 +214,7 @@ class WelcomeScreen extends ConsumerWidget {
                           width: double.infinity,
                           height: keyboard
                               ? 0
-                              : (box.maxHeight - 335)
+                              : (box.maxHeight - 356)
                                     .clamp(
                                       128,
                                       (box.maxWidth * 1.22).clamp(128, 540),
@@ -221,23 +226,8 @@ class WelcomeScreen extends ConsumerWidget {
                           child: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 524),
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(23, 4, 23, 14),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (!keyboard) ...[
-                                    Text(
-                                      l.homeEmptyTitle,
-                                      style: theme.textTheme.headlineMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                  ],
-                                  form,
-                                ],
-                              ),
+                              padding: const EdgeInsets.all(12),
+                              child: form,
                             ),
                           ),
                         ),
@@ -255,8 +245,12 @@ class WelcomeScreen extends ConsumerWidget {
 }
 
 class _WelcomeForm extends StatefulWidget {
-  const _WelcomeForm({required this.onImport, required this.wide});
-  final bool wide;
+  const _WelcomeForm({
+    required this.onImport,
+    required this.showTitle,
+    super.key,
+  });
+  final bool showTitle;
   final Future<void> Function(ImportSource, [String?]) onImport;
 
   @override
@@ -268,6 +262,7 @@ class _WelcomeFormState extends State<_WelcomeForm> {
   bool _ready = false;
   bool _opening = false;
   String? _error;
+  int _revision = 0;
   static const _limit = 65536;
 
   @override
@@ -277,6 +272,7 @@ class _WelcomeFormState extends State<_WelcomeForm> {
   }
 
   void _changed(String value) {
+    _revision++;
     final ready = value.trim().isNotEmpty;
     if (_ready != ready || _error != null) {
       setState(() {
@@ -287,10 +283,13 @@ class _WelcomeFormState extends State<_WelcomeForm> {
   }
 
   Future<void> _paste() async {
-    final l = AppLocalizations.of(context);
+    if (_opening) return;
+    final request = ++_revision;
     try {
       final raw = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-      if (!mounted) return;
+      // Android может отдать старое содержимое уже после ручного ввода.
+      if (!mounted || request != _revision) return;
+      final l = AppLocalizations.of(context);
       if (raw != null && raw.trim().isNotEmpty) {
         if (raw.length > _limit || raw.trim().contains('\n')) {
           setState(
@@ -307,11 +306,15 @@ class _WelcomeFormState extends State<_WelcomeForm> {
     } on PlatformException {
       // Пользователь может ввести ссылку вручную.
     }
-    if (mounted) setState(() => _error = l.clipboardError);
+    if (mounted && request == _revision) {
+      final l = AppLocalizations.of(context);
+      setState(() => _error = l.clipboardError);
+    }
   }
 
   Future<void> _open(ImportSource source, [String? text]) async {
     if (_opening) return;
+    _revision++;
     _opening = true;
     FocusScope.of(context).unfocus();
     try {
@@ -338,6 +341,7 @@ class _WelcomeFormState extends State<_WelcomeForm> {
         onPressed: () async {
           field.hideToolbar();
           if (_opening) return;
+          _revision++;
           _opening = true;
           try {
             await showBackupDialog(context, BackupAction.restore);
@@ -410,7 +414,7 @@ class _WelcomeFormState extends State<_WelcomeForm> {
         backgroundColor: _ready ? c.surfaceContainerHighest : c.secondary,
         foregroundColor: _ready ? c.onSurface : c.onSecondary,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        minimumSize: const Size(0, 40),
+        minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       ),
       child: _ready
@@ -429,7 +433,7 @@ class _WelcomeFormState extends State<_WelcomeForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.wide) ...[
+        if (widget.showTitle) ...[
           Text(
             l.homeEmptyTitle,
             style: theme.textTheme.headlineSmall?.copyWith(
@@ -437,7 +441,7 @@ class _WelcomeFormState extends State<_WelcomeForm> {
               letterSpacing: -.6,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
         ],
         Text(
           l.welcomeDescription,
@@ -447,10 +451,10 @@ class _WelcomeFormState extends State<_WelcomeForm> {
             color: c.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: 21),
+        const SizedBox(height: 20),
         Frost(
           radius: 18,
-          menu: true,
+          flat: true,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             child: Row(

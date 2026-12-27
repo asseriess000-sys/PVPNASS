@@ -22,10 +22,12 @@ import 'package:pvpnass/features/home/latency_indicator.dart';
 import 'package:pvpnass/features/home/node_details.dart';
 import 'package:pvpnass/features/home/server_name.dart';
 import 'package:pvpnass/features/home/vpn_error_text.dart';
+import 'package:pvpnass/features/settings/android_background.dart';
 import 'package:pvpnass/features/settings/android_vpn_protection.dart';
 import 'package:pvpnass/features/settings/proxy_access.dart';
 import 'package:pvpnass/features/settings/windows_proxy_access.dart';
 import 'package:pvpnass/features/subscriptions/subscription_summary.dart';
+import 'package:pvpnass/features/subscriptions/subscriptions_view.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/seasonal/seasonal_sky.dart';
 import 'package:pvpnass/ui/theme/studio.dart';
@@ -65,20 +67,33 @@ class ConnectionCard extends ConsumerWidget {
   final VoidCallback? tryBalanced;
   final ServerNodeRow? node;
 
-  Widget recoveryAction(BuildContext context, {Widget? fallback}) => MotionSize(
-    duration: const Duration(milliseconds: 170),
-    child: tryBalanced == null
-        ? fallback ?? const SizedBox.shrink()
-        : TextButton.icon(
-            key: const Key('try-balanced-profile'),
-            onPressed: tryBalanced,
-            icon: const Icon(Icons.swap_horiz_rounded, size: 20),
-            label: Text(
-              AppLocalizations.of(context).tryBalanced,
-              textAlign: TextAlign.center,
-            ),
-          ),
-  );
+  // На широком экране список уже виден. Вместо неактивной строки
+  // открываем действия именно этого профиля.
+  Future<void> inspect(
+    BuildContext context,
+    WidgetRef ref,
+    ServerNodeRow row,
+  ) async {
+    final session = ref.read(vpnEngineProvider).current;
+    await showNodeActions(
+      context,
+      row,
+      active:
+          session.nodeId == row.id &&
+          session.phase != VpnPhase.disconnected &&
+          session.phase != VpnPhase.error,
+      canPing: pingCurrent != null && !testingCurrent,
+      testing: testingCurrent,
+      overview: true,
+      onAction: (action) {
+        if (action == NodeAction.ping) {
+          pingCurrent?.call();
+        } else {
+          unawaited(runNodeAction(context, ref, row, action));
+        }
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -119,39 +134,54 @@ class ConnectionCard extends ConsumerWidget {
         : engine is SessionEngine
         ? engine.sessionMode ?? ref.watch(optionProvider('vpn.mode')).value
         : null;
-    final modeLabel = switch (mode) {
-      'android' => combined ? l.combinedMode : l.androidMode,
-      'proxyOnly' => l.proxyOnly,
-      'tun' => l.tunMode,
-      'ports' => l.portsMode,
-      _ => l.systemProxyMode,
-    };
-    final fromJson = engine is SessionEngine && node != null
-        ? engine.profileRules ??
-              ((node!.providerJson != null ||
-                      node!.rawSource.trimLeft().startsWith('{')) &&
-                  ref.watch(optionProvider('vpn.useProfileRules')).value !=
-                      'off')
-        : null;
     final running = phase == VpnPhase.connected || phase == VpnPhase.connecting;
     final managed =
         running &&
         !proxyOnly &&
         engine is AndroidVpnEngine &&
         (ref.watch(systemManagedVpnProvider).value ?? session.alwaysOn);
-    final label = connectionStatusText(
-      l,
-      session,
-      proxyOnly: proxyOnly,
-      waiting: waitingForReply,
-      mode: mode,
-    );
+    // После выбора другого сервера служба ещё хранит ошибку предыдущего.
+    // Нельзя предлагать редактирование нового профиля из-за старой ошибки.
+    final previousProfile =
+        engine is AndroidVpnEngine &&
+        phase == VpnPhase.error &&
+        session.error == VpnError.unsupportedProfile &&
+        session.nodeId != null &&
+        node != null &&
+        session.nodeId != node!.id;
+    final label = previousProfile
+        ? l.androidPreviousUnsupported
+        : connectionStatusText(
+            l,
+            session,
+            proxyOnly: proxyOnly,
+            waiting: waitingForReply,
+            mode: mode,
+          );
+    // На Linux после потери помощника старого канала управления уже нет.
+    // Повторная попытка запуска заново проверит отсутствие конфликтов.
+    final incompleteStop =
+        phase == VpnPhase.error &&
+        session.error == VpnError.cleanupFailed &&
+        mode != 'linux';
+    final resetAndroid = incompleteStop && engine is AndroidVpnEngine;
     void toggle() {
+      // Пока на экране старый кадр, повторное касание не должно ни
+      // отменять только что начатый запуск, ни стартовать после остановки.
+      if (engine.current.phase != phase ||
+          engine.current.nodeId != session.nodeId ||
+          engine.current.error != session.error) {
+        return;
+      }
+      if (resetAndroid) {
+        unawaited(openAndroidAppDetails(context));
+        return;
+      }
       if (managed) {
         unawaited(openManagedVpnSettings(context));
         return;
       }
-      if (running) {
+      if (running || incompleteStop) {
         engine.disconnect();
         return;
       }
@@ -168,9 +198,71 @@ class ConnectionCard extends ConsumerWidget {
       engine.connect(row.id);
     }
 
+    final repair =
+        session.error == VpnError.unsupportedProfile &&
+        node != null &&
+        !previousProfile;
+    final recovery = MotionSize(
+      duration: const Duration(milliseconds: 170),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 8,
+        children: [
+          if (phase == VpnPhase.error && (node != null || incompleteStop))
+            FilledButton.tonalIcon(
+              key: const Key('connection-retry'),
+              onPressed: repair
+                  ? () => runNodeAction(context, ref, node!, NodeAction.edit)
+                  : toggle,
+              icon: Icon(
+                resetAndroid
+                    ? Icons.open_in_new_rounded
+                    : repair
+                    ? Icons.edit_outlined
+                    : Icons.refresh_rounded,
+                size: 20,
+              ),
+              label: Text(
+                repair || resetAndroid ? l.connectionFix : l.connectionRetry,
+              ),
+            ),
+          if (tryBalanced != null)
+            TextButton.icon(
+              key: const Key('try-balanced-profile'),
+              onPressed: tryBalanced,
+              icon: const Icon(Icons.swap_horiz_rounded, size: 20),
+              label: Text(l.tryBalanced, textAlign: TextAlign.center),
+            ),
+        ],
+      ),
+    );
+    final powerAction = phase == VpnPhase.disconnecting
+        ? null
+        : !running && !incompleteStop && node == null
+        ? openServers
+        : toggle;
+    final powerLabel = managed
+        ? l.sysVpn
+        : resetAndroid
+        ? l.connectionFix
+        : incompleteStop
+        ? l.disconnectAction
+        : proxyOnly && (running || node != null)
+        ? (running ? l.proxyStop : l.proxyStart)
+        : running
+        ? l.disconnectAction
+        : node == null && openServers != null
+        ? l.chooseServer
+        : l.connectAction;
     final sub = subscription;
     final compact = MediaQuery.sizeOf(context).width < 900;
     final connected = phase == VpnPhase.connected;
+    final warning =
+        phase == VpnPhase.error ||
+        waitingForReply ||
+        (phase == VpnPhase.connecting &&
+            engine is AndroidVpnEngine &&
+            session.error != null);
     final colors = theme.colorScheme;
     final small = compact && MediaQuery.sizeOf(context).height < 760;
     final signal = theme.brightness == Brightness.dark
@@ -192,69 +284,23 @@ class ConnectionCard extends ConsumerWidget {
         proxyOnly: proxyOnly,
         phase: phase,
         label: label,
-        mode: engine is! SessionEngine
-            ? l.demoHint
-            : [
-                modeLabel,
-                if (fromJson == true) l.routeProfile,
-                if (fromJson == false) l.routeApp,
-              ].join(' · '),
-        toggle: phase == VpnPhase.disconnecting
-            ? null
-            : !running && node == null
-            ? openServers
-            : toggle,
+        powerLabel: powerLabel,
+        recovery: recovery,
+        toggle: powerAction,
       );
     }
     final controls = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (engine is! SessionEngine)
+        if (engine is! SessionEngine) ...[
           Text(
             l.demoHint,
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall,
-          )
-        else
-          Container(
-            decoration: compact
-                ? null
-                : BoxDecoration(
-                    color: colors.onSurface.withValues(alpha: .05),
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: colors.onSurface.withValues(alpha: .12),
-                    ),
-                  ),
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 0 : 10,
-              vertical: compact ? 0 : 6,
-            ),
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              children: [
-                Icon(
-                  mode == 'tun' || mode == 'android'
-                      ? Icons.shield_outlined
-                      : Icons.lan_outlined,
-                  size: 16,
-                  color: connected ? signal : colors.secondary,
-                ),
-                Text(modeLabel, style: theme.textTheme.bodySmall),
-                if (fromJson != null)
-                  Text('·', style: theme.textTheme.bodySmall),
-                if (fromJson != null)
-                  Text(
-                    fromJson ? l.routeProfile : l.routeApp,
-                    style: theme.textTheme.bodySmall,
-                  ),
-              ],
-            ),
           ),
-        const SizedBox(height: 10),
-        const _SessionClock(),
+          const SizedBox(height: 8),
+        ],
+        const FittedBox(fit: BoxFit.scaleDown, child: _SessionClock()),
         SizedBox(height: compact ? 12 : 16),
         SizedBox.square(
           dimension: size * buttonSize(style),
@@ -274,18 +320,8 @@ class ConnectionCard extends ConsumerWidget {
                 phase: phase,
                 child: PowerEffect(
                   phase: phase,
-                  label: managed
-                      ? l.sysVpn
-                      : proxyOnly
-                      ? (running ? l.proxyStop : l.proxyStart)
-                      : running
-                      ? l.disconnectAction
-                      : l.connectAction,
-                  onPressed:
-                      phase == VpnPhase.disconnecting ||
-                          (!running && node == null)
-                      ? null
-                      : toggle,
+                  label: powerLabel,
+                  onPressed: powerAction,
                 ),
               ),
             ),
@@ -309,7 +345,7 @@ class ConnectionCard extends ConsumerWidget {
                 child: Text(
                   label,
                   textAlign: TextAlign.center,
-                  style: phase == VpnPhase.error || waitingForReply
+                  style: warning
                       ? theme.textTheme.titleMedium?.copyWith(
                           color: colors.error,
                         )
@@ -340,13 +376,15 @@ class ConnectionCard extends ConsumerWidget {
         else if ((proxyOnly || combined) && connected)
           const ProxyAccessButton()
         else
-          recoveryAction(context),
+          recovery,
         if (sub == null) actions,
       ],
     );
     final selector = _CurrentServer(
       row: node,
-      open: openServers,
+      open:
+          openServers ??
+          (node == null ? null : () => inspect(context, ref, node!)),
       delay: delay,
       ping: pingCurrent,
       testing: testingCurrent,
@@ -387,7 +425,10 @@ class ConnectionCard extends ConsumerWidget {
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: [summary, const SizedBox(height: 10), selector],
+              children: [
+                selector,
+                if (sub != null) ...[const SizedBox(height: 12), summary],
+              ],
             ),
           ),
         ],
@@ -397,9 +438,9 @@ class ConnectionCard extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         controls,
-        if (sub != null) ...[SizedBox(height: compact ? 16 : 20), summary],
         const SizedBox(height: 12),
         selector,
+        if (sub != null) ...[const SizedBox(height: 12), summary],
       ],
     );
   }

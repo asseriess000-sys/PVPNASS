@@ -19,6 +19,32 @@ abstract final class ServerDescription {
     return value.substring(0, query).trimRight();
   }
 
+  /// Отображается только поле meta.serverDescription из корня профиля.
+  /// Любое сомнение скрывает подпись, сам документ от этого не меняется.
+  static String? profile(Object? document) {
+    if (document case {
+      'outbounds': final List<Object?> outbounds,
+      'meta': {'serverDescription': final String caption},
+    }) {
+      if (outbounds.isEmpty ||
+          caption.length > 256 ||
+          _unsafe.hasMatch(caption) ||
+          RegExp(
+            r'[\u200b-\u200f<>@]|(?:javascript|intent|data|file|tel|mailto|tg|https?)\s*:|'
+            r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b|(?:[0-9a-f]{0,4}:){2,}[0-9a-f]*|'
+            r'\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b|'
+            r'\b(?:token|secret|password|authorization|apikey|bearer)\b|[A-Za-z0-9_/-]{24,}',
+            caseSensitive: false,
+          ).hasMatch(caption)) {
+        return null;
+      }
+      final result = String.fromCharCodes(caption.trim().runes.take(30))
+          .trimRight();
+      return result.isEmpty ? null : result;
+    }
+    return null;
+  }
+
   static String? fromLink(String source) {
     if (source.startsWith('{') || source.startsWith('[')) return null;
     final hash = source.indexOf('#');

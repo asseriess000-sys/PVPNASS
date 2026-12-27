@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:pvpnass/data/import/import_service.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
+import 'package:pvpnass/domain/subscription/unsupported_link.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 
 /// Понятный текст ошибки: что случилось ([title]) и что делать ([action])
@@ -9,6 +12,26 @@ class FailureText {
   const FailureText(this.title, this.action);
   final String title;
   final String action;
+}
+
+String? unsupportedLinkText(
+  AppLocalizations l,
+  Set<UnsupportedLink> unsupported, {
+  TargetPlatform? platform,
+}) {
+  if ((platform ?? defaultTargetPlatform) != TargetPlatform.android ||
+      unsupported.isEmpty) {
+    return null;
+  }
+  final names = UnsupportedLink.values
+      .where(unsupported.contains)
+      .map((item) => item.title)
+      .join(', ');
+  return [
+    l.importUnsupportedSchemes(names),
+    if (unsupported.contains(UnsupportedLink.hysteria1))
+      l.importUnsupportedHysteria,
+  ].join(' ');
 }
 
 /// Код ошибки подписки → текст на языке интерфейса.
@@ -25,6 +48,18 @@ FailureText subscriptionFailureText(
   SubscriptionFailureCode.noConnection => FailureText(
     l.failSubNoConnectionTitle,
     l.failSubNoConnectionAction,
+  ),
+  SubscriptionFailureCode.routeChanged => FailureText(
+    l.failSubRouteTitle,
+    l.failSubRouteAction,
+  ),
+  SubscriptionFailureCode.unsafeRedirect => FailureText(
+    l.failSubRedirectTitle,
+    l.failSubRedirectAction,
+  ),
+  SubscriptionFailureCode.activeProfileChanged => FailureText(
+    l.failSubActiveTitle,
+    l.failSubActiveAction,
   ),
   SubscriptionFailureCode.dnsFailure => FailureText(
     l.failSubDnsFailureTitle,
@@ -74,13 +109,17 @@ FailureText subscriptionFailureText(
     l.failSubUnknownFormatTitle,
     l.failSubUnknownFormatAction,
   ),
+  SubscriptionFailureCode.encryptedContent => FailureText(
+    l.failSubEncryptedTitle,
+    l.failSubEncryptedAction,
+  ),
   SubscriptionFailureCode.wireguardConfig => FailureText(
     l.wireguardInvalid,
     l.wireguardCorrect,
   ),
   SubscriptionFailureCode.noServers => FailureText(
     l.failSubNoServersTitle,
-    l.failSubNoServersAction,
+    unsupportedLinkText(l, failure.unsupported) ?? l.failSubNoServersAction,
   ),
   SubscriptionFailureCode.missingProfile => FailureText(
     l.failSubProfileTitle,
@@ -92,9 +131,13 @@ FailureText subscriptionFailureText(
   ),
   SubscriptionFailureCode.damagedRefresh => FailureText(
     l.damagedRefresh,
-    failure.positions.isEmpty
-        ? l.damagedAction
-        : l.invalidEntries(failure.positions.take(10).join(', ')),
+    [
+      if (failure.positions.isEmpty)
+        l.damagedAction
+      else
+        l.invalidEntries(failure.positions.take(10).join(', ')),
+      ?unsupportedLinkText(l, failure.unsupported),
+    ].join('\n'),
   ),
   SubscriptionFailureCode.expired => FailureText(
     l.failSubExpiredTitle,

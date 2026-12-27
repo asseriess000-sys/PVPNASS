@@ -13,6 +13,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.VpnService
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.service.quicksettings.TileService
 import bridge.Bridge
@@ -88,7 +89,9 @@ class MainActivity : FlutterActivity() {
         VpnState.windows.start(windowToken)
         activeCheck.onVisible(true)
         networkType?.onVisible(true)
-        events?.success(VpnState.snapshot)
+        AndroidBackground.onReturn(this)
+        VpnWidget.changed(applicationContext)
+        events?.success(VpnState.currentSnapshot())
         VpnState.refreshStats?.invoke()
     }
 
@@ -174,8 +177,9 @@ class MainActivity : FlutterActivity() {
         })
         MethodChannel(messenger, "pvpnass/vpn").setMethodCallHandler { call, result ->
             when (call.method) {
-                "installUpdate" -> ReleaseInstaller.begin(this, call.argument<String>("path"),
-                    call.argument<Boolean>("system") == true, result)
+                "releaseOpen", "releaseRead", "releaseClose" -> ReleaseHttp.handle(this, call, result)
+                "releasePrepare", "releaseReport", "releaseHandled", "releaseSpace",
+                "installUpdate" -> ReleaseInstaller.handle(this, call, result)
                 "updates" -> result.success(runCatching {
                     ReleaseJob.configure(applicationContext, call.arguments as Map<*, *>)
                 }.getOrDefault(false))
@@ -254,7 +258,13 @@ class MainActivity : FlutterActivity() {
                         VpnState.main.post { result.success(ok) }
                     }
                 }
-                "state" -> result.success(VpnState.snapshot)
+                "state" -> result.success(VpnState.currentSnapshot())
+                "backgroundStatus" -> AndroidBackground.read(this, result)
+                "openBackground" -> result.success(AndroidBackground.open(this, call.arguments as? String))
+                "wifiReminder" -> result.success(runCatching {
+                    val enabled = call.arguments as? Boolean
+                    enabled != null && WifiNotice.save(this, enabled)
+                }.getOrDefault(false))
                 // Эти данные нужны только открытому экрану доступа. Не шлём
                 // их каждую секунду в общий поток событий или в журнал.
                 "proxyAccess" -> result.success(
@@ -283,30 +293,79 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     } else result.notImplemented()
                 }
-                "validate" -> {
+                "cancelSessionSwitch" -> {
+                    val revision = (call.arguments as? Number)?.toLong()
+                    result.success(revision != null && VpnState.plans.cancel(revision))
+                }
+                "validate", "switchServer", "armSessionSwitch" -> {
                     val args = call.arguments as Map<*, *>
                     val context = applicationContext
+                    val arming = call.method == "armSessionSwitch"
+                    val validate = call.method == "validate" || arming
+                    val switch = VpnState.switchVpn
+                    val deadline = SystemClock.elapsedRealtime() + 15_000
+                    if (!validate) {
+                        VpnState.plans.clear()
+                        activeCheck.cancel()
+                    }
                     VpnState.worker.execute {
-                        val error = AndroidPolicy.validate(context, JSONObject(args))
-                        VpnState.main.post { result.success(error) }
+                        val error = try {
+                            val profile = JSONObject(args)
+                            if (validate && !arming && !args.containsKey("sessionSeq")) {
+                                AndroidPolicy.validate(context, profile)
+                            } else if (switch == null || switch !== VpnState.switchVpn) {
+                                "selectionChanged"
+                            } else {
+                                val previous = profile.getLong("previous")
+                                val session = profile.getLong("sessionSeq")
+                                val epoch = profile.getLong("stopEpoch")
+                                val restore = !validate && profile.getBoolean("restore")
+                                val plan = if (arming) SwitchArm(
+                                    profile.getLong("planRevision"),
+                                    requireNotNull(args["wifiMinutes"] as? Int),
+                                    requireNotNull(args["recover"] as? Boolean),
+                                    profile.getLong("planExpires"),
+                                ) else null
+                                for (key in listOf("previous", "sessionSeq", "stopEpoch", "restore",
+                                        "planRevision", "wifiMinutes", "recover", "planExpires")) {
+                                    profile.remove(key)
+                                }
+                                switch(SwitchRequest(profile, previous, session, epoch, restore,
+                                    validate, deadline, plan))
+                            }
+                        } catch (_: PackageManager.NameNotFoundException) {
+                            "appMissing"
+                        } catch (_: IllegalArgumentException) {
+                            "unsupportedProfile"
+                        } catch (_: org.json.JSONException) {
+                            "unsupportedProfile"
+                        } catch (_: Exception) {
+                            "connectionFailed"
+                        }
+                        VpnState.main.post {
+                            result.success(if (validate) error else mapOf(
+                                "error" to error, "state" to VpnState.currentSnapshot()))
+                        }
                     }
                 }
                 "connect" -> {
                     val epoch = call.argument<Number>("stopEpoch")?.toLong()
-                    if (!VpnState.active && waiting == null && VpnState.stops.accepts(epoch)) {
+                    if (!VpnState.cleanup.failed && !VpnState.active &&
+                        waiting == null && VpnState.stops.accepts(epoch)) {
                         waiting = JSONObject(call.arguments as Map<*, *>).also {
                             it.put("stopEpoch", VpnState.stops.current)
                         }
                         VpnState.emit("connecting", waiting)
                         requestAccess()
-                    } else events?.success(VpnState.snapshot + ("stopEpoch" to VpnState.stops.current))
+                    } else events?.success(VpnState.currentSnapshot())
                     result.success(null)
                 }
                 "stop" -> {
                     activeCheck.cancel()
                     val managed = call.argument<Boolean>("managed") == true
                     if (waiting != null || !VpnState.active) {
-                        VpnState.stops.stop(managed)
+                        VpnState.stop(managed)
+                        if (!managed) LastSession.prefs(this).edit().putBoolean("active", false).apply()
                         permissionRequest.cancel()
                         waiting = null
                         VpnState.emit("disconnected")
@@ -314,9 +373,27 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "clearProfile" -> {
+                    VpnState.plans.clear()
                     VpnState.worker.execute {
                         LastSession.clear(this)
                         VpnState.main.post { result.success(null) }
+                    }
+                }
+                "canReplaceNodes", "invalidateNodes" -> {
+                    val ids = (call.arguments as? List<*>)?.map {
+                        (it as? Number)?.toLong() ?: -1L
+                    }?.toSet().orEmpty()
+                    // Дожидаемся уже поставленной в очередь смены сервера.
+                    VpnState.worker.execute {
+                        val safe = runCatching {
+                            check(VpnState.canReplaceNodes(ids))
+                            if (call.method == "invalidateNodes") {
+                                LastSession.invalidateIfStale(this, ids)
+                            }
+                        }.isSuccess
+                        VpnState.main.post {
+                            result.success(safe && waiting == null && VpnState.canReplaceNodes(ids))
+                        }
                     }
                 }
                 "boot" -> {
@@ -325,7 +402,9 @@ class MainActivity : FlutterActivity() {
                 }
                 "retain" -> {
                     val ids = (call.arguments as List<*>).map { (it as Number).toLong() }
+                    VpnState.plans.retain(ids.toSet())
                     VpnState.worker.execute {
+                        VpnState.plans.retain(ids.toSet())
                         val id = LastSession.prefs(this).getLong("node", -1)
                         val exits = LastSession.prefs(this).getStringSet("selectorIds", emptySet()).orEmpty()
                         if ((id >= 0 && id !in ids) || exits.any { it.toLongOrNull() !in ids }) LastSession.clear(this)
@@ -372,6 +451,7 @@ class MainActivity : FlutterActivity() {
         geoData = null
         SubscriptionJob.detach(jobs)
         jobs = null
+        ReleaseHttp.detach(this)
         ReleaseInstaller.detach(this)
         // Очередь пинга принадлежит окну. Не держим старые ядра замеров
         // после удаления задачи из недавних. Сам TUN принадлежит службе.
@@ -385,10 +465,15 @@ class MainActivity : FlutterActivity() {
         if (waiting != null) deny()
         super.cleanUpFlutterEngine(engine)
     }
-    private fun deny() {
+    private fun deny(reason: String = "permissionDenied") {
         permissionRequest.cancel()
-        VpnState.emit("error", waiting, "permissionDenied")
+        val request = waiting ?: return
         waiting = null
+        if (VpnState.stops.accepts(request.optLong("stopEpoch"))) {
+            VpnState.emit("error", request, reason)
+        } else {
+            events?.success(VpnState.currentSnapshot())
+        }
     }
     @Suppress("DEPRECATION")
     private fun requestAccess(vpnAlreadyAsked: Boolean = false) {
@@ -396,11 +481,13 @@ class MainActivity : FlutterActivity() {
         if (!VpnState.stops.accepts(request.optLong("stopEpoch"))) {
             permissionRequest.cancel()
             waiting = null
-            events?.success(VpnState.snapshot + ("stopEpoch" to VpnState.stops.current))
+            events?.success(VpnState.currentSnapshot())
             return
         }
         try {
-            val permission = if (request.optString("mode") == "proxy") null else VpnService.prepare(this)
+            val proxy = request.optString("mode") == "proxy"
+            if (!proxy && !VpnAdmission.canStart(this)) return deny("otherVpn")
+            val permission = if (proxy) null else VpnService.prepare(this)
             if (permission != null && vpnAlreadyAsked) deny()
             else if (permission != null) startActivityForResult(
                 permission, permissionRequest.begin(PermissionRequest.Step.VPN))
@@ -408,8 +495,14 @@ class MainActivity : FlutterActivity() {
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
                 !LastSession.prefs(this).getBoolean("asked", false)) {
                 LastSession.prefs(this).edit().putBoolean("asked", true).apply()
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    permissionRequest.begin(PermissionRequest.Step.NOTIFICATIONS))
+                try {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                        permissionRequest.begin(PermissionRequest.Step.NOTIFICATIONS))
+                } catch (_: RuntimeException) {
+                    // Сбой диалога POST_NOTIFICATIONS не отменяет согласие на VPN.
+                    permissionRequest.cancel()
+                    requestAccess(vpnAlreadyAsked = true)
+                }
             } else startSession()
         } catch (_: Exception) { deny() }
     }
@@ -420,7 +513,7 @@ class MainActivity : FlutterActivity() {
         r.remove("stopEpoch")
         if (!VpnState.stops.accepts(epoch)) {
             waiting = null
-            events?.success(VpnState.snapshot + ("stopEpoch" to VpnState.stops.current))
+            events?.success(VpnState.currentSnapshot())
             return
         }
         try {
@@ -429,14 +522,15 @@ class MainActivity : FlutterActivity() {
             waiting = null
         } catch (_: Exception) {
             VpnState.pending = null
-            deny()
+            waiting = null
+            AndroidBackground.events.record(BackgroundEvent.START_FAILED)
+            VpnState.emit("error", r, "connectionFailed")
         }
     }
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         if (documents?.result(code, result, data) == true) return
-        if (code == ReleaseInstaller.ACCESS) ReleaseInstaller.resume(this)
-        else if (code == ReleaseInstaller.CONFIRM) ReleaseInstaller.confirmed(this, result)
-        else if (!permissionRequest.finish(PermissionRequest.Step.VPN, code))
+        if (ReleaseInstaller.onActivityResult(this, code, result)) return
+        if (!permissionRequest.finish(PermissionRequest.Step.VPN, code))
             super.onActivityResult(code, result, data)
         else if (waiting != null) {
             if (result == RESULT_OK) requestAccess(vpnAlreadyAsked = true) else deny()

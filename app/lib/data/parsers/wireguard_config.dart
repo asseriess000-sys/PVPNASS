@@ -20,7 +20,28 @@ abstract final class WireguardConfig {
     r'^(?:\[([:0-9a-fA-F.]+)\]|([A-Za-z0-9.-]{1,253})):([0-9]{1,5})$',
   );
 
-  static bool looksLike(String text) => _section.hasMatch(text);
+  static bool looksLike(String text) =>
+      text.contains('[') && _section.hasMatch(text);
+
+  static final _interface = RegExp(
+    r'(?:^|[\r\n])[ \t]*\[interface\]',
+    caseSensitive: false,
+  );
+
+  /// Несколько готовых .conf в одном документе. У каждой секции Interface
+  /// ровно один Peer. Лимит относится ко всему вводу. Ошибка в любом блоке
+  /// останавливает импорт до записи, в том числе при неизвестных полях AWG.
+  static Iterable<String> links(String text) sync* {
+    if (text.length > maxBytes || utf8.encode(text).length > maxBytes) {
+      throw const FormatException();
+    }
+    var start = 0;
+    for (final separator in _interface.allMatches(text).skip(1)) {
+      yield toLink(text.substring(start, separator.start));
+      start = separator.start;
+    }
+    yield toLink(text.substring(start));
+  }
 
   /// Храним обычную ссылку WireGuard, которую умеют читать редактор и
   /// восстановление. Комментарии из файла не должны попадать в имя или БД.

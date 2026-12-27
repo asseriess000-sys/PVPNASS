@@ -26,27 +26,27 @@ final Provider<DateTime> calendarDateProvider = Provider.autoDispose<DateTime>((
 });
 
 typedef SeasonLook = ({DecorScene? scene, DecorLevel level, bool animated});
-final Provider<SeasonLook> seasonalLookProvider =
-    Provider.autoDispose<SeasonLook>((ref) {
-      final mode = ref.watch(optionProvider(SeasonCalendar.modeKey));
-      if (!mode.hasValue || mode.value == 'off') {
-        return (scene: null, level: DecorLevel.quiet, animated: false);
-      }
-      final manual = DecorScene.parse(mode.value);
-      final scene =
-          manual ??
-          SeasonCalendar.resolve(
-            ref.watch(calendarDateProvider),
-            skip: SeasonCalendar.skipped(
-              ref.watch(optionProvider(SeasonCalendar.skipKey)).value,
-            ),
-          );
-      return (
-        scene: scene,
-        level: DecorLevel.parse(
-          ref.watch(optionProvider(SeasonCalendar.levelKey)).value,
+final Provider<SeasonLook>
+seasonalLookProvider = Provider.autoDispose<SeasonLook>((ref) {
+  final mode = ref.watch(appearanceValueProvider(SeasonCalendar.modeKey));
+  if (mode == 'off' || mode == null && !ref.watch(appearanceReadyProvider)) {
+    return (scene: null, level: DecorLevel.quiet, animated: false);
+  }
+  final manual = DecorScene.parse(mode);
+  final scene =
+      manual ??
+      SeasonCalendar.resolve(
+        ref.watch(calendarDateProvider),
+        skip: SeasonCalendar.skipped(
+          ref.watch(appearanceValueProvider(SeasonCalendar.skipKey)),
         ),
-        animated:
-            ref.watch(optionProvider(SeasonCalendar.motionKey)).value != 'off',
       );
-    });
+  return (
+    scene: scene,
+    level: DecorLevel.parse(
+      ref.watch(appearanceValueProvider(SeasonCalendar.levelKey)),
+    ),
+    animated:
+        ref.watch(appearanceValueProvider(SeasonCalendar.motionKey)) != 'off',
+  );
+});

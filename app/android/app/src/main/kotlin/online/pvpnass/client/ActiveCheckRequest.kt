@@ -4,11 +4,12 @@ package online.pvpnass.client
 // Адрес проверяет та же политика Go, что используется при обычных замерах.
 internal data class ActiveCheckRequest(
     val node: Long, val service: String, val timeout: Int,
-    private val epoch: Long, private val proxyOnly: Boolean
+    private val epoch: Long, private val proxyOnly: Boolean, private val session: Long?
 ) {
     fun matches(state: Map<String, Any?>): Boolean =
         state["phase"] == "connected" && number(state["node"]) == node &&
-            number(state["stopEpoch"]) == epoch && (state["proxyOnly"] == true) == proxyOnly
+            number(state["stopEpoch"]) == epoch && (state["proxyOnly"] == true) == proxyOnly &&
+            number(state["sessionSeq"]) == session
 
     companion object {
         // Остальные отрицательные коды возвращает active_check.go.
@@ -36,7 +37,8 @@ internal data class ActiveCheckRequest(
             val service = map["service"] as? String ?: return null
             val epoch = number(state["stopEpoch"]) ?: return null
             if (node <= 0 || timeout !in 1L..20L || service.length > 512) return null
-            return ActiveCheckRequest(node, service, timeout.toInt(), epoch, state["proxyOnly"] == true)
+            return ActiveCheckRequest(node, service, timeout.toInt(), epoch, state["proxyOnly"] == true,
+                number(state["sessionSeq"]))
                 .takeIf { it.matches(state) }
         }
     }

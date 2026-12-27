@@ -1,12 +1,43 @@
 package bridge
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/proxy/tun"
 )
+
+func TestUncertainCloseBlocksNewSessions(t *testing.T) {
+	// Только функции-заглушки. Никаких fd, экземпляров ядра или портов.
+	if running != nil || cleanupFailed {
+		t.Fatal("unexpected initial state")
+	}
+	t.Cleanup(func() { mu.Lock(); cleanupFailed = false; mu.Unlock() })
+	for _, closeFn := range []func() error{
+		func() error { return errors.New("private data") },
+		func() error { panic("private data") },
+	} {
+		mu.Lock()
+		if closeComponent(func() error { return nil }) != nil || cleanupFailed {
+			mu.Unlock()
+			t.Fatal("clean close rejected")
+		}
+		err := closeComponent(closeFn)
+		mu.Unlock()
+		if err != errCleanup || !cleanupFailed || Stop() != errCleanup || Stop() != errCleanup ||
+			IsRunning() || ConfigureSession(0, 0, 0) || QueryStats(true) != -1 {
+			t.Fatal("uncertain close lost")
+		}
+		if new(Profile).Start(0, false, false) != errCleanup || new(ProxyProfile).Start() != "cleanupFailed" {
+			t.Fatal("startup allowed after uncertain cleanup")
+		}
+		mu.Lock()
+		cleanupFailed = false
+		mu.Unlock()
+	}
+}
 
 func TestOffline(t *testing.T) {
 	if Version() != "26.11.9" {
@@ -15,7 +46,7 @@ func TestOffline(t *testing.T) {
 	if Test("bad") || !Test(`{"outbounds":[{"protocol":"freedom"}]}`) {
 		t.Fatal("parser")
 	}
-	if QueryStats(true) != -1 || QueryStats(false) != -1 {
+	if IsRunning() || QueryStats(true) != -1 || QueryStats(false) != -1 {
 		t.Fatal("unexpected session")
 	}
 	if Stop() != nil {

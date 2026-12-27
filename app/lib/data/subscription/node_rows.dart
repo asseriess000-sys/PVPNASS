@@ -3,6 +3,7 @@ import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/parsers/json_utils.dart';
 import 'package:pvpnass/data/parsers/link_parser.dart';
 import 'package:pvpnass/data/subscription/xray_json_node.dart';
+import 'package:pvpnass/domain/nodes/server_description.dart';
 import 'package:pvpnass/domain/nodes/server_node.dart';
 import 'package:pvpnass/domain/subscription/subscription_entry.dart';
 
@@ -13,6 +14,31 @@ import 'package:pvpnass/domain/subscription/subscription_entry.dart';
 /// (даже неизвестные параметры), а формат базы не зависит от модели.
 abstract final class NodeRows {
   static const kindServer = 'server';
+
+  // Строки Drift неизменяемы. После обновления объект новый, а прежний
+  // вместе с подписью можно убрать из памяти. Не держим копию исходника.
+  static final _captions = Expando<({String? text})>();
+
+  static String? description(ServerNodeRow row, {required bool metadata}) {
+    if (row.kind != kindServer) return null;
+    if (!metadata) return ServerDescription.fromLink(row.rawSource);
+    final cached = _captions[row];
+    if (cached != null) return cached.text;
+    final raw = row.rawSource.trimLeft();
+    String? value;
+    if (!raw.startsWith('{') && !raw.startsWith('[')) {
+      value = ServerDescription.fromLink(raw);
+    }
+    final json = row.providerJson ?? raw;
+    if (value == null &&
+        json.length <= 1024 * 1024 &&
+        json.trimLeft().startsWith('{') &&
+        json.contains('serverDescription')) {
+      value = ServerDescription.profile(Json.tryDecode(json, uniqueKeys: true));
+    }
+    _captions[row] = (text: value);
+    return value;
+  }
 
   static ServerNodesCompanion toRow(
     SubscriptionEntry entry, {
@@ -50,9 +76,12 @@ abstract final class NodeRows {
     final raw = row.providerJson ?? row.rawSource;
     final ServerNode? node;
     if (raw.trimLeft().startsWith('{')) {
-      final config = Json.map(Json.tryDecode(raw));
+      final config = Json.map(Json.tryDecode(raw, uniqueKeys: true));
       node = config == null ? null : XrayJsonNodes.fromConfig(config, raw);
     } else {
+      // Повреждённое поле дополнительных правил не может быть новой
+      // ссылкой или разрешением вернуться к ссылке без этих правил.
+      if (row.providerJson != null) return null;
       final r = LinkParser.parse(raw);
       node = r is LinkParsed ? r.node : null;
     }

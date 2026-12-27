@@ -42,6 +42,13 @@ class EntryRules {
 /// разделители, дедупликация, стабильные ключи.
 abstract final class SubscriptionParser {
   static const _zeroUuid = '00000000-0000-0000-0000-000000000000';
+  static const _invalid = SubscriptionFailure(
+    SubscriptionFailureCode.unknownFormat,
+  );
+  static const _tooLarge = SubscriptionFailure(
+    SubscriptionFailureCode.tooLarge,
+  );
+  static final _newline = RegExp(r'\r\n?|\n');
 
   /// Бросает [SubscriptionFailure] (emptyResponse / htmlPage / unknownFormat),
   /// если тело вообще не похоже на подписку. Отдельные плохие строки
@@ -52,7 +59,9 @@ abstract final class SubscriptionParser {
     void Function(String)? onComment,
     void Function(Map<String, Object?>)? onEnvelope,
   }) {
-    final input = body.replaceFirst('﻿', '').trim();
+    if (body.length > 10 * 1024 * 1024) throw _tooLarge;
+    if (body.contains('\x00')) throw _invalid;
+    final input = body.trim();
     if (WireguardConfig.looksLike(input)) return _wireguard(input, rules);
     final text = _payload(input, onComment);
     if (text.isEmpty) {
@@ -67,13 +76,14 @@ abstract final class SubscriptionParser {
     if (_isHtml(text)) {
       throw const SubscriptionFailure(SubscriptionFailureCode.htmlPage);
     }
-    if (text.contains('://')) {
+    if (text.contains('://') || text.contains('{')) {
       return _links(text, SubscriptionFormat.plainLinks, rules, onComment);
     }
 
     final decoded = TextCodecs.base64Text(text);
     if (decoded != null) {
-      final innerText = decoded.replaceFirst('﻿', '').trim();
+      if (decoded.contains('\x00')) throw _invalid;
+      final innerText = decoded.trim();
       if (WireguardConfig.looksLike(innerText)) {
         return _wireguard(innerText, rules);
       }
@@ -88,8 +98,16 @@ abstract final class SubscriptionParser {
         return _links(inner, SubscriptionFormat.base64Links, rules, onComment);
       }
     }
-
-    throw const SubscriptionFailure(SubscriptionFailureCode.unknownFormat);
+    if (text.contains(_newline)) {
+      final parsed = _links(
+        text,
+        SubscriptionFormat.base64Links,
+        rules,
+        onComment,
+      );
+      if (parsed.entries.isNotEmpty) return parsed;
+    }
+    throw _invalid;
   }
 
   // Отдельный формат до обработки комментариев и списка ссылок. Если
@@ -99,9 +117,12 @@ abstract final class SubscriptionParser {
       SubscriptionFailureCode.wireguardConfig,
     );
     try {
-      final item = LinkParser.parse(WireguardConfig.toLink(text));
-      if (item is! LinkParsed) throw invalid;
-      final builder = _Builder(rules)..addNode(item.node);
+      final builder = _Builder(rules);
+      for (final link in WireguardConfig.links(text)) {
+        final item = LinkParser.parse(link);
+        if (item is! LinkParsed) throw invalid;
+        builder.addNode(item.node);
+      }
       return builder.build(SubscriptionFormat.wireguardConfig);
     } on FormatException {
       throw invalid;
@@ -111,8 +132,8 @@ abstract final class SubscriptionParser {
   // Иногда служебные строки стоят перед всем JSON или перед Base64.
   // У обычного списка оставляем исходный текст для точных номеров ошибок.
   static String _payload(String text, void Function(String)? onComment) {
-    if (!text.startsWith('#')) return text;
-    final line = RegExp(r'#[^\r\n]*(?:[\r\n]\s*|$)');
+    if (!text.startsWith('#') && !text.startsWith('//')) return text;
+    final line = RegExp(r'(?:#|//)[^\r\n]*(?:[\r\n]\s*|$)');
     var start = 0;
     while (start < text.length) {
       final match = line.matchAsPrefix(text, start);
@@ -126,16 +147,37 @@ abstract final class SubscriptionParser {
       return text;
     }
     if (onComment != null) {
+      var position = 1;
       for (final item in line.allMatches(text.substring(0, start))) {
-        onComment(item[0]!.trimRight());
+        final value = item[0]!;
+        _comment(value.trimRight(), position, onComment);
+        position += _newline.allMatches(value).length;
       }
     }
     return body;
   }
 
-  static bool _isHtml(String text) =>
-      text.startsWith('<') &&
-      RegExp('<(!doctype|html|body)', caseSensitive: false).hasMatch(text);
+  // Hiddify также допускает // в первых десяти строках. Переносим
+  // только поля карточки, не внешние команды и адреса обновлений.
+  static final _card = RegExp(
+    r'^//\s*(profile-title|profile-update-interval|subscription-userinfo|'
+    r'profile-web-page-url|support-url)\s*:',
+    caseSensitive: false,
+  );
+
+  static void _comment(
+    String line,
+    int position,
+    void Function(String)? onComment,
+  ) {
+    if (line.startsWith('#')) {
+      onComment?.call(line);
+    } else if (position <= 10 && _card.hasMatch(line)) {
+      onComment?.call('#${line.substring(2)}');
+    }
+  }
+
+  static bool _isHtml(String text) => text.startsWith('<');
 
   /// Признак узла-«пустышки»: так панели пишут разделители и сообщения.
   static bool isPlaceholder(LinkNode node) =>
@@ -149,11 +191,46 @@ abstract final class SubscriptionParser {
     void Function(String)? onComment,
   ) {
     final builder = _Builder(rules);
-    final lines = text.split(RegExp(r'\r\n?|\n'));
-    for (var i = 0; i < lines.length; i++) {
-      final line = lines[i].trim();
+    var cursor = 0;
+    var number = 0;
+    final hasCr = text.contains('\r');
+    while (cursor < text.length) {
+      final start = cursor;
+      final separator = hasCr
+          ? text.indexOf(_newline, start)
+          : text.indexOf('\n', start);
+      final end = separator < 0 ? text.length : separator;
+      cursor = end + 1;
+      if (hasCr &&
+          cursor < text.length &&
+          text.codeUnitAt(end) == 13 &&
+          text.codeUnitAt(cursor) == 10) {
+        cursor++;
+      }
+      final line = text.substring(start, end).trim();
+      final position = ++number;
       if (line.isEmpty || line.startsWith('#') || line.startsWith('//')) {
-        if (line.startsWith('#')) onComment?.call(line);
+        _comment(line, position, onComment);
+        continue;
+      }
+      if (_isHtml(line)) {
+        throw const SubscriptionFailure(SubscriptionFailureCode.htmlPage);
+      }
+      // Не ищем ссылки внутри оборванного массива, HTML или строки JSON.
+      // Переводы строк допустимы только между целыми записями.
+      if (line.startsWith('{') || line.startsWith('[')) {
+        final begin = text.indexOf(line[0], start);
+        final stop = Json.containerEnd(text, begin);
+        if (stop == null) throw _invalid;
+        final sep = _newline.allMatches(text, stop).firstOrNull;
+        if (text.substring(stop, sep?.start).trim().isNotEmpty) throw _invalid;
+        cursor = sep?.end ?? text.length;
+        final raw = text.substring(begin, stop);
+        number += _newline.allMatches(raw).length;
+        final value = Json.tryDecode(raw, uniqueKeys: true);
+        for (final record in ProfileDocument.records(value)) {
+          builder.addRecord(record, position);
+        }
         continue;
       }
       // Применимо только к списку подписки. В ручном импорте команду
@@ -162,10 +239,16 @@ abstract final class SubscriptionParser {
         onComment(line);
         continue;
       }
-      builder.addRecord(
-        line.startsWith('{') ? Json.tryDecode(line) : line,
-        i + 1,
-      );
+      if (!line.contains('://') && line.length >= 12) {
+        final inner = TextCodecs.base64Text(line)?.trim();
+        if (inner != null &&
+            !inner.contains(_newline) &&
+            LinkParser.schemeOf(inner) != null) {
+          builder.addRecord(inner, position);
+          continue;
+        }
+      }
+      builder.addRecord(line, position);
     }
     return builder.build(format);
   }
@@ -177,20 +260,13 @@ abstract final class SubscriptionParser {
     void Function(Map<String, Object?>)? onEnvelope,
   ) {
     if (!text.startsWith('[') && !text.startsWith('{')) return null;
-    final decoded = Json.tryDecode(text);
-    if (decoded == null) {
-      // Не принимаем оборванный документ с адресами DoH за список ссылок.
-      final lines = text.split(RegExp(r'\r\n?|\n'));
-      if (lines.length > 1 &&
-          lines.any(
-            (line) =>
-                LinkParser.isNodeLink(line) ||
-                Json.map(Json.tryDecode(line))?['outbounds'] is List,
-          )) {
-        return _links(text, SubscriptionFormat.plainLinks, rules, onComment);
-      }
-      throw const SubscriptionFailure(SubscriptionFailureCode.unknownFormat);
+    final end = Json.containerEnd(text, 0);
+    if (end == null) throw _invalid;
+    if (end < text.length) {
+      return _links(text, SubscriptionFormat.plainLinks, rules, onComment);
     }
+    final decoded = Json.tryDecode(text, uniqueKeys: true);
+    if (decoded == null) throw _invalid;
     final builder = _Builder(rules);
     if (decoded is Map && decoded.containsKey('outbounds')) {
       final node = ProfileDocument.profile(Json.map(decoded)!, raw: text);
@@ -222,9 +298,15 @@ class _Builder {
   /// Записи по порядку: готовые разделители и узлы, ключ которых
   /// определяется в [build] (нужно знать, есть ли у узла «тёзки»).
   final _items = <Object>[];
+  // Для уникального узла достаточно запомнить одно имя. Множество имён
+  // у каждого из тысяч серверов не требуется. null означает разночтение.
+  final _firstNames = <String, String?>{};
   var _separatorIndex = 0;
 
   void addRecord(Object? value, int position) {
+    if (_items.length + failures.length >= 50000) {
+      throw SubscriptionParser._tooLarge;
+    }
     if (value is String) {
       switch (LinkParser.parse(value)) {
         case LinkParsed(:final node):
@@ -266,7 +348,11 @@ class _Builder {
     } else if (node is XrayJsonNode && node.summary.address == '0.0.0.0') {
       _separator(node.name, SeparatorKind.notice);
     } else {
-      _items.add((node, StableKey.of(node)));
+      final key = StableKey.of(node);
+      final name = node.name.trim();
+      final first = _firstNames.putIfAbsent(key, () => name);
+      if (first != null && first != name) _firstNames[key] = null;
+      _items.add((node, key));
     }
   }
 
@@ -282,13 +368,6 @@ class _Builder {
   }
 
   ParsedSubscription build(SubscriptionFormat format) {
-    // Сколько раз встречается каждое подключение.
-    final names = <String, Set<String>>{};
-    for (final item in _items) {
-      if (item is (ServerNode, String)) {
-        (names[item.$2] ??= {}).add(item.$1.name.trim());
-      }
-    }
     final entries = <SubscriptionEntry>[];
     final keys = <String>{};
     final profiles = <String, XrayJsonNode>{};
@@ -299,7 +378,7 @@ class _Builder {
           entries.add(s);
         case (final ServerNode node, final String base):
           // Одно подключение под разными именами — разные записи (не дубли).
-          var key = names[base]!.length > 1
+          var key = _firstNames[base] == null
               ? StableKey.withName(base, node.name)
               : base;
           // При общем выходе правила и резервные серверы могут различаться.

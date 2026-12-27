@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/core/di/providers.dart';
+import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/data/vpn/server_switch.dart';
@@ -22,10 +23,29 @@ final switchTargetProvider = StreamProvider<int?>(
   (ref) => ref.watch(serverSwitchProvider).targets,
 );
 
+// Замер, избранное и позиция в списке могут обновиться между кадрами.
+// Все сведения самого профиля должны остаться теми, что видел пользователь.
+bool _sameProfile(ServerNodeRow? current, ServerNodeRow shown) =>
+    current != null &&
+    current.kind == NodeRows.kindServer &&
+    shown.kind == NodeRows.kindServer &&
+    current.id == shown.id &&
+    current.subscriptionId == shown.subscriptionId &&
+    current.stableKey == shown.stableKey &&
+    current.name == shown.name &&
+    current.protocol == shown.protocol &&
+    current.address == shown.address &&
+    current.port == shown.port &&
+    current.network == shown.network &&
+    current.security == shown.security &&
+    current.rawSource == shown.rawSource &&
+    current.providerJson == shown.providerJson &&
+    current.tags == shown.tags;
+
 Future<void> chooseServer(
   BuildContext context,
   WidgetRef ref,
-  int id,
+  ServerNodeRow shown,
   VoidCallback? selected, {
   Future<bool> Function()? stillCurrent,
 }) async {
@@ -33,6 +53,27 @@ Future<void> chooseServer(
   final db = ref.read(appDatabaseProvider);
   final coordinator = ref.read(serverSwitchProvider);
   final engine = coordinator.engine;
+  final id = shown.id;
+  final android = Theme.of(context).platform == TargetPlatform.android;
+  // При удалении сервера его строка исчезнет вместе с контекстом.
+  final host = Scaffold.maybeOf(context);
+  void showChanged() {
+    if (host != null && host.mounted) {
+      notice(host.context, l.serverListChanged);
+    }
+  }
+
+  Future<void> save(int target) => db.settingsDao.put(
+    SubscriptionRepository.selectedNodeKey,
+    target.toString(),
+  );
+  Future<bool> saveOffline() => db.transaction(() async {
+    final current = await db.serverNodesDao.byId(id);
+    if (!_sameProfile(current, shown)) return false;
+    if (stillCurrent != null && !await stillCurrent()) return false;
+    await save(id);
+    return true;
+  });
   VpnError? failure;
   var restore = true;
   try {
@@ -46,14 +87,19 @@ Future<void> chooseServer(
             row.address != 'demo.invalid' &&
             NodeRows.toNode(row)?.isSupported == true;
       },
-      save: (target) => db.settingsDao.put(
-        SubscriptionRepository.selectedNodeKey,
-        target.toString(),
-      ),
+      save: save,
+      saveOffline: android ? saveOffline : null,
       confirm: () async {
         final prefs = await db.settingsDao.all();
-        final hint =
-            engine is SessionEngine && engine.sessionMode == 'proxyOnly'
+        final hint = coordinator.keepsTunnel
+            ? [
+                l.linuxSwitchHint,
+                if (engine is SessionEngine &&
+                    engine.sessionMode == 'android' &&
+                    prefs['android.inbound'] == 'combined')
+                  l.proxySwap,
+              ].join('\n')
+            : engine is SessionEngine && engine.sessionMode == 'proxyOnly'
             ? l.proxySwap
             : l.swapHint;
         restore = prefs['vpn.restoreSwitch'] != 'off';
@@ -76,12 +122,18 @@ Future<void> chooseServer(
               ],
             ),
           );
-          if (ok != true || !context.mounted) return false;
+          if (ok != true) return false;
         }
-        // Пока пользователь подтверждал разрыв соединения, замер мог
+        // Пока пользователь подтверждал смену сервера, замер мог
         // устареть или подписка могла заменить адрес выбранного сервера.
         if (stillCurrent != null && !await stillCurrent()) {
           if (context.mounted) notice(context, l.pickOutdated);
+          return false;
+        }
+        // Обычное касание не использует проверку результатов пинга.
+        // Подписка могла изменить правила, сохранив id и адрес сервера.
+        if (android && !_sameProfile(await db.serverNodesDao.byId(id), shown)) {
+          showChanged();
           return false;
         }
         if (!context.mounted) return false;
@@ -91,11 +143,19 @@ Future<void> chooseServer(
       restore: () => restore,
       onFailure: (error) => failure = error,
     );
+    if (android &&
+        result == SwitchResult.unavailable &&
+        failure == VpnError.selectionChanged) {
+      showChanged();
+      return;
+    }
     if (!context.mounted) return;
     if (result == SwitchResult.selected) {
       selected?.call();
     } else if (result != SwitchResult.cancelled) {
       final message = switch (result) {
+        SwitchResult.restored when failure == VpnError.selectionChanged =>
+          l.swapBad,
         SwitchResult.restored => l.swapReturned,
         SwitchResult.busy => l.swapBusy,
         SwitchResult.unavailable => failure == null ? l.swapBad : l.swapInvalid,

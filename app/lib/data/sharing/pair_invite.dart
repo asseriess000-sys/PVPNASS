@@ -13,17 +13,41 @@ enum PairProblem implements Exception {
   failed,
   rejected,
   cancelled,
+  wrongKind,
+}
+
+/// Старые ссылки по-прежнему относятся только к подпискам. Вид данных
+/// входит в заголовок QR и в проверяемые данные каждого сообщения.
+enum PairKind {
+  subscription('', 8192, PairStage.subscription),
+  server('server/', 60 * 1024, PairStage.server);
+
+  PairKind(this.path, this.limit, this.stage);
+  final String path;
+  final int limit;
+  final PairStage stage;
+
+  // Длина кадра хранится в двух байтах. Учитываем nonce и тег AES-GCM.
+  int get frameLimit => limit + 28;
 }
 
 /// В QR нет адреса подписки. Код для сверки глазами не является паролем.
 /// Случайный ключ используется только для одной передачи и живёт в памяти.
 final class PairInvite {
-  PairInvite._(this.address, this.port, this.code, this.expires, this._bytes);
+  PairInvite._(
+    this.address,
+    this.port,
+    this.code,
+    this.expires,
+    this._bytes,
+    this.kind,
+  );
 
   factory PairInvite.create(
     PairNetwork network,
     int port, {
     required DateTime now,
+    PairKind kind = PairKind.subscription,
   }) {
     if (port < 1024 || port > 65535) throw PairProblem.invalid;
     final random = Random.secure();
@@ -33,10 +57,15 @@ final class PairInvite {
       random.nextInt(1000000).toString().padLeft(6, '0'),
       now.add(lifetime).millisecondsSinceEpoch ~/ 1000,
       Uint8List.fromList(List.generate(32, (_) => random.nextInt(256))),
+      kind,
     );
   }
 
-  factory PairInvite.parse(String text, {required DateTime now}) {
+  factory PairInvite.parse(
+    String text, {
+    required DateTime now,
+    PairKind? expected,
+  }) {
     if (text.length > 160) throw PairProblem.invalid;
     final match = _pattern.firstMatch(text);
     if (match == null || match.end != text.length) throw PairProblem.invalid;
@@ -49,8 +78,12 @@ final class PairInvite {
         port.toString() != match[2]) {
       throw PairProblem.invalid;
     }
+    final kind = text.startsWith('pvpnass-pair://v1/server/')
+        ? PairKind.server
+        : PairKind.subscription;
+    if (expected != null && kind != expected) throw PairProblem.wrongKind;
     final raw = base64Url.decode('${match[5]!}=');
-    final invitation = PairInvite._(ip, port, match[3]!, expires, raw);
+    final invitation = PairInvite._(ip, port, match[3]!, expires, raw, kind);
     if (raw.length != 32 || invitation.qr != text) {
       invitation.dispose();
       throw PairProblem.invalid;
@@ -63,18 +96,20 @@ final class PairInvite {
   }
 
   static final _pattern = RegExp(
-    r'^pvpnass-pair://v1/([0-9.]{7,15})/([0-9]{4,5})/([0-9]{6})/([1-9][0-9]{9})#([A-Za-z0-9_-]{43})$',
+    r'^pvpnass-pair://v1/(?:server/)?([0-9.]{7,15})/([0-9]{4,5})/([0-9]{6})/([1-9][0-9]{9})#([A-Za-z0-9_-]{43})$',
   );
   static const lifetime = Duration(minutes: 2);
   static final _cipher = AesGcm.with256bits();
   final String address;
+  final PairKind kind;
   final int port;
   final String code;
   final int expires;
   final Uint8List _bytes;
   bool _closed = false;
 
-  String get _header => 'pvpnass-pair://v1/$address/$port/$code/$expires';
+  String get _header =>
+      'pvpnass-pair://v1/${kind.path}$address/$port/$code/$expires';
   String get qr {
     if (_closed) throw PairProblem.expired;
     return '$_header#${base64Url.encode(_bytes).replaceFirst('=', '')}';
@@ -113,7 +148,9 @@ final class PairInvite {
     List<int> challenge = const [],
   }) async {
     if (_closed) throw PairProblem.expired;
-    if (message.length < 28 || message.length > 8400) throw PairProblem.invalid;
+    if (message.length < 28 || message.length > kind.frameLimit) {
+      throw PairProblem.invalid;
+    }
     final key = SecretKey(Uint8List.fromList(_bytes));
     try {
       final box = SecretBox.fromConcatenation(
@@ -140,7 +177,7 @@ final class PairInvite {
   }
 }
 
-enum PairStage { ready, subscription, received }
+enum PairStage { ready, subscription, received, server }
 
 /// Только адреса из одной частной подсети. Никаких имён, маршрутизаторов,
 /// автоматического обнаружения других устройств или соединений с интернетом.

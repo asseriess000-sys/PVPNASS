@@ -7,6 +7,7 @@ import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/proxy_account.dart';
 import 'package:pvpnass/domain/config/xray_config_options.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 import 'package:pvpnass/ui/widgets/glass_controls.dart';
@@ -132,27 +133,41 @@ class _ProxyCredentialsState extends ConsumerState<ProxyCredentials> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (android && (separate || widget.socks && widget.http))
-          GlassSwitch(
-            key: const Key('proxy-separate'),
-            title: Text(l.nativeSeparateProxy),
-            value: separate,
-            onChanged: enabled
-                ? (value) => change(value ? ProxyAccount.split : null)
-                : null,
+          OptionHelp(
+            title: l.nativeSeparateProxy,
+            message: l.tipSeparateAuth,
+            child: GlassSwitch(
+              key: const Key('proxy-separate'),
+              title: Text(l.nativeSeparateProxy),
+              value: separate,
+              onChanged: enabled
+                  ? (value) => change(value ? ProxyAccount.split : null)
+                  : null,
+            ),
           ),
         if (!separate)
-          GlassSwitch(
-            title: Text(l.manualAccess),
-            value: manual,
-            onChanged: enabled ? (value) => change(value ? 'on' : null) : null,
+          OptionHelp(
+            title: l.manualAccess,
+            message: l.tipManualAuth,
+            child: GlassSwitch(
+              title: Text(l.manualAccess),
+              value: manual,
+              onChanged: enabled
+                  ? (value) => change(value ? 'on' : null)
+                  : null,
+            ),
           ),
         if (manual || separate)
-          ListTile(
-            title: Text(l.proxyChangeAuth),
-            trailing: const Icon(Icons.key_rounded),
-            onTap: enabled
-                ? () => change(separate ? ProxyAccount.split : 'on')
-                : null,
+          OptionHelp(
+            title: l.proxyChangeAuth,
+            message: l.tipManualAuth,
+            child: ListTile(
+              title: Text(l.proxyChangeAuth),
+              trailing: const Icon(Icons.key_rounded),
+              onTap: enabled
+                  ? () => change(separate ? ProxyAccount.split : 'on')
+                  : null,
+            ),
           )
         else
           Padding(
@@ -207,17 +222,25 @@ class _SeparateEditorState extends State<_SeparateEditor> {
     List<Widget> account(bool isSocks) {
       final manual = (isSocks ? socks : http) != null;
       return [
-        GlassSwitch(
-          key: Key(isSocks ? 'proxy-socks-manual' : 'proxy-http-manual'),
-          title: Text(isSocks ? l.nativeSocksManual : l.nativeHttpManual),
-          value: manual,
-          onChanged: (enabled) => edit(isSocks, manual: enabled),
+        OptionHelp(
+          title: isSocks ? l.nativeSocksManual : l.nativeHttpManual,
+          message: l.tipManualAuth,
+          child: GlassSwitch(
+            key: Key(isSocks ? 'proxy-socks-manual' : 'proxy-http-manual'),
+            title: Text(isSocks ? l.nativeSocksManual : l.nativeHttpManual),
+            value: manual,
+            onChanged: (enabled) => edit(isSocks, manual: enabled),
+          ),
         ),
         if (manual)
-          ListTile(
-            title: Text(l.proxyChangeAuth),
-            trailing: const Icon(Icons.key_rounded),
-            onTap: () => edit(isSocks, manual: true),
+          OptionHelp(
+            title: l.proxyChangeAuth,
+            message: l.tipManualAuth,
+            child: ListTile(
+              title: Text(l.proxyChangeAuth),
+              trailing: const Icon(Icons.key_rounded),
+              onTap: () => edit(isSocks, manual: true),
+            ),
           )
         else
           Padding(
@@ -298,30 +321,38 @@ class _CredentialsEditorState extends State<_CredentialsEditor>
         children: [
           Text(l.manualHint),
           const SizedBox(height: 12),
-          TextField(
-            controller: name,
-            autocorrect: false,
-            enableSuggestions: false,
-            maxLength: 48,
-            textInputAction: TextInputAction.next,
-            decoration: InputDecoration(labelText: l.proxyUsername),
+          OptionHelp(
+            title: l.proxyUsername,
+            message: l.tipProxyUser,
+            child: TextField(
+              controller: name,
+              autocorrect: false,
+              enableSuggestions: false,
+              maxLength: 48,
+              textInputAction: TextInputAction.next,
+              decoration: InputDecoration(labelText: l.proxyUsername),
+            ),
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: pass,
-            obscureText: hidden,
-            autocorrect: false,
-            enableSuggestions: false,
-            maxLength: 96,
-            decoration: InputDecoration(
-              labelText: l.proxyPasscode,
-              suffixIcon: IconButton(
-                tooltip: hidden ? l.proxyReveal : l.proxyConceal,
-                onPressed: () => setState(() => hidden = !hidden),
-                icon: Icon(
-                  hidden
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+          OptionHelp(
+            title: l.proxyPasscode,
+            message: l.tipProxyPassword,
+            child: TextField(
+              controller: pass,
+              obscureText: hidden,
+              autocorrect: false,
+              enableSuggestions: false,
+              maxLength: 96,
+              decoration: InputDecoration(
+                labelText: l.proxyPasscode,
+                suffixIcon: IconButton(
+                  tooltip: hidden ? l.proxyReveal : l.proxyConceal,
+                  onPressed: () => setState(() => hidden = !hidden),
+                  icon: Icon(
+                    hidden
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
                 ),
               ),
             ),

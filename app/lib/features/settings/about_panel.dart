@@ -8,10 +8,12 @@ import 'package:pvpnass/app/desktop_shell.dart';
 import 'package:pvpnass/core/di/providers.dart';
 import 'package:pvpnass/data/updates/download.dart';
 import 'package:pvpnass/data/updates/installer.dart';
+import 'package:pvpnass/data/updates/recovery.dart';
 import 'package:pvpnass/data/updates/releases.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
+import 'package:pvpnass/features/common/option_help.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/settings/log_view.dart';
 import 'package:pvpnass/features/settings/release_panel.dart';
@@ -43,8 +45,13 @@ class AboutPanel extends ConsumerWidget {
     final versions = [
       (l.appBuild, build.isEmpty ? version : '$version+$build'),
       (l.coreVersion, core.isEmpty ? l.unknownVersion : core),
-      (l.xrayApi, Platform.isAndroid ? 'Go Mobile' : 'StatsService · gRPC'),
-      if (!Platform.isAndroid)
+      (
+        l.xrayApi,
+        Platform.isAndroid
+            ? 'Go Mobile'
+            : 'StatsService · gRPC',
+      ),
+      if (Platform.isWindows)
         (l.helperProtocol, WindowsBroker.protocol.toString()),
       (l.localSchema, ref.watch(appDatabaseProvider).schemaVersion.toString()),
     ];
@@ -175,7 +182,9 @@ class AboutPanel extends ConsumerWidget {
         ListTile(
           leading: const Icon(Icons.balance_rounded),
           title: Text(l.licensesAction),
-          subtitle: Text(l.licensesSummary),
+          subtitle: Text(
+            Platform.isLinux ? l.linuxLicensesSummary : l.licensesSummary,
+          ),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => showLicensePage(
             context: context,
@@ -183,7 +192,6 @@ class AboutPanel extends ConsumerWidget {
             applicationVersion: version,
           ),
         ),
-        const UpdatePanel(),
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text(l.privacyText, style: theme.textTheme.bodySmall),
@@ -193,19 +201,167 @@ class AboutPanel extends ConsumerWidget {
   }
 }
 
+Future<void> showReleaseRecovery(
+  BuildContext context, {
+  ReleaseRecovery? cancellation,
+}) async {
+  final scope = ProviderScope.containerOf(context, listen: false);
+  final recovery = cancellation ?? scope.read(releaseRecoveryProvider);
+  if (recovery == null || !recovery.claimNotice()) return;
+  final l = AppLocalizations.of(context);
+  if (!recovery.intact) {
+    notice(
+      context,
+      recovery.installed ? l.releaseChanged : l.releaseResultUnknown,
+      kind: NoticeKind.error,
+    );
+    return;
+  }
+  final engine = scope.read(vpnEngineProvider);
+  final node = recovery.node;
+  final epoch = recovery.stopEpoch;
+  if (epoch != null &&
+      (engine is! ManagedSwitchEngine || engine.stopEpoch != epoch)) {
+    return;
+  }
+  final message = epoch != null
+      ? l.releaseCancelled
+      : recovery.installed
+      ? l.releaseRestored
+      : l.releaseResultUnknown;
+  if (node == null ||
+      engine.current.phase == VpnPhase.connected ||
+      engine.current.phase == VpnPhase.connecting ||
+      engine.current.phase == VpnPhase.disconnecting ||
+      engine.current.error == VpnError.cleanupFailed ||
+      engine.current.error == VpnError.trafficBlocked) {
+    notice(
+      context,
+      message,
+      kind: recovery.installed ? NoticeKind.success : NoticeKind.error,
+    );
+    return;
+  }
+  final retry = await showDialog<bool>(
+    context: context,
+    builder: (prompt) => SurfaceAlert(
+      icon: Icon(
+        recovery.installed ? Icons.verified_outlined : Icons.info_outline,
+      ),
+      title: Text(l.releaseTag(scope.read(displayVersionProvider))),
+      content: Text([message, l.releaseStopped].join('\n\n')),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(prompt, false),
+          child: Text(l.releaseLater),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(prompt, true),
+          child: Text(l.releaseReconnect),
+        ),
+      ],
+    ),
+  );
+  if (retry != true || !context.mounted) return;
+  try {
+    final valid = await recovery.stillSelected(scope.read(appDatabaseProvider));
+    if (!context.mounted) return;
+    if (!valid) {
+      notice(context, l.releaseChanged, kind: NoticeKind.error);
+    } else if (engine.current.phase == VpnPhase.disconnected ||
+        engine.current.phase == VpnPhase.error &&
+            engine.current.error != VpnError.cleanupFailed &&
+            engine.current.error != VpnError.trafficBlocked) {
+      if (epoch == null) {
+        engine.connect(node);
+      } else if (engine is ManagedSwitchEngine &&
+          engine.stopEpoch == epoch &&
+          engine.current.phase == VpnPhase.disconnected) {
+        engine.connectForSwitch(node, epoch);
+      }
+    }
+  } on Object {
+    if (context.mounted) {
+      notice(context, l.storageFailed, kind: NoticeKind.error);
+    }
+  }
+}
+
+Future<bool> confirmInstallRelease(
+  BuildContext context,
+  InstallPrompt check,
+) async {
+  final l = AppLocalizations.of(context);
+  final linux = Theme.of(context).platform == TargetPlatform.linux;
+  final text = [
+    if (linux) ...[
+      l.releaseLinuxHint,
+      if (check.active) l.releaseLinuxInstall,
+    ] else ...[
+      l.releaseConfirmed,
+      if (!check.active)
+        l.releaseDisconnected
+      else if (check.proxy)
+        l.releaseProxyInterruption
+      else if (check.lockdown)
+        l.releaseProtected
+      else
+        l.releaseInterruption,
+      if (check.access) l.releasePermission,
+    ],
+  ];
+  return await showDialog<bool>(
+        context: context,
+        builder: (prompt) => SurfaceAlert(
+          icon: const Icon(Icons.verified_user_rounded),
+          title: Text(l.releaseConfirm),
+          content: Text(text.join('\n\n')),
+          actions: [
+            TextButton(
+              key: const Key('release-later'),
+              onPressed: () => Navigator.pop(prompt, false),
+              child: Text(l.releaseLater),
+            ),
+            FilledButton(
+              key: const Key('release-confirm'),
+              onPressed: () => Navigator.pop(prompt, true),
+              child: Text(l.useInstaller),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+}
+
+String _installError(AppLocalizations l, String code) => switch (code) {
+  'digest' || 'archive' => l.releaseMismatch,
+  'signature' => l.releaseSigner,
+  'package' || 'version' || 'abi' || 'sdk' => l.releasePackage,
+  'storage' || 'space' => l.releaseSpace,
+  'handler' => l.releaseSystem,
+  'busy' => l.releaseStateChanged,
+  'channel' => l.releaseChannelChanged,
+  'access' => l.releaseNoAccess,
+  'timeout' || 'interrupted' => l.releaseResultUnknown,
+  'release_network' ||
+  'release_closed' ||
+  'release_busy' => l.releaseDownloadFailed,
+  _ => l.releaseInstallFailed,
+};
+
 Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
   final scope = ProviderScope.containerOf(context, listen: false);
   final engine = scope.read(vpnEngineProvider);
   final desktop = scope.read(desktopProvider);
-  final current = installedRelease(
-    scope.read(appVersionProvider),
-    scope.read(appBuildProvider),
-  );
+  final current = scope.read(displayVersionProvider);
+  final db = scope.read(appDatabaseProvider);
+  final controller = scope.read(updateProvider.notifier);
   ReleaseDownload? activeDownload;
   int? progress;
   var busy = false;
   var installing = false;
   var cancelled = false;
+  var stalePackage = false;
   String? error;
   try {
     await showDialog<void>(
@@ -215,8 +371,10 @@ Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
         builder: (ctx, refresh) {
           final l = AppLocalizations.of(ctx);
           Future<void> install() async {
-            if (busy || cancelled) return;
+            if (busy || cancelled || stalePackage) return;
+            final retry = error != null;
             final download = ReleaseDownload(
+              current: current,
               onProgress: (value) {
                 if (ctx.mounted && !cancelled && busy) {
                   refresh(() => progress = value);
@@ -229,23 +387,60 @@ Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
               busy = true;
               error = null;
             });
+            var channelChanged = false;
+            var routeChanged = false;
+            final initial = engine.current;
+            final connection = engine.changes.listen((session) {
+              if (!installing &&
+                  (initial.phase != session.phase ||
+                      initial.nodeId != session.nodeId ||
+                      initial.alwaysOn != session.alwaysOn)) {
+                routeChanged = true;
+                download.close();
+              }
+            });
+            final channel = db.settingsDao.watch('updates.beta').listen((
+              value,
+            ) {
+              if ((value == 'on') != asset.previewEnabled) {
+                channelChanged = true;
+                download.close();
+              }
+            });
             try {
               if (Platform.isWindows && desktop == null) {
                 throw StateError('window');
+              }
+              if (retry && !await controller.selected(asset, refresh: true)) {
+                stalePackage = Platform.isAndroid;
+                error = l.releaseChannelChanged;
+                return;
+              }
+              if (cancelled || routeChanged || channelChanged || !ctx.mounted) {
+                return;
               }
               final status = await installRelease(
                 asset,
                 download,
                 cancelled: () =>
                     cancelled ||
+                    channelChanged ||
+                    routeChanged ||
                     !ctx.mounted ||
                     ModalRoute.of(ctx)?.isCurrent != true,
                 idle: () =>
                     engine.current.phase == VpnPhase.disconnected ||
                     engine.current.phase == VpnPhase.error &&
-                        engine.current.error != VpnError.cleanupFailed,
+                        engine.current.error != VpnError.cleanupFailed &&
+                        engine.current.error != VpnError.trafficBlocked,
                 installing: () => refresh(() => installing = true),
                 closeWindow: () => desktop?.window.close(),
+                selected: ({refresh = false}) async =>
+                    !channelChanged &&
+                    !routeChanged &&
+                    await controller.selected(asset, refresh: refresh),
+                fingerprint: () => releaseFingerprint(db),
+                confirm: (check) => confirmInstallRelease(ctx, check),
                 confirmSystem: () async =>
                     await showDialog<bool>(
                       context: ctx,
@@ -271,24 +466,76 @@ Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
                     false,
               );
               if (!ctx.mounted || cancelled) return;
-              if (status == InstallStatus.started) {
-                Navigator.pop(ctx);
-              } else if (status == InstallStatus.busy) {
-                error = l.releaseBusy;
-              } else if (status == InstallStatus.failed) {
-                error = l.releaseInstallFailed;
+              switch (status) {
+                case InstallStatus.started:
+                case InstallStatus.later:
+                  Navigator.pop(ctx);
+                case InstallStatus.busy:
+                  error = Platform.isLinux
+                      ? l.releaseLinuxActive
+                      : l.releaseBusy;
+                case InstallStatus.changed:
+                  stalePackage = Platform.isAndroid;
+                  error = l.releaseChannelChanged;
+                case InstallStatus.cancelled:
+                  error = l.releaseCancelled;
+                case InstallStatus.uncertain:
+                  error = l.releaseResultUnknown;
+                case InstallStatus.failed:
+                  error = Platform.isLinux
+                      ? l.releaseLinuxUnavailable
+                      : l.releaseInstallFailed;
+              }
+            } on ReleaseRateLimit catch (e) {
+              if (ctx.mounted) {
+                error = l.releaseLimited(
+                  MaterialLocalizations.of(ctx).formatTimeOfDay(
+                    TimeOfDay.fromDateTime(
+                      e.retryAt.add(const Duration(seconds: 59)).toLocal(),
+                    ),
+                  ),
+                );
+              }
+            } on PlatformException catch (e) {
+              if (Platform.isAndroid && e.code == 'release_stopped') {
+                error = l.releaseCancelled;
+                final offer = await ReleaseRecovery.cancelledInstaller(
+                  db,
+                  e.details,
+                );
+                if (offer != null &&
+                    ctx.mounted &&
+                    !cancelled &&
+                    !channelChanged) {
+                  await showReleaseRecovery(ctx, cancellation: offer);
+                  if (ctx.mounted && !cancelled) Navigator.pop(ctx);
+                }
+              } else {
+                if (Platform.isAndroid && e.code == 'channel') {
+                  stalePackage = true;
+                }
+                error = _installError(l, e.code);
               }
             } on FormatException {
               error = l.releaseMismatch;
             } on Object {
               error = installing
-                  ? l.releaseInstallFailed
+                  ? Platform.isLinux
+                        ? l.releaseLinuxUnavailable
+                        : l.releaseInstallFailed
                   : l.releaseDownloadFailed;
             } finally {
               download.close();
               activeDownload = null;
+              await channel.cancel();
+              await connection.cancel();
               if (ctx.mounted && !cancelled) {
                 refresh(() {
+                  if (routeChanged) error = l.releaseStateChanged;
+                  if (channelChanged) {
+                    stalePackage = Platform.isAndroid;
+                    error = l.releaseChannelChanged;
+                  }
                   busy = false;
                   installing = false;
                 });
@@ -312,6 +559,7 @@ Future<void> showRelease(BuildContext context, ReleaseAsset asset) async {
               busy: busy,
               installing: installing,
               error: error,
+              stalePackage: stalePackage,
               onClose: () => Navigator.pop(ctx),
               onDownload: () async {
                 Navigator.pop(ctx);
@@ -365,32 +613,43 @@ class UpdatePanel extends ConsumerWidget {
     )?.toLocal();
     final mat = MaterialLocalizations.of(context);
     final check = ref.read(updateProvider.notifier).check;
-    Widget toggle(String key, String title, bool fallback) => SwitchListTile(
-      title: Text(title),
-      value:
-          (ref.watch(optionProvider(key)).value ?? (fallback ? 'on' : 'off')) ==
-          'on',
-      onChanged: state.status == UpdateStatus.checking
-          ? null
-          : (on) async {
-              try {
-                await ref
-                    .read(appDatabaseProvider)
-                    .settingsDao
-                    .put(key, on ? 'on' : 'off');
-                if (context.mounted && key == 'updates.auto' && !on) {
-                  await ref.read(updateProvider.notifier).syncAndroid();
-                }
-                if (context.mounted && (key == 'updates.beta' || on)) {
-                  await check();
-                }
-              } on Object {
-                if (context.mounted) {
-                  notice(context, l.storageFailed, kind: NoticeKind.error);
-                }
-              }
-            },
-    );
+    Widget toggle(String key, String title, String help, bool fallback) =>
+        OptionHelp(
+          title: title,
+          message: help,
+          child: SwitchListTile(
+            key: Key(key),
+            title: Text(title),
+            value:
+                (ref.watch(optionProvider(key)).value ??
+                    (fallback ? 'on' : 'off')) ==
+                'on',
+            onChanged: state.status == UpdateStatus.checking
+                ? null
+                : (on) async {
+                    try {
+                      await ref
+                          .read(appDatabaseProvider)
+                          .settingsDao
+                          .put(key, on ? 'on' : 'off');
+                      if (context.mounted && (key == 'updates.beta' || !on)) {
+                        await ref.read(updateProvider.notifier).syncAndroid();
+                      }
+                      if (context.mounted && (key == 'updates.beta' || on)) {
+                        await check();
+                      }
+                    } on Object {
+                      if (context.mounted) {
+                        notice(
+                          context,
+                          l.storageFailed,
+                          kind: NoticeKind.error,
+                        );
+                      }
+                    }
+                  },
+          ),
+        );
     return Column(
       children: [
         ListTile(
@@ -399,6 +658,10 @@ class UpdatePanel extends ConsumerWidget {
           subtitle: Text(
             [
               current,
+              if (ReleaseVersion.parse(current)?.preview == true)
+                l.releasePreview
+              else
+                l.releaseStable,
               if (last != null) mat.formatCompactDate(last),
               if (last != null)
                 mat.formatTimeOfDay(TimeOfDay.fromDateTime(last)),
@@ -411,8 +674,8 @@ class UpdatePanel extends ConsumerWidget {
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => showWhatsNew(context, current),
         ),
-        toggle('updates.auto', l.updateAuto, true),
-        toggle('updates.beta', l.updateBeta, current.contains('-')),
+        toggle('updates.auto', l.updateAuto, l.updateAutoHelp, true),
+        toggle('updates.beta', l.updateBeta, l.updateBetaHelp, false),
         OutlinedButton.icon(
           onPressed: state.status == UpdateStatus.checking ? null : check,
           icon: const Icon(Icons.refresh),
@@ -437,10 +700,18 @@ class UpdatePanel extends ConsumerWidget {
         if (state.status == UpdateStatus.failed) Text(l.updateFailed),
         if (state.status == UpdateStatus.invalid) Text(l.updateInvalid),
         if (state.status == UpdateStatus.current) Text(l.updateLatest),
+        if (state.status == UpdateStatus.awaitingStable)
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Text(l.releaseAwaitStable),
+          ),
         if (state.asset case final asset?)
-          TextButton(
-            onPressed: () => showRelease(context, asset),
-            child: Text([l.updateReady, asset.version.name].join(' · ')),
+          ListTile(
+            key: const Key('release-available'),
+            title: Text([l.updateReady, asset.version.name].join(' · ')),
+            subtitle: Text(releaseDescription(context, asset)),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => showRelease(context, asset),
           ),
       ],
     );

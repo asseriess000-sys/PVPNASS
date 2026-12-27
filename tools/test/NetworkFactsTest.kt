@@ -1,0 +1,55 @@
+package online.pvpnass.client
+
+fun main() {
+    val wifi = NetworkFacts(LinkKind.WIFI, false)
+    val mobile = NetworkFacts(LinkKind.CELLULAR, true)
+    val wired = NetworkFacts(LinkKind.ETHERNET, false)
+    val unknown = NetworkFacts()
+    check(LinkKind.classify(true, false, false) == LinkKind.WIFI)
+    check(LinkKind.classify(false, true, false) == LinkKind.CELLULAR)
+    check(LinkKind.classify(false, false, true) == LinkKind.ETHERNET)
+    check(LinkKind.classify(false, true, true) == LinkKind.UNKNOWN)
+    check(LinkKind.classify(true, true, false) == LinkKind.UNKNOWN)
+    check(LinkKind.classify(false, false, false) == LinkKind.UNKNOWN)
+    val model = NetworkSelection<Int>()
+    check(model.snapshot() == unknown)
+    model.candidate(1, wifi)
+    model.candidate(2, mobile)
+    check(model.snapshot() == unknown) // adjacent physical networks are not a default route
+    model.available(1)
+    model.changed(1, wifi, false)
+    check(model.snapshot() == wifi)
+    model.available(2)
+    model.changed(2, mobile, false)
+    model.lost(1)
+    model.changed(1, wifi, false)
+    check(model.snapshot() == mobile)
+    model.changed(2, mobile.copy(metered = false), false)
+    check(model.snapshot() == mobile.copy(metered = false))
+    model.available(3)
+    model.changed(3, unknown.copy(metered = false), true)
+    check(model.snapshot() == unknown)
+    model.changed(3, mobile.copy(metered = false), true)
+    check(model.snapshot() == mobile) // never trust a VPN's own metering flag
+    model.changed(3, wifi.copy(metered = true), true)
+    check(model.snapshot() == wifi)
+    model.candidate(4, wifi.copy(metered = true))
+    check(model.snapshot() == wifi.copy(metered = null))
+    model.candidate(1, null)
+    check(model.snapshot() == wifi.copy(metered = true))
+    model.candidate(4, null)
+    check(model.snapshot() == wifi.copy(metered = null))
+    model.lost(3)
+    check(model.snapshot() == unknown)
+    repeat(1000) { i ->
+        val next = i + 10
+        val link = when (i % 3) { 0 -> wifi; 1 -> mobile; else -> wired }
+        model.available(next)
+        model.changed(next, link, false)
+        model.lost(next - 1)
+        check(model.snapshot() == link)
+    }
+    model.available(null)
+    check(model.snapshot() == unknown)
+    println("Physical network selection, VPN transitions and metering OK")
+}

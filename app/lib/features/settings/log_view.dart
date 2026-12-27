@@ -470,7 +470,11 @@ String _tunnelLine(AppLocalizations l, TunnelEvent event) {
     TunnelStep.error => vpnErrorText(
       l,
       event.error,
-      event.android ? 'android' : null,
+      event.android
+          ? 'android'
+          : event.linux
+          ? 'linux'
+          : null,
     ),
   };
   final level = switch (event.step.level) {

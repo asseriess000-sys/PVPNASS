@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pvpnass/core/di/providers.dart';
+import 'package:pvpnass/data/updates/recovery.dart';
 import 'package:pvpnass/data/updates/releases.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
 
@@ -12,6 +13,7 @@ enum UpdateStatus {
   idle,
   checking,
   current,
+  awaitingStable,
   available,
   failed,
   invalid,
@@ -19,6 +21,7 @@ enum UpdateStatus {
 }
 
 typedef UpdateState = ({UpdateStatus status, ReleaseAsset? asset});
+final releaseRecoveryProvider = Provider<ReleaseRecovery?>((ref) => null);
 final updateProvider = NotifierProvider<UpdateController, UpdateState>(
   UpdateController.new,
 );
@@ -29,6 +32,7 @@ final releasesProvider = Provider<Future<List<Object?>> Function(String)>(
 class UpdateController extends Notifier<UpdateState> {
   DateTime? _lastAttempt;
   DateTime? _retryAt;
+  Future<void>? _inFlight;
   DateTime? get retryAt => _retryAt;
   Future<void> resumed() async {
     final last = _lastAttempt;
@@ -54,9 +58,7 @@ class UpdateController extends Notifier<UpdateState> {
       if (!ref.mounted) return;
       await const MethodChannel('pvpnass/vpn').invokeMethod<void>('updates', {
         'enabled': prefs['updates.auto'] != 'off',
-        'beta':
-            prefs['updates.beta'] != 'off' &&
-            (prefs['updates.beta'] == 'on' || installed.contains('-')),
+        'beta': prefs['updates.beta'] == 'on',
         'current': installed,
         'asset': platformAsset,
         'title': lang.updateReady,
@@ -70,8 +72,35 @@ class UpdateController extends Notifier<UpdateState> {
 
   @override
   UpdateState build() => (status: UpdateStatus.idle, asset: null);
-  Future<void> check({bool automatic = false}) async {
-    if (state.status == UpdateStatus.checking) return;
+  Future<void> check({bool automatic = false}) {
+    return _inFlight ??= _check(automatic: automatic).whenComplete(() {
+      _inFlight = null;
+    });
+  }
+
+  /// Старое окно установки не даёт разрешения на другой файл. Перед
+  /// подтверждением запрашиваем актуальную ленту даже для того же номера.
+  Future<bool> selected(ReleaseAsset asset, {bool refresh = false}) async {
+    if (refresh) await check();
+    if (!ref.mounted) return false;
+    if (state.status == UpdateStatus.limited && _retryAt != null) {
+      throw ReleaseRateLimit(_retryAt!);
+    }
+    if (state.status == UpdateStatus.failed) {
+      throw const HttpException('release');
+    }
+    final beta = await ref
+        .read(appDatabaseProvider)
+        .settingsDao
+        .get('updates.beta');
+    return ref.mounted &&
+        asset.previewEnabled == (beta == 'on') &&
+        (!asset.version.preview || beta == 'on') &&
+        state.status == UpdateStatus.available &&
+        state.asset?.samePackage(asset) == true;
+  }
+
+  Future<void> _check({required bool automatic}) async {
     if (_retryAt case final until?) {
       if (DateTime.now().isBefore(until)) {
         // Настройки фоновой задачи всё равно должны обновиться, даже
@@ -95,9 +124,7 @@ class UpdateController extends Notifier<UpdateState> {
         state = previous;
         return;
       }
-      final preview =
-          prefs['updates.beta'] != 'off' &&
-          (prefs['updates.beta'] == 'on' || current.contains('-'));
+      final preview = prefs['updates.beta'] == 'on';
       _lastAttempt = DateTime.now();
       final list = await fetch(version);
       if (!ref.mounted) return;
@@ -125,7 +152,11 @@ class UpdateController extends Notifier<UpdateState> {
           unawaited(syncAndroid(available: asset.version.name));
         }
         state = (
-          status: asset == null ? UpdateStatus.current : UpdateStatus.available,
+          status: asset != null
+              ? UpdateStatus.available
+              : !preview && ReleaseVersion.parse(current)?.preview == true
+              ? UpdateStatus.awaitingStable
+              : UpdateStatus.current,
           asset: asset,
         );
       }

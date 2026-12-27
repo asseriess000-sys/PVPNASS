@@ -1,8 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:material_ui/material_ui.dart';
+import 'package:pvpnass/core/di/providers.dart'
+    show appDatabaseProvider, subscriptionRepositoryProvider;
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/settings/provider_options.dart';
+import 'package:pvpnass/data/subscription/provider_extras.dart';
 import 'package:pvpnass/data/subscription/subscription_headers.dart';
 import 'package:pvpnass/data/subscription/update_schedule.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
@@ -12,6 +15,8 @@ import 'package:pvpnass/ui/tokens/tokens.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+part 'provider_banner.dart';
 
 Uri? providerLink(String? raw) {
   final uri = Uri.tryParse(raw ?? '');
@@ -35,6 +40,90 @@ Future<void> openProviderLink(BuildContext context, Uri uri) async {
       AppLocalizations.of(context).linkFailed,
       kind: NoticeKind.error,
     );
+  }
+}
+
+/// Контакт приходит из подписки и может измениться при фоновом обновлении.
+/// В подтверждении видны протокол, домен и порт, без параметров кабинета.
+Future<void> confirmProviderLink(
+  BuildContext context,
+  SubscriptionRow source,
+  Uri uri, {
+  bool account = false,
+  Future<void> Function(BuildContext, Uri) open = openProviderLink,
+}) async {
+  if (Theme.of(context).platform != TargetPlatform.android) {
+    await open(context, uri);
+    return;
+  }
+  final l = AppLocalizations.of(context);
+  final database = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(appDatabaseProvider);
+  bool active() =>
+      context.mounted &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  final original = account ? source.webPageUrl : source.supportUrl;
+  if (providerLink(original) != uri || !active()) return;
+  var interrupted = false;
+  final lifecycle = AppLifecycleListener(
+    onStateChange: (state) {
+      if (state != AppLifecycleState.resumed) interrupted = true;
+    },
+  );
+  try {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => SurfaceAlert(
+        title: Text(account ? l.accountLink : l.supportAction),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(uri.origin, textDirection: TextDirection.ltr),
+            const SizedBox(height: 12),
+            Text(l.providerBannerWarning),
+            if (uri.scheme == 'http') ...[
+              const SizedBox(height: 8),
+              Text(
+                l.providerHttpWarning,
+                style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            key: const Key('provider-link-cancel'),
+            autofocus: true,
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(MaterialLocalizations.of(ctx).cancelButtonLabel),
+          ),
+          FilledButton(
+            key: const Key('provider-link-open'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l.providerBannerAction),
+          ),
+        ],
+      ),
+    );
+    if (approved != true || !active() || interrupted) return;
+    SubscriptionRow? current;
+    try {
+      current = await database.subscriptionsDao.byId(source.id);
+    } on Object {
+      // При недоступной базе нельзя проверить, что контакт ещё актуален.
+    }
+    if (!context.mounted || !active() || interrupted) return;
+    if (current != source) {
+      notice(context, l.providerDetailsChanged, kind: NoticeKind.error);
+      return;
+    }
+    await open(context, uri);
+  } finally {
+    lifecycle.dispose();
   }
 }
 
@@ -73,6 +162,7 @@ class SubscriptionSummary extends ConsumerWidget {
     final message = row.announce?.trim() ?? '';
     final announce =
         message.isEmpty &&
+            !ProviderExtras.actions(row.routingHint).banner &&
             !row.neverExpires &&
             SubscriptionHeaders.showExpiry(expiry, now)
         ? ref
@@ -282,6 +372,7 @@ class SubscriptionSummary extends ConsumerWidget {
                   ? l.providerOptionsProfilePaused(route)
                   : l.providerOptionsProfileBound(route),
             ),
+          ProviderBannerTile(row),
           if (announce.isNotEmpty) ...[
             const SizedBox(height: 14),
             Container(
@@ -385,7 +476,7 @@ class SubscriptionSummary extends ConsumerWidget {
                   const Spacer(),
                 if (support != null)
                   IconButton(
-                    onPressed: () => openProviderLink(context, support),
+                    onPressed: () => confirmProviderLink(context, row, support),
                     icon: Icon(
                       {'t.me', 'telegram.me'}.contains(support.host)
                           ? Icons.send_rounded
@@ -428,6 +519,7 @@ class SubscriptionSummary extends ConsumerWidget {
             ],
           ),
         ],
+        ProviderBannerTile(row),
         if (announce.isNotEmpty) ...[
           const Divider(height: 16),
           Center(

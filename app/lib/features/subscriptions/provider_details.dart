@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/data/db/app_database.dart';
+import 'package:pvpnass/data/settings/routing_source.dart';
 import 'package:pvpnass/data/subscription/provider_extras.dart';
 import 'package:pvpnass/data/subscription/subscription_repository.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
@@ -56,6 +57,13 @@ class ProviderDetails extends StatelessWidget {
                   key: Key('provider-rules-$i'),
                   contentPadding: EdgeInsets.zero,
                   title: Text(l.providerDetailsProfile(i + 1)),
+                  subtitle: switch (RoutingSource.parse(routes[i])) {
+                    final remote? => Text(
+                      remote.uri.host,
+                      textDirection: TextDirection.ltr,
+                    ),
+                    null => null,
+                  },
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.pop(ctx, i),
                 ),
@@ -72,7 +80,14 @@ class ProviderDetails extends StatelessWidget {
         return _outdated(context);
       }
     }
-    await openRoutingImport(context, initial: selected);
+    await openRoutingImport(
+      context,
+      initial: selected,
+      stillCurrent: () async =>
+          (await repository.providerExtras(source))?.routes
+              .contains(selected) ??
+          false,
+    );
   }
 
   Future<void> _info(BuildContext context) async {

@@ -121,7 +121,7 @@ class _AddressEditorState extends State<_AddressEditor>
         return l.replaceInterrupted;
       }
       final hint = subscriptionFailureText(l, failure);
-      return [hint.title, hint.action].join(' ');
+      return [hint.title, hint.action].join('\n');
     }
     return l.storageFailed;
   }
@@ -265,6 +265,8 @@ class _AddressEditorState extends State<_AddressEditor>
                     Text(l.replacePaused(result.paused), style: warning),
                   if (result.fallbackRemoved) Text(l.replaceFallback),
                   if (result.fallbackAdded) Text(l.replaceFallbackNew),
+                  if (theme.platform == TargetPlatform.android)
+                    Text(l.replaceMessages, style: warning),
                   Text(l.replaceEffects, style: theme.textTheme.bodySmall),
                 ],
                 if (error case final message?)

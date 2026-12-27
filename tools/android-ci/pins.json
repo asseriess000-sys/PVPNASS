@@ -1,0 +1,16 @@
+{
+  "flutter": {
+    "version": "3.50.0",
+    "revision": "ab2912035e160d9cad6306df307576da6128ebdb",
+    "sha256": "6ea2d806fd57269ae783e6788e2a81fc26eaad782f1e0d0ff38623bb765ff9f5"
+  },
+  "xray": {
+    "tag": "v26.11.9",
+    "archive": "Xray-linux-64.zip",
+    "sha256": "b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82",
+    "contents": {
+      "xray": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
+      "LICENSE": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5"
+    }
+  }
+}

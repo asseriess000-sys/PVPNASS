@@ -233,9 +233,18 @@ internal class NetworkHandover<T : Any>(
                 return
             }
         }
-        if (known != null && (active == known || physical(known) != null)) {
-            if (refreshAddresses) localAddresses(known)?.let { addresses(known, it) }
-            return
+        if (known != null) {
+            // В обычном цикле достаточно прочитать activeNetwork. После сна
+            // его идентификатор может остаться прежним даже при потере сети.
+            if (active == known && !refreshAddresses) return
+            val mobile = physical(known)
+            if (mobile != null) {
+                if (refreshAddresses) {
+                    if (current == settled) reconcile(known, mobile)
+                    localAddresses(known)?.let { addresses(known, it) }
+                }
+                return
+            }
         }
         val only = available().mapNotNull { n -> physical(n)?.let { n to it } }.singleOrNull()
         if (only != null) reconcile(only.first, only.second)

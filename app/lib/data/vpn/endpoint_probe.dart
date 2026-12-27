@@ -140,6 +140,8 @@ class EndpointProbe {
     final v6 = address.type == InternetAddressType.IPv6;
     final executable = win
         ? '${Platform.environment['SystemRoot']}\\System32\\PING.EXE'
+        : Platform.isLinux
+        ? '/usr/bin/ping'
         : (v6 ? '/system/bin/ping6' : '/system/bin/ping');
     final process = _process = await Process.start(executable, [
       if (win) ...[
@@ -148,6 +150,8 @@ class EndpointProbe {
         '-w',
         max(1, slice.inMilliseconds).toString(),
       ] else ...[
+        if (Platform.isLinux && v6) '-6',
+        if (Platform.isLinux && !v6) '-4',
         '-n',
         '-c',
         '1',
@@ -155,7 +159,7 @@ class EndpointProbe {
         max(1, slice.inSeconds).toString(),
       ],
       address.address,
-    ]);
+    ], environment: Platform.isLinux ? const {'LC_ALL': 'C'} : null);
     if (_cancelled) process.kill();
     final deadline = Timer(slice, process.kill);
     try {

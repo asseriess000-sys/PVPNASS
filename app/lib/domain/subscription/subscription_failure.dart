@@ -1,3 +1,5 @@
+import 'package:pvpnass/domain/subscription/unsupported_link.dart';
+
 /// Почему не удалось получить или разобрать подписку (план 2.5, 2.10).
 ///
 /// Это КОДЫ, а не тексты: доменная логика не знает про языки интерфейса.
@@ -9,6 +11,15 @@ enum SubscriptionFailureCode {
 
   /// Нет интернета / сеть недоступна.
   noConnection,
+
+  /// Нельзя выбрать однозначный маршрут или сменился сеанс VPN.
+  routeChanged,
+
+  /// Перенаправление переносит данные доступа на другой источник.
+  unsafeRedirect,
+
+  /// Обновление заменило бы выход, который сейчас обслуживает трафик.
+  activeProfileChanged,
 
   /// Не удалось найти адрес сервера подписки (DNS).
   dnsFailure,
@@ -47,6 +58,9 @@ enum SubscriptionFailureCode {
   /// Ответ не похож ни на один известный формат подписки.
   unknownFormat,
 
+  /// Панель пометила нечитаемое тело как зашифрованное.
+  encryptedContent,
+
   /// В файле WireGuard есть ошибки или неподдерживаемые инструкции.
   wireguardConfig,
 
@@ -79,6 +93,7 @@ class SubscriptionFailure implements Exception {
     this.httpStatus,
     this.notices = const [],
     this.positions = const [],
+    this.unsupported = const {},
   });
 
   final SubscriptionFailureCode code;
@@ -86,6 +101,7 @@ class SubscriptionFailure implements Exception {
   /// HTTP-код ответа, если он был.
   final int? httpStatus;
   final List<int> positions;
+  final Set<UnsupportedLink> unsupported;
 
   /// Информационные строки панели (заглушки `0.0.0.0` с текстом) — часто
   /// в них сама панель объясняет причину: «Подписка истекла» и т.п.

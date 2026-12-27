@@ -22,7 +22,8 @@ class ActiveCheckButton extends ConsumerWidget {
     final node = row;
     final engine = ref.watch(vpnEngineProvider);
     if (node == null ||
-        engine is! AndroidVpnEngine && engine is! WindowsVpnEngine ||
+        engine is! AndroidVpnEngine &&
+            engine is! WindowsVpnEngine ||
         engine.current.phase != VpnPhase.connected ||
         engine.current.nodeId != node.id ||
         !TickerMode.valuesOf(context).enabled ||

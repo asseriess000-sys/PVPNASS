@@ -176,6 +176,78 @@ abstract class AppLocalizations {
   /// **'The global rules will stay the same.'**
   String get routeUpdateInactive;
 
+  /// Pairing dialog for one server
+  ///
+  /// In en, this message translates to:
+  /// **'Receive a server'**
+  String get pairServerPrepare;
+
+  /// Restricts the invitation to a single server
+  ///
+  /// In en, this message translates to:
+  /// **'One server only'**
+  String get pairServerOnly;
+
+  /// How to start sending from the phone
+  ///
+  /// In en, this message translates to:
+  /// **'On the phone, open the server menu and choose Link, QR and sharing → To a phone or Android TV.'**
+  String get pairServerGuide;
+
+  /// How to display a code for exactly one server
+  ///
+  /// In en, this message translates to:
+  /// **'On the receiving device, open QR import, choose From another device and select One server only. Join the same network with VPN off on both devices.'**
+  String get pairServerScan;
+
+  /// Confirm sharing one server after verifying the code
+  ///
+  /// In en, this message translates to:
+  /// **'Send the original server configuration to {address}? Compare the digits below the QR code. The recipient will get the access keys. The subscription link and separate provider settings stay on this device.'**
+  String pairServerAllow(String address);
+
+  /// Sender has received the transport receipt
+  ///
+  /// In en, this message translates to:
+  /// **'Server transferred. Confirm adding it on the other device.'**
+  String get pairServerSent;
+
+  /// Receiver preview without server credentials
+  ///
+  /// In en, this message translates to:
+  /// **'Received a {protocol} server. Add it only if you trust the sender. It will stay disconnected.'**
+  String pairServerReceived(String protocol);
+
+  /// Server does not meet transfer requirements
+  ///
+  /// In en, this message translates to:
+  /// **'Use a supported link or JSON for one server up to 60 KiB. Profiles with multiple servers or inbound connections cannot be transferred.'**
+  String get pairServerRejected;
+
+  /// Scanned QR created for different data
+  ///
+  /// In en, this message translates to:
+  /// **'The data type does not match. Choose server or subscription on the other device and show a new QR code.'**
+  String get pairWrongKind;
+
+  /// Consent for explicit clipboard copy
+  ///
+  /// In en, this message translates to:
+  /// **'Other apps and synced devices may read the clipboard.'**
+  String get nodeExportClipboard;
+
+  /// Consent for system share sheet
+  ///
+  /// In en, this message translates to:
+  /// **'The selected app will receive the original configuration and may save it.'**
+  String get nodeExportSystem;
+
+  /// Consent for displaying server credentials in a QR
+  ///
+  /// In en, this message translates to:
+  /// **'Anyone who sees the code can copy the settings. It disappears after two minutes or when you leave the app.'**
+  String get nodeExportQr;
+
   /// Local transfer · pair receive
   ///
   /// In en, this message translates to:
@@ -1249,6 +1321,264 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Geodata updates ship with the app. Use PVPNASS updates to check for and install new versions.'**
   String get geoDataHelp;
+
+  /// Android geodata · Title
+  ///
+  /// In en, this message translates to:
+  /// **'Update GeoIP and GeoSite'**
+  String get geoOnlineTitle;
+
+  /// Android geodata · Source
+  ///
+  /// In en, this message translates to:
+  /// **'Source — XTLS/Xray-rules-dat on GitHub. GeoIP Lite and GeoSite Standard are downloaded together.'**
+  String get geoOnlineSource;
+
+  /// Android geodata · Help
+  ///
+  /// In en, this message translates to:
+  /// **'GeoIP and GeoSite help route traffic for networks and sites. The app verifies file sizes, SHA-256 and the presence of all built-in categories.'**
+  String get geoOnlineHelp;
+
+  /// Android geodata · Hint
+  ///
+  /// In en, this message translates to:
+  /// **'Check the latest XTLS release, update both files or restore an earlier pair.'**
+  String get geoOnlineHint;
+
+  /// Android geodata · CheckHint
+  ///
+  /// In en, this message translates to:
+  /// **'The check compares sizes and SHA-256 digests against the app bundle for built-in files and the selected release for working copies. Your connection stays open.'**
+  String get geoOnlineCheckHint;
+
+  /// Android geodata · Mismatch
+  ///
+  /// In en, this message translates to:
+  /// **'This file differs from the selected release'**
+  String get geoOnlineMismatch;
+
+  /// Android geodata · App
+  ///
+  /// In en, this message translates to:
+  /// **'The built-in pair changes when you update the app.'**
+  String get geoOnlineApp;
+
+  /// Android geodata · Bundled
+  ///
+  /// In en, this message translates to:
+  /// **'Using the built-in pair'**
+  String get geoOnlineBundled;
+
+  /// Android geodata · Selected
+  ///
+  /// In en, this message translates to:
+  /// **'Selected release'**
+  String get geoOnlineSelected;
+
+  /// Android geodata · Previous
+  ///
+  /// In en, this message translates to:
+  /// **'Previous release'**
+  String get geoOnlinePrevious;
+
+  /// Android geodata · Offered
+  ///
+  /// In en, this message translates to:
+  /// **'Available release'**
+  String get geoOnlineOffered;
+
+  /// Android geodata · Check
+  ///
+  /// In en, this message translates to:
+  /// **'Check GitHub for geodata'**
+  String get geoOnlineCheck;
+
+  /// Android geodata · Checking
+  ///
+  /// In en, this message translates to:
+  /// **'Checking the XTLS release…'**
+  String get geoOnlineChecking;
+
+  /// Android geodata · Installing
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading and verifying both files…'**
+  String get geoOnlineInstalling;
+
+  /// Android geodata · Install
+  ///
+  /// In en, this message translates to:
+  /// **'Download and select'**
+  String get geoOnlineInstall;
+
+  /// Android geodata · Approve
+  ///
+  /// In en, this message translates to:
+  /// **'An update can change how sites and networks are routed. While connected, downloads use your current profile. The new pair takes effect on your next connection.'**
+  String get geoOnlineApprove;
+
+  /// Android geodata · Restore
+  ///
+  /// In en, this message translates to:
+  /// **'Restore previous pair'**
+  String get geoOnlineRestore;
+
+  /// Android geodata · Reset
+  ///
+  /// In en, this message translates to:
+  /// **'Restore built-in files'**
+  String get geoOnlineReset;
+
+  /// Android geodata · UndoHint
+  ///
+  /// In en, this message translates to:
+  /// **'Both files will change on your next connection. Your current session will stay open. Restoring a pair turns off scheduled geodata updates.'**
+  String get geoOnlineUndoHint;
+
+  /// Android geodata · Pending
+  ///
+  /// In en, this message translates to:
+  /// **'Your current session still uses the previous files. Reconnect when ready.'**
+  String get geoOnlinePending;
+
+  /// Android geodata · Fallback
+  ///
+  /// In en, this message translates to:
+  /// **'The selected pair failed verification. The app switched to the fallback pair.'**
+  String get geoOnlineFallback;
+
+  /// Android geodata · Saved
+  ///
+  /// In en, this message translates to:
+  /// **'Selection saved'**
+  String get geoOnlineSaved;
+
+  /// Android geodata · Current
+  ///
+  /// In en, this message translates to:
+  /// **'No newer compatible release'**
+  String get geoOnlineCurrent;
+
+  /// Android geodata · Cancelled
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled. Your selection is unchanged.'**
+  String get geoOnlineCancelled;
+
+  /// Android geodata · Busy
+  ///
+  /// In en, this message translates to:
+  /// **'The connection or release changed. Wait for switching to finish, then check again.'**
+  String get geoOnlineBusy;
+
+  /// Android geodata · Invalid
+  ///
+  /// In en, this message translates to:
+  /// **'The release or files could not be verified. Your previous pair is unchanged.'**
+  String get geoOnlineInvalid;
+
+  /// Android geodata · Incompatible
+  ///
+  /// In en, this message translates to:
+  /// **'A category from the built-in catalog is missing. Your previous pair is unchanged.'**
+  String get geoOnlineIncompatible;
+
+  /// Android geodata · Network
+  ///
+  /// In en, this message translates to:
+  /// **'The check could not finish. Check your connection and try again.'**
+  String get geoOnlineNetwork;
+
+  /// Android geodata · Storage
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save both files. Check your free space and try again.'**
+  String get geoOnlineStorage;
+
+  /// Android automatic geodata update interval
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic geodata updates'**
+  String get geoSchedule;
+
+  /// How Android schedules geodata checks
+  ///
+  /// In en, this message translates to:
+  /// **'Android can defer updates to save battery or wait for a suitable network. Restoring an earlier pair turns off geodata updates and leaves subscription settings unchanged.'**
+  String get geoScheduleHelp;
+
+  /// No scheduled geodata updates
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get geoScheduleOff;
+
+  /// Daily geodata schedule
+  ///
+  /// In en, this message translates to:
+  /// **'Every day'**
+  String get geoScheduleDay;
+
+  /// Three-day geodata schedule
+  ///
+  /// In en, this message translates to:
+  /// **'Every 3 days'**
+  String get geoScheduleThree;
+
+  /// Seven-day geodata schedule
+  ///
+  /// In en, this message translates to:
+  /// **'Every 7 days'**
+  String get geoScheduleWeek;
+
+  /// Thirty-day geodata schedule
+  ///
+  /// In en, this message translates to:
+  /// **'Every 30 days'**
+  String get geoScheduleMonth;
+
+  /// Consent to background downloads and changes to routing data
+  ///
+  /// In en, this message translates to:
+  /// **'PVPNASS will check GitHub and automatically select verified XTLS updates on an unmetered network. Requests use the active profile while connected. With the VPN off, the app contacts GitHub directly. New routing rules take effect on your next connection.'**
+  String get geoSchedulePrompt;
+
+  /// Confirm scheduled geodata updates
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on schedule'**
+  String get geoScheduleAccept;
+
+  /// Most recent automatic geodata check time
+  ///
+  /// In en, this message translates to:
+  /// **'Last scheduled check'**
+  String get geoScheduleLast;
+
+  /// An automatic geodata check is running
+  ///
+  /// In en, this message translates to:
+  /// **'Checking geodata in the background'**
+  String get geoScheduleBusy;
+
+  /// System rejected geodata schedule or header change
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save this setting. Reopen this page to verify the schedule.'**
+  String get geoScheduleError;
+
+  /// Send the shorter geodata User-Agent header
+  ///
+  /// In en, this message translates to:
+  /// **'Short User-Agent'**
+  String get geoAgent;
+
+  /// Explain the two geodata User-Agent presets
+  ///
+  /// In en, this message translates to:
+  /// **'The shorter header omits your operating system when contacting GitHub. Both options exclude your device ID, phone model and subscription data.'**
+  String get geoAgentHelp;
 
   /// Local Xray geodata · title
   ///
@@ -2372,6 +2702,18 @@ abstract class AppLocalizations {
   /// **'This subscription now follows global settings.'**
   String get providerOptionsResetDone;
 
+  /// Android start choice with fresh results
+  ///
+  /// In en, this message translates to:
+  /// **'Random and fastest use successful checks from the last 5 minutes in the current subscription. If none qualify, the current server stays selected.'**
+  String get androidChoiceHint;
+
+  /// Android start choice · scope and timing
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the last server or choose a random server or the fastest one at startup. The app uses existing successful tests from the last 5 minutes for compatible servers in this subscription.'**
+  String get androidChoiceHelp;
+
   /// Selected provider · start choice
   ///
   /// In en, this message translates to:
@@ -2966,6 +3308,126 @@ abstract class AppLocalizations {
   /// **'Import routes'**
   String get routingImportTitle;
 
+  /// Routing import · HTTPS option
+  ///
+  /// In en, this message translates to:
+  /// **'You can paste an HTTPS link to a .json or .deeplink file. Confirm the site before downloading.'**
+  String get routingSourceHint;
+
+  /// Routing import · destination site
+  ///
+  /// In en, this message translates to:
+  /// **'Download rules from {host}?'**
+  String routingSourceAsk(String host);
+
+  /// Routing import · direct fetch consent
+  ///
+  /// In en, this message translates to:
+  /// **'This is a direct request with VPN off. The site will see your IP address. Only continue if you trust it. You can review the rules before saving.'**
+  String get routingSourceNotice;
+
+  /// Routing import · confirm fetching a file
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get routingSourceDownload;
+
+  /// Routing import · protected sessions
+  ///
+  /// In en, this message translates to:
+  /// **'Direct download is only available in the foreground with VPN off. If protection is enabled, choose a local file.'**
+  String get routingSourceBlocked;
+
+  /// Routing import · neutral failure message
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load rules. Check the HTTPS address and file format. Redirects are blocked.'**
+  String get routingSourceFailed;
+
+  /// Routing import · opt-in checks
+  ///
+  /// In en, this message translates to:
+  /// **'Check for changes'**
+  String get routingSourceWatch;
+
+  /// Routing import · schedule explanation
+  ///
+  /// In en, this message translates to:
+  /// **'By default the app checks the site only while open with VPN off. You can allow background checks or unlink the site on the import screen. New rules require your approval.'**
+  String get routingSourceHelp;
+
+  /// Routing source background checks toggle
+  ///
+  /// In en, this message translates to:
+  /// **'Check in the background'**
+  String get routingBackground;
+
+  /// Conditions for checking a routing source in the background
+  ///
+  /// In en, this message translates to:
+  /// **'Background checks contact the site directly with VPN off on a network Android considers unmetered. The site sees your IP. Android may delay the check. Replacing rules requires your approval.'**
+  String get routingBackgroundHelp;
+
+  /// Confirm one specific routing source for background checks
+  ///
+  /// In en, this message translates to:
+  /// **'Allow checks at {host} every {period}, even when the app is closed?'**
+  String routingBackgroundConsent(String host, String period);
+
+  /// A routing background schedule could not be saved
+  ///
+  /// In en, this message translates to:
+  /// **'Could not enable background checks. Verify the source and try again.'**
+  String get routingBackgroundFailed;
+
+  /// Routing import · consent to source checks
+  ///
+  /// In en, this message translates to:
+  /// **'Allow a direct check at {host} every {period} while the app is open with VPN off. This replaces any previous source for this set.'**
+  String routingSourceConsent(String host, String period);
+
+  /// Routing import · following named profiles
+  ///
+  /// In en, this message translates to:
+  /// **'Checks require a named profile. If the name is already in use, select the existing set.'**
+  String get routingSourceName;
+
+  /// Routing import · remove source
+  ///
+  /// In en, this message translates to:
+  /// **'Unlink source'**
+  String get routingSourceRemove;
+
+  /// Routing import · preserve rules while unlinking
+  ///
+  /// In en, this message translates to:
+  /// **'Checks for “{name}” will stop. Saved rules will remain on this device.'**
+  String routingSourceKeep(String name);
+
+  /// Routing import · changed source
+  ///
+  /// In en, this message translates to:
+  /// **'Changes found. Review the new rules.'**
+  String get routingSourceChanged;
+
+  /// Routing import · unchanged source
+  ///
+  /// In en, this message translates to:
+  /// **'No changes'**
+  String get routingSourceSame;
+
+  /// Routing import · check timestamp
+  ///
+  /// In en, this message translates to:
+  /// **'Last checked {date}'**
+  String routingSourceChecked(String date);
+
+  /// Routing import · no implicit autorouting
+  ///
+  /// In en, this message translates to:
+  /// **'This source suggests scheduled checks. Choose an interval to enable them.'**
+  String get routingSourceAuto;
+
   /// Routing profiles · import hint
   ///
   /// In en, this message translates to:
@@ -3362,6 +3824,78 @@ abstract class AppLocalizations {
   /// **'From backup'**
   String get backupShort;
 
+  /// Android transfer · export a password protected file
+  ///
+  /// In en, this message translates to:
+  /// **'Servers without a subscription link'**
+  String get profileFileAction;
+
+  /// Android transfer · share menu
+  ///
+  /// In en, this message translates to:
+  /// **'Save a password-protected file to open on another Android device.'**
+  String get profileFileHint;
+
+  /// Android transfer · count before export
+  ///
+  /// In en, this message translates to:
+  /// **'Servers to transfer · {count}. Full Xray profiles · {profiles}.'**
+  String profileFileSummary(int count, int profiles);
+
+  /// Android transfer · scope and credentials
+  ///
+  /// In en, this message translates to:
+  /// **'The file includes server credentials and routing rules. Anyone with the file and password can use them. Keep the password separate. On the other device, choose Import servers → Open file.'**
+  String get profileFileWarning;
+
+  /// Android transfer · effect of confirming import
+  ///
+  /// In en, this message translates to:
+  /// **'Added servers are local. They will not refresh automatically. Your subscriptions and settings stay unchanged.'**
+  String get profileFileLocal;
+
+  /// Android transfer · password field
+  ///
+  /// In en, this message translates to:
+  /// **'File password'**
+  String get profileFilePassword;
+
+  /// Android transfer · opening dialog
+  ///
+  /// In en, this message translates to:
+  /// **'Open server file'**
+  String get profileFileOpen;
+
+  /// Android transfer · decrypt for preview only
+  ///
+  /// In en, this message translates to:
+  /// **'Preview servers'**
+  String get profileFilePreview;
+
+  /// Android transfer · content cannot be exported
+  ///
+  /// In en, this message translates to:
+  /// **'The file cannot be saved safely. Check the profiles for embedded links, subscription credentials or unsupported settings.'**
+  String get profileFileBlocked;
+
+  /// Android transfer · file and count limits
+  ///
+  /// In en, this message translates to:
+  /// **'The file can contain up to 4,096 servers and must be smaller than 5 MiB.'**
+  String get profileFileLarge;
+
+  /// Android transfer · invalid archive
+  ///
+  /// In en, this message translates to:
+  /// **'This file does not contain a valid set of servers. Choose a server file saved by PVPNASS.'**
+  String get profileFileInvalid;
+
+  /// Android local ZIP · invalid archive
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to open the ZIP. Use up to 64 configuration files without folders or passwords. Keep HTTPS links separate from server profiles. Limit the archive to 5 MiB and its contents to 10 MiB.'**
+  String get configZipInvalid;
+
   /// Local backup and preferences · password
   ///
   /// In en, this message translates to:
@@ -3677,7 +4211,7 @@ abstract class AppLocalizations {
   /// Appearance · provider disabled alerts
   ///
   /// In en, this message translates to:
-  /// **'System notifications are off. Results will appear in the app.'**
+  /// **'Results appear in the app. To receive notifications, allow them in Android settings.'**
   String get providerDisabledAlerts;
 
   /// Subscription settings · provider on start
@@ -3685,6 +4219,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Refresh on startup'**
   String get providerOnStart;
+
+  /// Android local reminder consent.
+  ///
+  /// In en, this message translates to:
+  /// **'Remind me when subscriptions expire'**
+  String get expiryReminderSetting;
+
+  /// Anonymous local reminder and approximate timing.
+  ///
+  /// In en, this message translates to:
+  /// **'About three days before the saved expiry date, Android shows a reminder without the provider name or address. It works offline and delivery time depends on your phone settings.'**
+  String get expiryReminderHint;
 
   /// Subscription settings · provider notice
   ///
@@ -4124,6 +4670,12 @@ abstract class AppLocalizations {
   /// **'Some entries were skipped.'**
   String get partialProfile;
 
+  /// Result of a partially successful import, without any credentials
+  ///
+  /// In en, this message translates to:
+  /// **'{accepted} servers saved, {rejected} entries skipped.'**
+  String importAccepted(int accepted, int rejected);
+
   /// Failure preparing a preview for Xray
   ///
   /// In en, this message translates to:
@@ -4207,6 +4759,762 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Interface'**
   String get settingsStyleTitle;
+
+  /// Setting help for wallpaper.
+  ///
+  /// In en, this message translates to:
+  /// **'The app takes its accent color from your wallpaper. Changing your wallpaper can change the accent too.'**
+  String get tipWallpaper;
+
+  /// Setting help for haptic.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone vibrates lightly when you press key controls. Turn this off if the feedback distracts you.'**
+  String get tipHaptic;
+
+  /// Setting help for folders.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the folders shown above the server list and arrange them in a convenient order. This leaves your servers intact.'**
+  String get tipFolders;
+
+  /// Setting help for filter.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide servers that do not match your filters. The current connection stays active.'**
+  String get tipFilter;
+
+  /// Setting help for swipe folders.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe left or right across the server list to switch folders.'**
+  String get tipSwipeFolders;
+
+  /// Setting help for power size.
+  ///
+  /// In en, this message translates to:
+  /// **'The smaller power button leaves more room for connection details and the server list.'**
+  String get tipPowerSize;
+
+  /// Setting help for expanded.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the subscription summary open to see the quota and expiration date when the provider supplies them.'**
+  String get tipExpanded;
+
+  /// Setting help for inline.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the server list below the power button. This saves a step if you switch servers often.'**
+  String get tipInline;
+
+  /// Setting help for glass.
+  ///
+  /// In en, this message translates to:
+  /// **'Higher quality uses more graphics power. Lower the quality or use automatic adjustment if scrolling slows down.'**
+  String get tipGlass;
+
+  /// Setting help for motion.
+  ///
+  /// In en, this message translates to:
+  /// **'Smooth transitions when you open a panel or change screens. Turn this off to reduce motion.'**
+  String get tipMotion;
+
+  /// Setting help for android mode.
+  ///
+  /// In en, this message translates to:
+  /// **'VPN routes selected apps through the tunnel. In proxy-only mode, only apps you configure to use the proxy send traffic through it.'**
+  String get tipAndroidMode;
+
+  /// Setting help for windows mode.
+  ///
+  /// In en, this message translates to:
+  /// **'The system proxy works with apps that follow system settings. Use TUN to route other apps or choose ports to configure each app yourself.'**
+  String get tipWindowsMode;
+
+  /// Setting help for socks.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable a local SOCKS5 proxy on this device. Enter its address, port and password in the app that needs it.'**
+  String get tipSocks;
+
+  /// Setting help for http.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable a separate HTTP port for apps that only support HTTP proxies. You can give it a different password.'**
+  String get tipHttp;
+
+  /// Setting help for socks port.
+  ///
+  /// In en, this message translates to:
+  /// **'Apps use this port to reach the SOCKS5 proxy. Choose an available port different from the HTTP port.'**
+  String get tipSocksPort;
+
+  /// Setting help for http port.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter this port in apps that support HTTP proxies. Use an available port different from the SOCKS5 port.'**
+  String get tipHttpPort;
+
+  /// Setting help for auto connect.
+  ///
+  /// In en, this message translates to:
+  /// **'The app will try to connect when it opens. Check which server will be used before turning this on.'**
+  String get tipAutoConnect;
+
+  /// Setting help for start choice.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the last server or pick a random or fast server in the selected subscription at startup. The fastest option keeps your current server if no recent result is available.'**
+  String get tipStartChoice;
+
+  /// Setting help for confirm switch.
+  ///
+  /// In en, this message translates to:
+  /// **'The app will ask before switching an active server. Traffic can go directly while the connection changes.'**
+  String get tipConfirmSwitch;
+
+  /// Setting help for restore switch.
+  ///
+  /// In en, this message translates to:
+  /// **'If the new server fails to start, the app will try to reconnect to the previous one. That attempt may also fail.'**
+  String get tipRestoreSwitch;
+
+  /// Setting help for mtu.
+  ///
+  /// In en, this message translates to:
+  /// **'This limits the packet size in the tunnel. If some pages fail to load, try automatic selection or a smaller value.'**
+  String get tipMtu;
+
+  /// Setting help for metered.
+  ///
+  /// In en, this message translates to:
+  /// **'Android will tell apps that data is limited. Some apps may sync less often in the background.'**
+  String get tipMetered;
+
+  /// Setting help for startup.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the app when you sign in to Windows. Turn on automatic connection separately if you want to connect then.'**
+  String get tipStartup;
+
+  /// Setting help for tray.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the connection running and hide the window in the system tray. Select the app icon to bring it back.'**
+  String get tipTray;
+
+  /// Setting help for register links.
+  ///
+  /// In en, this message translates to:
+  /// **'Let Windows open PVPNASS links in this app. Check the source of each link before importing.'**
+  String get tipRegisterLinks;
+
+  /// Setting help for helper.
+  ///
+  /// In en, this message translates to:
+  /// **'TUN on Windows requires a system service. Windows will ask for administrator approval during installation.'**
+  String get tipHelper;
+
+  /// Setting help for ping method.
+  ///
+  /// In en, this message translates to:
+  /// **'GET and HEAD check a site through the server. TCP and ICMP test the server itself and cannot tell whether sites will load.'**
+  String get tipPingMethod;
+
+  /// Setting help for ping service.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a site to use when comparing servers. If the site is unavailable, the test may fail even on a working server.'**
+  String get tipPingService;
+
+  /// Setting help for ping mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose when to open a new connection during the test. Reusing an existing connection measures latency without startup time.'**
+  String get tipPingMode;
+
+  /// Setting help for ping samples.
+  ///
+  /// In en, this message translates to:
+  /// **'Multiple samples smooth out spikes in latency. More requests take longer and use more data.'**
+  String get tipPingSamples;
+
+  /// Setting help for ping timeout.
+  ///
+  /// In en, this message translates to:
+  /// **'This is the time allowed for all samples on one server. Too little time can make slow servers appear unavailable.'**
+  String get tipPingTimeout;
+
+  /// Setting help for ping display.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how the list shows latency and availability. This leaves the test method unchanged.'**
+  String get tipPingDisplay;
+
+  /// Setting help for ping time.
+  ///
+  /// In en, this message translates to:
+  /// **'Show when a result was measured so you can spot older tests.'**
+  String get tipPingTime;
+
+  /// Setting help for active check.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a button to check one site through the active connection. Pressing it sends a request and uses data.'**
+  String get tipActiveCheck;
+
+  /// Setting help for profile rules.
+  ///
+  /// In en, this message translates to:
+  /// **'Rules in the profile JSON decide which sites use the VPN, connect directly or are blocked. Use them if your provider set up your routes.'**
+  String get tipProfileRules;
+
+  /// Setting help for local rules.
+  ///
+  /// In en, this message translates to:
+  /// **'Use your rules for matching traffic. You can turn them off temporarily without deleting them.'**
+  String get tipLocalRules;
+
+  /// Setting help for default direct.
+  ///
+  /// In en, this message translates to:
+  /// **'With your rules active, unmatched connections will bypass the VPN. Add the sites that need the proxy before enabling this.'**
+  String get tipDefaultDirect;
+
+  /// Setting help for selectors.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which sites to proxy, connect to directly or block. A wrong rule can send traffic outside the VPN.'**
+  String get tipSelectors;
+
+  /// Setting help for block ads.
+  ///
+  /// In en, this message translates to:
+  /// **'Block known advertising domains from the GeoSite list. Some sites may stop working correctly.'**
+  String get tipBlockAds;
+
+  /// Setting help for block udp.
+  ///
+  /// In en, this message translates to:
+  /// **'Block UDP except DNS on port 53, even with subscription rules. Calls, video and games may stop working.'**
+  String get tipBlockUdp;
+
+  /// Setting help for route only.
+  ///
+  /// In en, this message translates to:
+  /// **'Xray uses the detected site name for routing while keeping its original IP. Turning this off may change the destination address.'**
+  String get tipRouteOnly;
+
+  /// Setting help for resolve routes.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose when to look up a site’s IP for matching rules. Extra DNS requests may slow page loading.'**
+  String get tipResolveRoutes;
+
+  /// Setting help for default routes.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which destinations may connect directly when using app rules. Direct traffic bypasses the VPN.'**
+  String get tipDefaultRoutes;
+
+  /// Setting help for lan.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how to reach your home or work network. Direct access bypasses the proxy and can help you reach a printer or router.'**
+  String get tipLan;
+
+  /// Setting help for direct processes.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter one Windows process name per line. Its connections will bypass the VPN.'**
+  String get tipDirectProcesses;
+
+  /// Setting help for server ip.
+  ///
+  /// In en, this message translates to:
+  /// **'Xray will try the preferred address type first when looking up a server name. Keep the automatic setting if you are unsure which type your network supports.'**
+  String get tipServerIp;
+
+  /// Setting help for resolve server.
+  ///
+  /// In en, this message translates to:
+  /// **'Xray will look up the server address using direct DNS. Try this if your device has trouble resolving the server name.'**
+  String get tipResolveServer;
+
+  /// Setting help for dns port.
+  ///
+  /// In en, this message translates to:
+  /// **'Apps will send DNS requests to this local port. Choose an available number different from the proxy ports.'**
+  String get tipDnsPort;
+
+  /// Setting help for dns query.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which address types to request from DNS. Using only one type may make some sites unreachable.'**
+  String get tipDnsQuery;
+
+  /// Setting help for dns presets.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace the VPN DNS list with the selected preset. Plain UDP leaves DNS queries unencrypted.'**
+  String get tipDnsPresets;
+
+  /// Setting help for direct dns.
+  ///
+  /// In en, this message translates to:
+  /// **'This DNS server handles direct lookups, including the VPN server address. Choose a service you trust.'**
+  String get tipDirectDns;
+
+  /// Setting help for remote dns.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter one DNS server for the tunnel per line. Sites may fail to load by name if these servers are unreachable.'**
+  String get tipRemoteDns;
+
+  /// Setting help for widget.
+  ///
+  /// In en, this message translates to:
+  /// **'The widget opens your chosen screen without connecting. The button on the right stops VPN or proxy when the phone is unlocked, and Android manages always-on VPN.'**
+  String get tipWidget;
+
+  /// Setting help for notification server.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the server name in the notification. Turn this off to keep it off the lock screen.'**
+  String get tipNotificationServer;
+
+  /// Setting help for notification speed.
+  ///
+  /// In en, this message translates to:
+  /// **'See current download and upload rates in the notification. This lets you check activity without opening the app.'**
+  String get tipNotificationSpeed;
+
+  /// Setting help for speed icon.
+  ///
+  /// In en, this message translates to:
+  /// **'See the combined transfer rate on the status bar icon. The digits may be hard to read on small screens.'**
+  String get tipSpeedIcon;
+
+  /// Setting help for notification delay.
+  ///
+  /// In en, this message translates to:
+  /// **'See the last measured latency in the notification. Turning this on does not start a new test.'**
+  String get tipNotificationDelay;
+
+  /// Setting help for notification switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a server switch action to the notification. Switching may briefly interrupt your connection.'**
+  String get tipNotificationSwitch;
+
+  /// Setting help for boot.
+  ///
+  /// In en, this message translates to:
+  /// **'After a reboot, the app will try to restore the VPN. Android must allow background activity.'**
+  String get tipBoot;
+
+  /// Setting help for interval.
+  ///
+  /// In en, this message translates to:
+  /// **'The app checks for changes and updates the server list automatically. More frequent checks use more data.'**
+  String get tipInterval;
+
+  /// Setting help for timeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how long to wait for a subscription download, in seconds. Allow more time on slow networks.'**
+  String get tipTimeout;
+
+  /// Setting help for refresh start.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the server list when the app opens. This uses data even when the VPN is off.'**
+  String get tipRefreshStart;
+
+  /// Setting help for subscription notices.
+  ///
+  /// In en, this message translates to:
+  /// **'See the outcome of background subscription updates so you can spot changes or download failures.'**
+  String get tipSubscriptionNotices;
+
+  /// Setting help for test start.
+  ///
+  /// In en, this message translates to:
+  /// **'Test server latency when the app opens if the VPN is off. This uses data.'**
+  String get tipTestStart;
+
+  /// Setting help for test refresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Test server latency after a refresh when the VPN is off. This uses data.'**
+  String get tipTestRefresh;
+
+  /// Setting help for sort.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort by name, latency or provider order. Reordering the list keeps your current server selected.'**
+  String get tipSort;
+
+  /// Setting help for hwid.
+  ///
+  /// In en, this message translates to:
+  /// **'Share a device identifier with the subscription provider. Some providers reject requests without it.'**
+  String get tipHwid;
+
+  /// Setting help for agent.
+  ///
+  /// In en, this message translates to:
+  /// **'This identifies the app in subscription requests. Change it only as directed by your provider to get the right list format.'**
+  String get tipAgent;
+
+  /// Setting help for idle.
+  ///
+  /// In en, this message translates to:
+  /// **'Xray closes idle connections after this many seconds. Very short limits may interrupt apps.'**
+  String get tipIdle;
+
+  /// Setting help for memory.
+  ///
+  /// In en, this message translates to:
+  /// **'See how much memory the running core uses. This can help you spot changes during a session.'**
+  String get tipMemory;
+
+  /// Setting help for port.
+  ///
+  /// In en, this message translates to:
+  /// **'Windows will use this local proxy port. Enter zero to let the app choose an available port.'**
+  String get tipPort;
+
+  /// Setting help for fragment.
+  ///
+  /// In en, this message translates to:
+  /// **'Xray splits the start of a secure connection into parts on supported servers. If connections get worse, turn this off and reconnect.'**
+  String get tipFragment;
+
+  /// Setting help for fragment bytes.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the fragment size as a number or range. Very small pieces may slow down connections.'**
+  String get tipFragmentBytes;
+
+  /// Setting help for fragment delay.
+  ///
+  /// In en, this message translates to:
+  /// **'Set the pause between fragments in milliseconds. A longer pause increases connection time.'**
+  String get tipFragmentDelay;
+
+  /// Setting help for mux.
+  ///
+  /// In en, this message translates to:
+  /// **'Share one connection between multiple streams on supported servers. If downloads slow down, turn this off and reconnect.'**
+  String get tipMux;
+
+  /// Setting help for mux tcp.
+  ///
+  /// In en, this message translates to:
+  /// **'Limit how many TCP streams share a connection. Under heavy load they can slow each other down.'**
+  String get tipMuxTcp;
+
+  /// Setting help for mux udp.
+  ///
+  /// In en, this message translates to:
+  /// **'Group UDP streams with TCP, use a separate connection or leave UDP ungrouped. If calls break up, try leaving UDP ungrouped.'**
+  String get tipMuxUdp;
+
+  /// Setting help for mux udp limit.
+  ///
+  /// In en, this message translates to:
+  /// **'Limit how many UDP streams share one connection. If it drops, all streams on it are affected.'**
+  String get tipMuxUdpLimit;
+
+  /// Setting help for mux quic.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how to handle UDP on port 443, often used by browsers. Blocking it can slow down or interrupt page loads.'**
+  String get tipMuxQuic;
+
+  /// Setting help for log.
+  ///
+  /// In en, this message translates to:
+  /// **'Detailed logs help diagnose failures but may contain addresses. Restore the normal level after troubleshooting.'**
+  String get tipLog;
+
+  /// Network group heading in advanced settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Network and testing'**
+  String get settingsNetworkGroup;
+
+  /// Setting help for advanced network.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust latency tests, routing rules and DNS. Changes to network rules take effect on the next connection.'**
+  String get tipAdvancedNetwork;
+
+  /// Setting help for ok http.
+  ///
+  /// In en, this message translates to:
+  /// **'Try HTTP/1.1 if direct downloads fail. When the VPN is on, requests use the active profile.'**
+  String get tipOkHttp;
+
+  /// Setting help for android apps.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which apps use the VPN. Apps outside its coverage can send data directly.'**
+  String get tipAndroidApps;
+
+  /// Setting help for android apps mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Route all apps, only selected apps or everything except the selected apps through the VPN. Check the mode before saving.'**
+  String get tipAndroidAppsMode;
+
+  /// Setting help for android system.
+  ///
+  /// In en, this message translates to:
+  /// **'Include Android system apps in the list. Changing their routes can affect phone services.'**
+  String get tipAndroidSystem;
+
+  /// Setting help for native limits.
+  ///
+  /// In en, this message translates to:
+  /// **'Limit core memory and open connections on a busy phone. Low limits may slow down the connection.'**
+  String get tipNativeLimits;
+
+  /// Setting help for memory limit.
+  ///
+  /// In en, this message translates to:
+  /// **'The core will try to stay within this memory budget. It can exceed the limit, and low values can slow it down.'**
+  String get tipMemoryLimit;
+
+  /// Setting help for flow limit.
+  ///
+  /// In en, this message translates to:
+  /// **'New connections of this type may be rejected when the limit is reached. Enter zero to remove the limit.'**
+  String get tipFlowLimit;
+
+  /// Setting help for screen stop.
+  ///
+  /// In en, this message translates to:
+  /// **'When you lock the screen, the VPN disconnects and traffic may go directly. Reconnect manually after unlocking.'**
+  String get tipScreenStop;
+
+  /// Setting help for tile.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the Quick Settings tile to control the VPN without opening the app. If Android does not add it, drag it into place in the Quick Settings editor.'**
+  String get tipTile;
+
+  /// Setting help for tile details.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the server name and connection state in Quick Settings. Turn this off to keep them private.'**
+  String get tipTileDetails;
+
+  /// Setting help for pin widget.
+  ///
+  /// In en, this message translates to:
+  /// **'Place VPN controls on the home screen. If the launcher shows no prompt, use its widget menu to add the widget.'**
+  String get tipPinWidget;
+
+  /// Setting help for automation.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Tasker to connect and disconnect the VPN without confirmation. Command links include a secret key, so keep them private.'**
+  String get tipAutomation;
+
+  /// Setting help for separate auth.
+  ///
+  /// In en, this message translates to:
+  /// **'Use separate credentials for SOCKS5 and HTTP. The app creates a password automatically for ports without custom credentials.'**
+  String get tipSeparateAuth;
+
+  /// Setting help for manual auth.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose your own proxy username and password. Avoid reusing a password from another account.'**
+  String get tipManualAuth;
+
+  /// Setting help for proxy user.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter this username in the app that uses the proxy. The username must match the one saved here.'**
+  String get tipProxyUser;
+
+  /// Setting help for proxy password.
+  ///
+  /// In en, this message translates to:
+  /// **'Apps will need this password to use the proxy. Use the generator to create a new password.'**
+  String get tipProxyPassword;
+
+  /// Setting help for schedule.
+  ///
+  /// In en, this message translates to:
+  /// **'See when your subscriptions are due and which retries are pending. Refresh selected subscriptions now if needed.'**
+  String get tipSchedule;
+
+  /// Setting help for refresh background.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Android to check subscriptions while the app is closed. Power restrictions can delay checks.'**
+  String get tipRefreshBackground;
+
+  /// Setting help for density.
+  ///
+  /// In en, this message translates to:
+  /// **'Change row height to show more servers or make them easier to tap.'**
+  String get tipDensity;
+
+  /// Setting help for season.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow the calendar or keep a favorite scene all year. Turn scenes off to use only your base theme.'**
+  String get tipSeason;
+
+  /// Setting help for season level.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how much detail to show in the scene. Lower it if scrolling slows down.'**
+  String get tipSeasonLevel;
+
+  /// Setting help for season motion.
+  ///
+  /// In en, this message translates to:
+  /// **'Let elements in the scene move. Turn this off or reduce motion in system settings for a still background.'**
+  String get tipSeasonMotion;
+
+  /// Setting help for record.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which events the app records. Detailed logs may include addresses, so review them before sharing.'**
+  String get tipRecord;
+
+  /// Setting help for retention.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how long to keep event history. If you shorten the period, older records are deleted after confirmation.'**
+  String get tipRetention;
+
+  /// Setting help for fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'If a download fails temporarily, the app can retry at another address. Use an address provided by your subscription service.'**
+  String get tipFallback;
+
+  /// Setting help for order.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the subscription in the list. Your current server and connection stay the same.'**
+  String get tipOrder;
+
+  /// Setting help for hidden home.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide this subscription’s summary and inline list. Its servers remain available in the full list.'**
+  String get tipHiddenHome;
+
+  /// Setting help for selector enabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable or pause this group without losing its addresses or action. Group order matters when multiple rules match.'**
+  String get tipSelectorEnabled;
+
+  /// Setting help for selector name.
+  ///
+  /// In en, this message translates to:
+  /// **'Name the group so you can find it among other rules. Its name is only for display.'**
+  String get tipSelectorName;
+
+  /// Setting help for selector action.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose what to do with addresses in this group. A direct connection sends traffic outside the VPN.'**
+  String get tipSelectorAction;
+
+  /// Setting help for selector target.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the selected server for these destinations. Review this rule if that server disappears from the subscription.'**
+  String get tipSelectorTarget;
+
+  /// Setting help for selector sites.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter one site, IP or category per line. Test a sample address before connecting.'**
+  String get tipSelectorSites;
+
+  /// Setting help for selector profile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a rule set for this subscription. Profile rules take priority when JSON routing is enabled.'**
+  String get tipSelectorProfile;
+
+  /// Setting help for proxy peer.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a trusted device’s IPv4 address to grant access for 15 minutes. Use a protected network because the proxy password travels unencrypted.'**
+  String get tipProxyPeer;
+
+  /// Setting help for gateway.
+  ///
+  /// In en, this message translates to:
+  /// **'Find the gateway in Wi-Fi details on the other device. A wrong address can prevent hotspot access.'**
+  String get tipGateway;
+
+  /// Setting help for route update.
+  ///
+  /// In en, this message translates to:
+  /// **'Save a copy to try new rules first. Replacing the set affects subscriptions that use it.'**
+  String get tipRouteUpdate;
+
+  /// Setting help for preferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Save interface and test preferences or move them to another device. This file excludes subscriptions and server addresses.'**
+  String get tipPreferences;
+
+  /// Setting help for locked profile.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect before editing or removing this profile.'**
+  String get tipLockedProfile;
+
+  /// Setting help for busy ping.
+  ///
+  /// In en, this message translates to:
+  /// **'Testing will be available when the current test or refresh finishes.'**
+  String get tipBusyPing;
+
+  /// Accessible label and tooltip for a setting's help button.
+  ///
+  /// In en, this message translates to:
+  /// **'Help with {title}'**
+  String optionHelpTitle(String title);
+
+  /// Retry a failed operation on the home screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get connectionRetry;
+
+  /// Open the profile editor or recovery settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Fix'**
+  String get connectionFix;
+
+  /// Explain a previous profile error after choosing a different server on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'The previous server uses unsupported settings. Retry with the selected server.'**
+  String get androidPreviousUnsupported;
+
+  /// Measurement age limit above the Android live switch explanation.
+  ///
+  /// In en, this message translates to:
+  /// **'The app uses results from the last 5 minutes.'**
+  String get androidRecentResults;
 
   /// System
   ///
@@ -4361,7 +5669,7 @@ abstract class AppLocalizations {
   /// Automatic installation failed. Open the verified file in the Android installer? No new download is needed.
   ///
   /// In en, this message translates to:
-  /// **'Automatic installation failed. Open the verified file in the Android installer? No new download is needed.'**
+  /// **'Android could not start the installation. Open the verified file in the system installer? No new download is needed.'**
   String get installFallback;
 
   /// Remove subscription
@@ -4565,7 +5873,7 @@ abstract class AppLocalizations {
   /// Waiting for installation
   ///
   /// In en, this message translates to:
-  /// **'SHA-256 verified. Installing update…'**
+  /// **'File verified. Waiting for the installer…'**
   String get releaseVerified;
 
   /// Import theme
@@ -5672,6 +6980,600 @@ abstract class AppLocalizations {
   /// **'Battery optimization'**
   String get batteryPage;
 
+  /// Android background activity · WorkTitle
+  ///
+  /// In en, this message translates to:
+  /// **'Background activity'**
+  String get backgroundWorkTitle;
+
+  /// Android background activity · WorkHint
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions, battery and service status'**
+  String get backgroundWorkHint;
+
+  /// Android background activity · WorkHelp
+  ///
+  /// In en, this message translates to:
+  /// **'If VPN disconnects when the screen locks, check whether your phone allows the app to run in the background.'**
+  String get backgroundWorkHelp;
+
+  /// Android background activity · Vpn
+  ///
+  /// In en, this message translates to:
+  /// **'VPN permission'**
+  String get backgroundVpn;
+
+  /// Android background activity · VpnHelp
+  ///
+  /// In en, this message translates to:
+  /// **'When connecting, Android may ask for permission and replace another VPN. Tap here to open VPN settings.'**
+  String get backgroundVpnHelp;
+
+  /// Android background activity · VpnActive
+  ///
+  /// In en, this message translates to:
+  /// **'Granted for this tunnel'**
+  String get backgroundVpnActive;
+
+  /// Android background activity · VpnDenied
+  ///
+  /// In en, this message translates to:
+  /// **'The last request was denied or access was revoked. Reconnect to try again.'**
+  String get backgroundVpnDenied;
+
+  /// Android background activity · VpnPending
+  ///
+  /// In en, this message translates to:
+  /// **'Android will check access when you connect'**
+  String get backgroundVpnPending;
+
+  /// Android background activity · NotificationsHelp
+  ///
+  /// In en, this message translates to:
+  /// **'The notification lets you disconnect from the notification shade. The service can keep running even when the notification is hidden.'**
+  String get backgroundNotificationsHelp;
+
+  /// Android background activity · NotificationsOff
+  ///
+  /// In en, this message translates to:
+  /// **'App notifications are off'**
+  String get backgroundNotificationsOff;
+
+  /// Android background activity · NotificationsOn
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications allowed'**
+  String get backgroundNotificationsOn;
+
+  /// Android background activity · ChannelOff
+  ///
+  /// In en, this message translates to:
+  /// **'VPN notification channel is off'**
+  String get backgroundChannelOff;
+
+  /// Android background activity · BatteryHelp
+  ///
+  /// In en, this message translates to:
+  /// **'Battery saving can interrupt VPN while the phone sleeps. Removing limits increases battery use.'**
+  String get backgroundBatteryHelp;
+
+  /// Android background activity · Optimized
+  ///
+  /// In en, this message translates to:
+  /// **'Android battery optimization is on'**
+  String get backgroundOptimized;
+
+  /// Android background activity · Restricted
+  ///
+  /// In en, this message translates to:
+  /// **'Android restricts background activity'**
+  String get backgroundRestricted;
+
+  /// Android background activity · Exempt
+  ///
+  /// In en, this message translates to:
+  /// **'Exempt from Android battery optimization'**
+  String get backgroundExempt;
+
+  /// Android background activity · BatteryXiaomi
+  ///
+  /// In en, this message translates to:
+  /// **'On Xiaomi, open Power → Battery details → Battery saver and check No restrictions.'**
+  String get backgroundBatteryXiaomi;
+
+  /// Android background activity · PowerSaving
+  ///
+  /// In en, this message translates to:
+  /// **'Battery saver is on'**
+  String get backgroundPowerSaving;
+
+  /// Android background activity · Autostart
+  ///
+  /// In en, this message translates to:
+  /// **'Autostart'**
+  String get backgroundAutostart;
+
+  /// Android background activity · AutostartHelp
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone may block the app from starting in the background. To restore VPN after a reboot, also turn on that setting in PVPNASS.'**
+  String get backgroundAutostartHelp;
+
+  /// Android background activity · XiaomiStart
+  ///
+  /// In en, this message translates to:
+  /// **'On Xiaomi, look for PVPNASS in Background autostart.'**
+  String get backgroundXiaomiStart;
+
+  /// Android background activity · CheckSettings
+  ///
+  /// In en, this message translates to:
+  /// **'Check in settings'**
+  String get backgroundCheckSettings;
+
+  /// Android background activity · Fallback
+  ///
+  /// In en, this message translates to:
+  /// **'PVPNASS app info opened. Check the setting manually.'**
+  String get backgroundFallback;
+
+  /// Android background activity · Unavailable
+  ///
+  /// In en, this message translates to:
+  /// **'Android did not return status information. Refresh or open the setting directly.'**
+  String get backgroundUnavailable;
+
+  /// Android background activity · Loading
+  ///
+  /// In en, this message translates to:
+  /// **'Reading Android settings…'**
+  String get backgroundLoading;
+
+  /// Android background activity · Diagnostics
+  ///
+  /// In en, this message translates to:
+  /// **'VPN diagnostics'**
+  String get backgroundDiagnostics;
+
+  /// Time of the local VPN diagnostic snapshot
+  ///
+  /// In en, this message translates to:
+  /// **'Measured at'**
+  String get backgroundSampled;
+
+  /// Android Wi-Fi handover prompt title
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest switching servers on Wi-Fi'**
+  String get backgroundWifiTitle;
+
+  /// Explain that switching servers always requires user action
+  ///
+  /// In en, this message translates to:
+  /// **'When your phone switches from mobile data to Wi-Fi during a VPN session, tap the notification to see the server list. You decide whether to switch.'**
+  String get backgroundWifiHelp;
+
+  /// Wi-Fi notification only
+  ///
+  /// In en, this message translates to:
+  /// **'Only sends a notification when mobile data changes to Wi-Fi'**
+  String get backgroundWifiHint;
+
+  /// Wi-Fi notification permission is missing
+  ///
+  /// In en, this message translates to:
+  /// **'Allow VPN notifications to get suggestions'**
+  String get backgroundWifiDenied;
+
+  /// Android one-time switch for the active VPN
+  ///
+  /// In en, this message translates to:
+  /// **'Backup server'**
+  String get reserveTitle;
+
+  /// Scope and cancellation of Android session switch
+  ///
+  /// In en, this message translates to:
+  /// **'Choose one server from the same subscription for your current VPN. Stopping the VPN or switching manually cancels this choice.'**
+  String get reserveHelp;
+
+  /// Session switch prerequisites
+  ///
+  /// In en, this message translates to:
+  /// **'Off. Connect a VPN from a subscription with local ports off.'**
+  String get reserveDisabled;
+
+  /// Session switch default state
+  ///
+  /// In en, this message translates to:
+  /// **'Off. Choose for this session'**
+  String get reserveOff;
+
+  /// No eligible backup target
+  ///
+  /// In en, this message translates to:
+  /// **'This subscription has no other eligible server.'**
+  String get reserveEmpty;
+
+  /// Open Wi-Fi trigger
+  ///
+  /// In en, this message translates to:
+  /// **'Switch on stable Wi-Fi'**
+  String get reserveWifi;
+
+  /// Wi-Fi delay and reset
+  ///
+  /// In en, this message translates to:
+  /// **'The timer starts when Android confirms internet access over Wi-Fi, including an existing connection. Changing or losing the network resets it.'**
+  String get reserveWifiHelp;
+
+  /// Delay before Wi-Fi switch
+  ///
+  /// In en, this message translates to:
+  /// **'Wait on Wi-Fi'**
+  String get reserveDelay;
+
+  /// Delay selector instructions
+  ///
+  /// In en, this message translates to:
+  /// **'Choose 1 to 20 minutes of continuous Wi-Fi. Android may delay the check while the screen is off.'**
+  String get reserveDelayHelp;
+
+  /// Open core recovery trigger
+  ///
+  /// In en, this message translates to:
+  /// **'Switch if Xray fails'**
+  String get reserveRecovery;
+
+  /// Local core recovery scope
+  ///
+  /// In en, this message translates to:
+  /// **'Switches after four unsuccessful attempts to restore Xray with a working network. A slow site or a lost signal alone never triggers this.'**
+  String get reserveRecoveryHelp;
+
+  /// Request explicit consent for one attempt
+  ///
+  /// In en, this message translates to:
+  /// **'Allow one automatic attempt'**
+  String get reserveConsent;
+
+  /// Explain routing and recovery before consent
+  ///
+  /// In en, this message translates to:
+  /// **'The chosen profile’s rules will apply. If the switch fails, the app will try to restore the working server or keep VPN traffic blocked.'**
+  String get reserveEffect;
+
+  /// No saved backup server or automatic return
+  ///
+  /// In en, this message translates to:
+  /// **'Permission lasts until the first attempt or until you stop the VPN. Your original selection stays in place for the next connection.'**
+  String get reserveDuration;
+
+  /// Consent action
+  ///
+  /// In en, this message translates to:
+  /// **'Allow once'**
+  String get reserveArm;
+
+  /// Revoke one-time consent
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel automatic switch'**
+  String get reserveCancel;
+
+  /// Automatic switch failure record
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic switch failed. Check VPN status.'**
+  String get reserveFailed;
+
+  /// Switch event using Wi-Fi
+  ///
+  /// In en, this message translates to:
+  /// **'Switched to the backup server on Wi-Fi'**
+  String get reserveUsedWifi;
+
+  /// Switch event after local core failure
+  ///
+  /// In en, this message translates to:
+  /// **'Xray started with the backup server'**
+  String get reserveUsedRecovery;
+
+  /// Recovery unavailable for Wi-Fi-only server
+  ///
+  /// In en, this message translates to:
+  /// **'This server is for Wi-Fi only.'**
+  String get reserveWifiOnly;
+
+  /// Status for active consent
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic switch is pending'**
+  String get reservePending;
+
+  /// Android per-app exclusions and lockdown limitations
+  ///
+  /// In en, this message translates to:
+  /// **'Excluded apps connect directly and may go offline while Android blocks connections without a VPN.'**
+  String get backgroundExcludedHelp;
+
+  /// Android could not confirm VPN or local proxy shutdown
+  ///
+  /// In en, this message translates to:
+  /// **'Could not confirm shutdown. Open PVPNASS app info, tap Force stop, then reopen the app.'**
+  String get androidCleanupFailed;
+
+  /// Android refuses to replace an active or unverified VPN.
+  ///
+  /// In en, this message translates to:
+  /// **'Check whether another VPN is connected. PVPNASS won’t turn it off automatically.'**
+  String get androidOtherVpn;
+
+  /// Changing an established Android VPN policy requires explicit reconnection.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection settings changed. Stop the VPN or proxy manually, then reconnect to apply them.'**
+  String get androidSwitchIncompatible;
+
+  /// No confirmed status after an Android server switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Android did not confirm the server switch. Check the VPN status before trying again.'**
+  String get androidSwitchUnconfirmed;
+
+  /// Android background activity · DiagnosticHelp
+  ///
+  /// In en, this message translates to:
+  /// **'For a website response through this profile, use Check connection on Home. If the button is hidden, enable it under Server latency.'**
+  String get backgroundDiagnosticHelp;
+
+  /// Android background activity · Service
+  ///
+  /// In en, this message translates to:
+  /// **'VPN service'**
+  String get backgroundService;
+
+  /// Android background activity · Core
+  ///
+  /// In en, this message translates to:
+  /// **'Xray core'**
+  String get backgroundCore;
+
+  /// Android background activity · Tunnel
+  ///
+  /// In en, this message translates to:
+  /// **'TUN interface'**
+  String get backgroundTunnel;
+
+  /// Android background activity · Network
+  ///
+  /// In en, this message translates to:
+  /// **'Tunnel network'**
+  String get backgroundNetwork;
+
+  /// Android background activity · Notification
+  ///
+  /// In en, this message translates to:
+  /// **'Notification in Android'**
+  String get backgroundNotification;
+
+  /// Android background activity · Running
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get backgroundRunning;
+
+  /// Android background activity · Stopped
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped'**
+  String get backgroundStopped;
+
+  /// Android background activity · Open
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get backgroundOpen;
+
+  /// Android background activity · Closed
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get backgroundClosed;
+
+  /// Android background activity · Ready
+  ///
+  /// In en, this message translates to:
+  /// **'Selected'**
+  String get backgroundReady;
+
+  /// Android background activity · Waiting
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for network'**
+  String get backgroundWaiting;
+
+  /// Android background activity · Posted
+  ///
+  /// In en, this message translates to:
+  /// **'Posted'**
+  String get backgroundPosted;
+
+  /// Android background activity · NotPosted
+  ///
+  /// In en, this message translates to:
+  /// **'Not posted'**
+  String get backgroundNotPosted;
+
+  /// Android background activity · Unknown
+  ///
+  /// In en, this message translates to:
+  /// **'No data'**
+  String get backgroundUnknown;
+
+  /// Android background activity · Events
+  ///
+  /// In en, this message translates to:
+  /// **'Events in the last hour'**
+  String get backgroundEvents;
+
+  /// Android background activity · EventsHelp
+  ///
+  /// In en, this message translates to:
+  /// **'Up to 16 events remain here while the app process is running. Links and addresses are never recorded.'**
+  String get backgroundEventsHelp;
+
+  /// Android background activity · LastExit
+  ///
+  /// In en, this message translates to:
+  /// **'Last app exit reported by Android'**
+  String get backgroundLastExit;
+
+  /// Android background activity · Started
+  ///
+  /// In en, this message translates to:
+  /// **'Tunnel and Xray started'**
+  String get backgroundStarted;
+
+  /// Android background activity · Offline
+  ///
+  /// In en, this message translates to:
+  /// **'Network lost or unavailable at startup'**
+  String get backgroundOffline;
+
+  /// Android background activity · Retry
+  ///
+  /// In en, this message translates to:
+  /// **'Restarting Xray'**
+  String get backgroundRetry;
+
+  /// Android background activity · CoreLost
+  ///
+  /// In en, this message translates to:
+  /// **'Xray did not respond'**
+  String get backgroundCoreLost;
+
+  /// Android background activity · TunLost
+  ///
+  /// In en, this message translates to:
+  /// **'TUN interface lost'**
+  String get backgroundTunLost;
+
+  /// Android background activity · Revoked
+  ///
+  /// In en, this message translates to:
+  /// **'Android revoked VPN access'**
+  String get backgroundRevoked;
+
+  /// Android background activity · ManualStop
+  ///
+  /// In en, this message translates to:
+  /// **'VPN stop requested'**
+  String get backgroundManualStop;
+
+  /// Android background activity · ScreenStop
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped when the screen locked'**
+  String get backgroundScreenStop;
+
+  /// Android background activity · Removed
+  ///
+  /// In en, this message translates to:
+  /// **'Window removed from recent apps'**
+  String get backgroundRemoved;
+
+  /// Android background activity · Destroyed
+  ///
+  /// In en, this message translates to:
+  /// **'Android stopped the service'**
+  String get backgroundDestroyed;
+
+  /// Android background activity · NotifyFailed
+  ///
+  /// In en, this message translates to:
+  /// **'Notification update failed'**
+  String get backgroundNotifyFailed;
+
+  /// Android background activity · StartFailed
+  ///
+  /// In en, this message translates to:
+  /// **'Service failed to start'**
+  String get backgroundStartFailed;
+
+  /// Android background activity · CheckOk
+  ///
+  /// In en, this message translates to:
+  /// **'Site responded to a manual check'**
+  String get backgroundCheckOk;
+
+  /// Android background activity · CheckFailed
+  ///
+  /// In en, this message translates to:
+  /// **'Manual check could not confirm a response'**
+  String get backgroundCheckFailed;
+
+  /// Android background activity · CheckDirect
+  ///
+  /// In en, this message translates to:
+  /// **'Manual check stopped at a direct route'**
+  String get backgroundCheckDirect;
+
+  /// Android background activity · CheckBlocked
+  ///
+  /// In en, this message translates to:
+  /// **'Routing rules blocked the manual check'**
+  String get backgroundCheckBlocked;
+
+  /// Android background activity · RestoreSkipped
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic recovery skipped'**
+  String get backgroundRestoreSkipped;
+
+  /// Android background activity · ExitMemory
+  ///
+  /// In en, this message translates to:
+  /// **'Android reclaimed memory'**
+  String get backgroundExitMemory;
+
+  /// Android background activity · ExitCrash
+  ///
+  /// In en, this message translates to:
+  /// **'App crash'**
+  String get backgroundExitCrash;
+
+  /// Android background activity · ExitHang
+  ///
+  /// In en, this message translates to:
+  /// **'App was unresponsive'**
+  String get backgroundExitHang;
+
+  /// Android background activity · ExitPermission
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions changed'**
+  String get backgroundExitPermission;
+
+  /// Android background activity · ExitUpdate
+  ///
+  /// In en, this message translates to:
+  /// **'App update'**
+  String get backgroundExitUpdate;
+
+  /// Android background activity · ExitUser
+  ///
+  /// In en, this message translates to:
+  /// **'User request or app replacement'**
+  String get backgroundExitUser;
+
+  /// Android background activity · ExitOther
+  ///
+  /// In en, this message translates to:
+  /// **'Other or unknown reason'**
+  String get backgroundExitOther;
+
   /// Open Android battery settings
   ///
   /// In en, this message translates to:
@@ -5960,6 +7862,102 @@ abstract class AppLocalizations {
   /// **'IPv6 only'**
   String get dnsV6;
 
+  /// Separate DNS for the VPN server itself on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'DNS for VPN server names'**
+  String get androidDnsBootstrap;
+
+  /// How to select the bootstrap resolver.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a public IP or a DoH URL with an IP and the path /dns-query. This lookup runs directly before the tunnel starts, and clearing the field restores the usual resolver.'**
+  String get androidDnsBootstrapHint;
+
+  /// Split DNS toggle for Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct DNS for direct sites'**
+  String get androidDnsSplit;
+
+  /// Privacy implications of direct DNS rules.
+  ///
+  /// In en, this message translates to:
+  /// **'Explicit direct domains use the direct DNS server, 77.88.8.8 by default. DNS requests stay in the tunnel when proxy or blocking rules might overlap.'**
+  String get androidDnsSplitHint;
+
+  /// User supplied exact DNS records on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Local DNS records'**
+  String get androidDnsHosts;
+
+  /// DNS hosts format, limit and exclusions.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an exact site name and public IP separated by a space on each of up to 32 lines. Leave out the VPN server name.'**
+  String get androidDnsHostsHint;
+
+  /// Android FakeDNS option.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual addresses with FakeDNS'**
+  String get androidDnsFake;
+
+  /// Scope and cache risk for temporary addresses.
+  ///
+  /// In en, this message translates to:
+  /// **'In VPN mode without local proxy or DNS ports, Xray uses temporary addresses to identify domains. Some sites may be unavailable after disconnecting until the DNS cache clears.'**
+  String get androidDnsFakeHint;
+
+  /// Temporary DNS is unavailable with open local listeners.
+  ///
+  /// In en, this message translates to:
+  /// **'FakeDNS only runs in VPN mode without local ports.'**
+  String get androidDnsFakeOff;
+
+  /// Explains why personal options may not affect a panel JSON.
+  ///
+  /// In en, this message translates to:
+  /// **'Split DNS and FakeDNS use local rules. A full subscription JSON keeps its own DNS and routing by default.'**
+  String get androidDnsLocalHint;
+
+  /// Revoke the DNS consent for the active Android routing set.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove imported DNS'**
+  String get androidDnsImported;
+
+  /// Scope and revocation of imported addresses.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported DNS only applies to the approved set of rules. Editing your own DNS addresses also revokes this approval.'**
+  String get androidDnsImportedHint;
+
+  /// Optional import of DNS settings for Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply DNS with these rules'**
+  String get androidDnsApprove;
+
+  /// Warning for opt-in DNS import.
+  ///
+  /// In en, this message translates to:
+  /// **'The selected resolvers see the names you request, and local records can change site addresses. Review the values before applying, especially the direct resolver.'**
+  String get androidDnsConsent;
+
+  /// User must explicitly activate DNS on import.
+  ///
+  /// In en, this message translates to:
+  /// **'DNS only applies to these rules when activated. Saving a copy alone does not import DNS.'**
+  String get androidDnsOnlyApply;
+
+  /// Warn that previous DNS approval is removed during apply.
+  ///
+  /// In en, this message translates to:
+  /// **'Applying this set removes the previous imported DNS approval.'**
+  String get androidDnsRevoke;
+
   /// Applies to app rules. Profile DNS takes priority. DNS queries do not block IP traffic.
   ///
   /// In en, this message translates to:
@@ -6193,6 +8191,246 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Theme preview'**
   String get themePreview;
+
+  /// Appearance · hue help
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a hue from the colour bar. For an exact match, enter six digits or letters from A to F in the HEX field.'**
+  String get appearanceHueHelp;
+
+  /// Appearance · saturation help
+  ///
+  /// In en, this message translates to:
+  /// **'Lower saturation for a greyer colour. Increase it for a more vivid colour.'**
+  String get appearanceSaturationHelp;
+
+  /// Appearance · lightness help
+  ///
+  /// In en, this message translates to:
+  /// **'Lower values bring the colour closer to black. For white choose 100% brightness and 0% saturation.'**
+  String get appearanceLightnessHelp;
+
+  /// Appearance · position help
+  ///
+  /// In en, this message translates to:
+  /// **'Use the sliders to move the crop. At 50% it is centred. Zoom in first if the edges are already visible.'**
+  String get appearancePositionHelp;
+
+  /// Appearance · reduce transparency
+  ///
+  /// In en, this message translates to:
+  /// **'Reduce transparency'**
+  String get reduceTransparency;
+
+  /// Appearance · opaque surface help
+  ///
+  /// In en, this message translates to:
+  /// **'Cards, help and menus become solid for easier reading. Turn this off to restore the transparency of your theme.'**
+  String get opaqueSurfaceHelp;
+
+  /// Appearance · reset appearance
+  ///
+  /// In en, this message translates to:
+  /// **'Reset appearance'**
+  String get resetAppearance;
+
+  /// Appearance · reset appearance confirm
+  ///
+  /// In en, this message translates to:
+  /// **'Restore the dark Aura theme, default text size and effects? Your language, app icon, subscriptions, rules and theme library will be kept.'**
+  String get resetAppearanceConfirm;
+
+  /// Appearance · reset appearance done
+  ///
+  /// In en, this message translates to:
+  /// **'Default appearance restored'**
+  String get resetAppearanceDone;
+
+  /// Appearance · language help
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the language of the app. System mode follows the device language.'**
+  String get appearanceLanguageHelp;
+
+  /// Appearance · brightness help
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a fixed appearance, follow your device or set a schedule. You can design separate day and night themes in the studio.'**
+  String get appearanceBrightnessHelp;
+
+  /// Appearance · schedule help
+  ///
+  /// In en, this message translates to:
+  /// **'Set when each theme starts, using local time. Day and night must start at different times.'**
+  String get appearanceScheduleHelp;
+
+  /// Appearance · size help
+  ///
+  /// In en, this message translates to:
+  /// **'This changes the text size in this app and respects your system text scale. Larger labels may wrap on small screens.'**
+  String get appearanceSizeHelp;
+
+  /// Appearance · studio help
+  ///
+  /// In en, this message translates to:
+  /// **'Compare themes on a sample Home screen. Changes take effect when you save.'**
+  String get appearanceStudioHelp;
+
+  /// Appearance · accent help
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the colour of controls and highlights. Text may use a lighter or darker shade to stay readable.'**
+  String get appearanceAccentHelp;
+
+  /// Appearance · accent override
+  ///
+  /// In en, this message translates to:
+  /// **'Your device accent is active. Turn off the system accent in Appearance to use this colour in the app.'**
+  String get appearanceAccentOverride;
+
+  /// Appearance · opacity override
+  ///
+  /// In en, this message translates to:
+  /// **'Cards stay solid while Reduce transparency is on or the lowest effects level is selected.'**
+  String get appearanceOpacityOverride;
+
+  /// Appearance · motion override
+  ///
+  /// In en, this message translates to:
+  /// **'Motion is off. Check your device animation settings and the effects level in the app.'**
+  String get appearanceMotionOverride;
+
+  /// Appearance · color help
+  ///
+  /// In en, this message translates to:
+  /// **'Set the connected colour or status text colour. Check it against both light and dark backgrounds.'**
+  String get appearanceColorHelp;
+
+  /// Appearance · black help
+  ///
+  /// In en, this message translates to:
+  /// **'Use black as the base of the dark theme. To also hide the artwork, enable the black background in Appearance.'**
+  String get appearanceBlackHelp;
+
+  /// Appearance · cards help
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the material for cards and menus. Matte surfaces stay opaque even on bright wallpapers.'**
+  String get appearanceCardsHelp;
+
+  /// Appearance · radius help
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust the corners of cards, menus and dialogs. Button sizes stay the same.'**
+  String get appearanceRadiusHelp;
+
+  /// Appearance · blur help
+  ///
+  /// In en, this message translates to:
+  /// **'Simplified blur replaces glass with solid surfaces. Try it if scrolling feels slow.'**
+  String get appearanceBlurHelp;
+
+  /// Appearance · glass help
+  ///
+  /// In en, this message translates to:
+  /// **'Higher values reveal more of the background behind cards. Reduce transparency if text is hard to read.'**
+  String get appearanceGlassHelp;
+
+  /// Appearance · image help
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a wallpaper or a built-in scene. Check the labels and power button in the full-screen preview.'**
+  String get appearanceImageHelp;
+
+  /// Appearance · gradient help
+  ///
+  /// In en, this message translates to:
+  /// **'Choose two colours, direction and intensity. The background is softened in light mode.'**
+  String get appearanceGradientHelp;
+
+  /// Appearance · picture help
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust the crop and zoom, or use dimming to improve readability. The original picture is kept.'**
+  String get appearancePictureHelp;
+
+  /// Appearance · animation help
+  ///
+  /// In en, this message translates to:
+  /// **'Motion plays while you interact with the app. Artwork stays still when idle or when animations are disabled.'**
+  String get appearanceAnimationHelp;
+
+  /// Appearance · power help
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a style and size for the power button. Tapping the preview never starts a VPN.'**
+  String get appearancePowerHelp;
+
+  /// Appearance · frame help
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a frame and scale for the button image. Preview all three states before saving.'**
+  String get appearanceFrameHelp;
+
+  /// Appearance · badge help
+  ///
+  /// In en, this message translates to:
+  /// **'Seasonal decorations can appear on the button. Turn this off if the decoration covers your artwork.'**
+  String get appearanceBadgeHelp;
+
+  /// Appearance · dynamic help
+  ///
+  /// In en, this message translates to:
+  /// **'The character is grey while the VPN is off. Its colour returns as you connect.'**
+  String get appearanceDynamicHelp;
+
+  /// Appearance · layout help
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a large power button or a panel layout for Home. You can switch back at any time.'**
+  String get appearanceLayoutHelp;
+
+  /// Appearance · home help
+  ///
+  /// In en, this message translates to:
+  /// **'Show this item on Home. Hiding it only changes what you see and does not affect the connection.'**
+  String get appearanceHomeHelp;
+
+  /// Appearance · timer help
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how digits look on the session timer. This does not change the connection time.'**
+  String get appearanceTimerHelp;
+
+  /// Appearance · pair help
+  ///
+  /// In en, this message translates to:
+  /// **'Design separate day and night themes. For automatic changes choose a schedule or follow your device.'**
+  String get appearancePairHelp;
+
+  /// Appearance · theme previous
+  ///
+  /// In en, this message translates to:
+  /// **'Previous theme'**
+  String get appearanceThemePrevious;
+
+  /// Appearance · theme next
+  ///
+  /// In en, this message translates to:
+  /// **'Next theme'**
+  String get appearanceThemeNext;
+
+  /// Appearance · theme draft
+  ///
+  /// In en, this message translates to:
+  /// **'Custom style'**
+  String get appearanceThemeDraft;
+
+  /// Appearance · theme labels
+  ///
+  /// In en, this message translates to:
+  /// **'{scene} background, {power} button'**
+  String appearanceThemeLabels(String scene, String power);
 
   /// Wallpaper
   ///
@@ -6584,11 +8822,23 @@ abstract class AppLocalizations {
   /// **'Could not read the status. Open this window again.'**
   String get proxyLoad;
 
-  /// Android proxy mode: Switching servers changes the proxy password and closes Wi-Fi sharing.
+  /// Effect of switching servers on proxy access and automatic passwords.
   ///
   /// In en, this message translates to:
-  /// **'Switching servers changes the proxy password and closes Wi-Fi sharing.'**
+  /// **'Switching servers stops Wi-Fi proxy sharing. An automatically generated password will change.'**
   String get proxySwap;
+
+  /// Confirmation setting for Android in proxy-only mode.
+  ///
+  /// In en, this message translates to:
+  /// **'The app asks before switching servers. This helps prevent accidental interruptions to proxy access.'**
+  String get androidProxyConfirm;
+
+  /// Android FAQ on switching an active server, retry and incompatible settings.
+  ///
+  /// In en, this message translates to:
+  /// **'The VPN tunnel stays open while switching between compatible servers, though data may pause briefly. Enable confirmation to avoid accidental switches. You can allow one attempt to return to the previous server if startup fails. When system VPN settings change, the app may ask you to disconnect and reconnect. Proxy only mode has no VPN tunnel.'**
+  String get androidSwitchFaq;
 
   /// Android proxy mode: Start proxy
   ///
@@ -6608,11 +8858,107 @@ abstract class AppLocalizations {
   /// **'Allow VPN access in the system prompt and try again.'**
   String get androidDenied;
 
+  /// Android revoked a running VPN, for example after another VPN was selected
+  ///
+  /// In en, this message translates to:
+  /// **'Android revoked VPN access. Check other VPN apps or system settings, then reconnect.'**
+  String get androidRevoked;
+
   /// An app was removed. Update your VPN app selection.
   ///
   /// In en, this message translates to:
   /// **'An app was removed. Update your VPN app selection.'**
   String get androidMissing;
+
+  /// App routing · list import
+  ///
+  /// In en, this message translates to:
+  /// **'Import app list'**
+  String get androidListImport;
+
+  /// App routing · accepted package list formats
+  ///
+  /// In en, this message translates to:
+  /// **'Enter package names separated by commas or new lines. Use TXT, CSV, Base64 with a base64: prefix or an HTTPS link to a TXT or CSV file.'**
+  String get androidListHint;
+
+  /// App routing · preview actions
+  ///
+  /// In en, this message translates to:
+  /// **'Add keeps your current selection, and Replace selects only the listed apps. Invert selects all available apps outside the list, including system apps, without changing your VPN mode.'**
+  String get androidListHelp;
+
+  /// App routing · invalid package input
+  ///
+  /// In en, this message translates to:
+  /// **'Check the package names and VPN mode. The limit is 512 entries and 64 KiB. The entire list was rejected.'**
+  String get androidListBad;
+
+  /// App routing · incomplete package list
+  ///
+  /// In en, this message translates to:
+  /// **'Some packages are unavailable to Android. The list was not applied. Check the installed apps and try again.'**
+  String get androidListMissing;
+
+  /// App routing · allow mode disclosure
+  ///
+  /// In en, this message translates to:
+  /// **'Only selected apps will use VPN. All others will be outside the tunnel.'**
+  String get androidListAllow;
+
+  /// App routing · bypass mode disclosure
+  ///
+  /// In en, this message translates to:
+  /// **'Selected apps will be outside the tunnel. All others will use VPN.'**
+  String get androidListDeny;
+
+  /// App routing · replace the draft
+  ///
+  /// In en, this message translates to:
+  /// **'Replace'**
+  String get androidListSet;
+
+  /// App routing · invert the visible app universe
+  ///
+  /// In en, this message translates to:
+  /// **'Invert'**
+  String get androidListInvert;
+
+  /// App routing · update the draft
+  ///
+  /// In en, this message translates to:
+  /// **'Use selection'**
+  String get androidListChange;
+
+  /// App routing · save after preview
+  ///
+  /// In en, this message translates to:
+  /// **'Review the selection and tap Save. Changes take effect on the next connection.'**
+  String get androidListDraft;
+
+  /// App routing · approve host
+  ///
+  /// In en, this message translates to:
+  /// **'Download app list from {host}?'**
+  String androidListDownload(String host);
+
+  /// App routing · added count
+  ///
+  /// In en, this message translates to:
+  /// **'New selections ({count})'**
+  String androidListAddCount(String count);
+
+  /// App routing · removed count
+  ///
+  /// In en, this message translates to:
+  /// **'Deselected apps ({count})'**
+  String androidListRemoveCount(String count);
+
+  /// App routing · resulting selection
+  ///
+  /// In en, this message translates to:
+  /// **'Selected {count}, including {system} system apps'**
+  String androidListTotal(String count, String system);
 
   /// VPN apps
   ///
@@ -6854,11 +9200,209 @@ abstract class AppLocalizations {
   /// **'Check for updates'**
   String get updateCheck;
 
-  /// Include beta versions
+  /// Opt in to pre-release updates
   ///
   /// In en, this message translates to:
-  /// **'Include beta versions'**
+  /// **'Get beta versions'**
   String get updateBeta;
+
+  /// Try new features sooner. Test versions can have more bugs.
+  ///
+  /// In en, this message translates to:
+  /// **'Try new features sooner. Test versions can have more bugs.'**
+  String get updateBetaHelp;
+
+  /// PVPNASS checks GitHub for new versions periodically. You decide when to download and install them.
+  ///
+  /// In en, this message translates to:
+  /// **'PVPNASS checks GitHub for new versions periodically. You decide when to download and install them.'**
+  String get updateAutoHelp;
+
+  /// Stable release
+  ///
+  /// In en, this message translates to:
+  /// **'Stable release'**
+  String get releaseStable;
+
+  /// Preview release
+  ///
+  /// In en, this message translates to:
+  /// **'Preview release'**
+  String get releasePreview;
+
+  /// You have a preview build. It will stay installed until a newer compatible stable release is available.
+  ///
+  /// In en, this message translates to:
+  /// **'You have a preview build. It will stay installed until a newer compatible stable release is available.'**
+  String get releaseAwaitStable;
+
+  /// {size} MB
+  ///
+  /// In en, this message translates to:
+  /// **'{size} MB'**
+  String releaseSize(String size);
+
+  /// Later
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get releaseLater;
+
+  /// Install update?
+  ///
+  /// In en, this message translates to:
+  /// **'Install update?'**
+  String get releaseConfirm;
+
+  /// APK signature, version and SHA-256 verified. Confirm the installation in Android.
+  ///
+  /// In en, this message translates to:
+  /// **'APK signature, version and SHA-256 verified. Confirm the installation in Android.'**
+  String get releaseConfirmed;
+
+  /// Allow installs from PVPNASS in Android settings, then return to the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow installs from PVPNASS in Android settings, then return to the app.'**
+  String get releasePermission;
+
+  /// Android may interrupt the VPN while replacing this app. Traffic could go directly until you reconnect. Choose Later if you need continuous protection.
+  ///
+  /// In en, this message translates to:
+  /// **'Android may interrupt the VPN while replacing this app. Traffic could go directly until you reconnect. Choose Later if you need continuous protection.'**
+  String get releaseInterruption;
+
+  /// You may temporarily lose your connection during the update. Android will still block traffic without VPN.
+  ///
+  /// In en, this message translates to:
+  /// **'You may temporarily lose your connection during the update. Android will still block traffic without VPN.'**
+  String get releaseProtected;
+
+  /// Updating may stop the proxy. Check the connection in apps that use it, or choose Later.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating may stop the proxy. Check the connection in apps that use it, or choose Later.'**
+  String get releaseProxyInterruption;
+
+  /// The VPN is off and will stay off after the update.
+  ///
+  /// In en, this message translates to:
+  /// **'The VPN is off and will stay off after the update.'**
+  String get releaseDisconnected;
+
+  /// The channel or package changed. Check for updates again.
+  ///
+  /// In en, this message translates to:
+  /// **'The channel or package changed. Check for updates again.'**
+  String get releaseChannelChanged;
+
+  /// The VPN state changed. Wait for the switch to finish, then try again.
+  ///
+  /// In en, this message translates to:
+  /// **'The VPN state changed. Wait for the switch to finish, then try again.'**
+  String get releaseStateChanged;
+
+  /// Not enough storage for the update. Free some space and try again.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough storage for the update. Free some space and try again.'**
+  String get releaseSpace;
+
+  /// The APK signature does not match this app. Do not install the file.
+  ///
+  /// In en, this message translates to:
+  /// **'The APK signature does not match this app. Do not install the file.'**
+  String get releaseSigner;
+
+  /// This package is not compatible with your installed version of PVPNASS. Check for updates again.
+  ///
+  /// In en, this message translates to:
+  /// **'This package is not compatible with your installed version of PVPNASS. Check for updates again.'**
+  String get releasePackage;
+
+  /// The system installer is unavailable. Check your app installation settings.
+  ///
+  /// In en, this message translates to:
+  /// **'The system installer is unavailable. Check your app installation settings.'**
+  String get releaseSystem;
+
+  /// Android did not allow installation from PVPNASS. You can change this permission in app settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Android did not allow installation from PVPNASS. You can change this permission in app settings.'**
+  String get releaseNoAccess;
+
+  /// Installation cancelled. You can try again later.
+  ///
+  /// In en, this message translates to:
+  /// **'Installation cancelled. You can try again later.'**
+  String get releaseCancelled;
+
+  /// Installation was not confirmed. Check your version before trying again.
+  ///
+  /// In en, this message translates to:
+  /// **'Installation was not confirmed. Check your version before trying again.'**
+  String get releaseResultUnknown;
+
+  /// Update installed. Profiles, routes, appearance and update channel verified.
+  ///
+  /// In en, this message translates to:
+  /// **'Update installed. Profiles, routes, appearance and update channel verified.'**
+  String get releaseRestored;
+
+  /// Settings or profiles changed during the update. Check your server, routes, appearance and update channel before reconnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings or profiles changed during the update. Check your server, routes, appearance and update channel before reconnecting.'**
+  String get releaseChanged;
+
+  /// Reconnect
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnect'**
+  String get releaseReconnect;
+
+  /// The connection was interrupted during the update. Reconnect to your previous server?
+  ///
+  /// In en, this message translates to:
+  /// **'The connection was interrupted during the update. Reconnect to your previous server?'**
+  String get releaseStopped;
+
+  /// PVPNASS will verify SHA-256 and open the DEB package in your system app. Finish installing it there.
+  ///
+  /// In en, this message translates to:
+  /// **'PVPNASS will verify SHA-256 and open the DEB package in your system app. Finish the installation there and restart PVPNASS.'**
+  String get releaseLinuxHint;
+
+  /// Warn that opening the package installer disconnects the active VPN. Explain when PVPNASS may restore the session.
+  ///
+  /// In en, this message translates to:
+  /// **'PVPNASS will disconnect the VPN before opening the package. Traffic could go directly. If the package cannot be opened, the app will try to restore your connection. Choose Later if you need continuous protection.'**
+  String get releaseLinuxInstall;
+
+  /// Could not open the DEB package. Install a package manager or download it from GitHub.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the DEB package. Install a package manager or download it from GitHub.'**
+  String get releaseLinuxUnavailable;
+
+  /// Explain why an active or protected session could not be interrupted safely.
+  ///
+  /// In en, this message translates to:
+  /// **'The VPN session could not be stopped safely. Check your connection and crash protection. Installation has been postponed.'**
+  String get releaseLinuxActive;
+
+  /// Check and retry
+  ///
+  /// In en, this message translates to:
+  /// **'Check and retry'**
+  String get releaseAndroidRetry;
+
+  /// Download update
+  ///
+  /// In en, this message translates to:
+  /// **'Download update'**
+  String get releaseTransfer;
 
   /// Could not check GitHub. Try again later.
   ///
@@ -6953,8 +9497,140 @@ abstract class AppLocalizations {
   /// Why routing proposals could not be cached
   ///
   /// In en, this message translates to:
-  /// **'Some instructions were skipped. You can review up to 5 embedded profiles totaling 64 KiB. External links and requests to disable routing are ignored.'**
+  /// **'Some instructions were skipped. You can review up to 5 proposals totaling 64 KiB. Downloads require confirmation. Requests to disable routing are ignored.'**
   String get providerDetailsSkipped;
+
+  /// Unread in-app provider notice
+  ///
+  /// In en, this message translates to:
+  /// **'New provider message'**
+  String get providerBannerNew;
+
+  /// Open the provider message kept on this device
+  ///
+  /// In en, this message translates to:
+  /// **'Read message'**
+  String get providerBannerOpen;
+
+  /// Explicitly approve visiting a reviewed provider URL
+  ///
+  /// In en, this message translates to:
+  /// **'Open in browser'**
+  String get providerBannerAction;
+
+  /// Extra warning when a provider contact uses plain HTTP
+  ///
+  /// In en, this message translates to:
+  /// **'This site uses HTTP. Data is sent without encryption.'**
+  String get providerHttpWarning;
+
+  /// Explains the optional external link in a provider notice
+  ///
+  /// In en, this message translates to:
+  /// **'This link from your provider opens in an external browser. Check the address first.'**
+  String get providerBannerWarning;
+
+  /// Title of an expiry notice
+  ///
+  /// In en, this message translates to:
+  /// **'Subscription expiry reminder'**
+  String get providerBannerExpiry;
+
+  /// Local server order offered by a direct HTTPS response.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested server order'**
+  String get providerProposalOrder;
+
+  /// Local subscription interval from a direct HTTPS response.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested refresh interval'**
+  String get providerProposalInterval;
+
+  /// Description of a local sort override.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin the suggested order for this subscription only. You can change it later in the server list sorting menu.'**
+  String get providerProposalOrderHelp;
+
+  /// Effects of accepting an interval.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin the proposed interval for this subscription only and change how often it requests updates. To follow future changes, select the provider default.'**
+  String get providerProposalIntervalHelp;
+
+  /// Review one suggested change before saving.
+  ///
+  /// In en, this message translates to:
+  /// **'Current value is {current}. Pin “{proposed}” for this subscription?'**
+  String providerProposalReview(String current, String proposed);
+
+  /// Pin a local setting after review.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin value'**
+  String get providerProposalPin;
+
+  /// Do not enable scheduling from a suggestion.
+  ///
+  /// In en, this message translates to:
+  /// **'In manual mode the suggested interval does not apply.'**
+  String get providerProposalManual;
+
+  /// Disclose that local history is not inherited on replacement.
+  ///
+  /// In en, this message translates to:
+  /// **'The old address’s message history will be deleted. You can enable history separately for the new address.'**
+  String get replaceMessages;
+
+  /// Success after pinning a single suggested setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved for this subscription'**
+  String get providerProposalSaved;
+
+  /// Android local history for one subscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Message history'**
+  String get providerHistoryTitle;
+
+  /// Local history consent and privacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting with the next update, save up to ten messages from the main HTTPS subscription on this device? Only text is kept, without links or buttons.'**
+  String get providerHistoryHint;
+
+  /// Explicitly enable local provider message history.
+  ///
+  /// In en, this message translates to:
+  /// **'Start saving'**
+  String get providerHistoryEnable;
+
+  /// Ask to remove local provider text history.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off and clear'**
+  String get providerHistoryOff;
+
+  /// Confirm irreversible local history removal.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete saved messages for this subscription and stop recording new ones? The current banner will remain on the subscription card.'**
+  String get providerHistoryRemove;
+
+  /// No messages recorded yet.
+  ///
+  /// In en, this message translates to:
+  /// **'No eligible messages yet. New messages can be added when you refresh the subscription.'**
+  String get providerHistoryEmpty;
+
+  /// A history command is no longer available.
+  ///
+  /// In en, this message translates to:
+  /// **'The subscription changed or did not use HTTPS. Close this window and check the source.'**
+  String get providerHistoryChanged;
 
   /// Provider information and optional contacts
   ///
@@ -7027,6 +9703,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not read the WireGuard profile'**
   String get wireguardInvalid;
+
+  /// Preview of multiple complete WireGuard profiles in one file
+  ///
+  /// In en, this message translates to:
+  /// **'Each WireGuard profile adds a separate server. AllowedIPs limits addresses within its tunnel. Each server uses the DNS addresses from its own profile or the core defaults.'**
+  String get wireguardBatchPreview;
 
   /// Supported .conf syntax and size limits
   ///
@@ -7550,6 +10232,48 @@ abstract class AppLocalizations {
   /// **'Continue once'**
   String get providerPrivateOnce;
 
+  /// Backup URL requirements for Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the full HTTPS URL. Another domain is only used when the VPN is off. Certificate errors and access denials do not trigger another request.'**
+  String get fallbackAndroidScope;
+
+  /// Invalid Android backup URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a complete HTTPS URL without credentials or a fragment after #. For another domain use a public DNS name and port 443.'**
+  String get fallbackAndroidInvalid;
+
+  /// Approved backup domain heading.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup domain'**
+  String get fallbackOtherHost;
+
+  /// Consent title for Android cross-domain backups.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust another domain?'**
+  String get fallbackApproveTitle;
+
+  /// Explains the scope of persistent backup consent.
+  ///
+  /// In en, this message translates to:
+  /// **'If the main site is temporarily unavailable, the app may request the URL you entered, even during automatic updates. The other site sees the entire URL and can replace your servers and their rules. Verify the address with your provider.'**
+  String get fallbackApproveText;
+
+  /// Explains data separation and how to revoke consent.
+  ///
+  /// In en, this message translates to:
+  /// **'The main URL, device identifier and personal headers stay private. This backup works only when the VPN is off. You can revoke access here.'**
+  String get fallbackApprovePrivacy;
+
+  /// Approve this one backup domain for this subscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow'**
+  String get fallbackAllow;
+
   /// Per-subscription fallback URL dialog
   ///
   /// In en, this message translates to:
@@ -7928,6 +10652,36 @@ abstract class AppLocalizations {
   /// **'Offline guides and shortcuts to settings'**
   String get helpSubtitle;
 
+  /// Android offline help entry point.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask a question in your own words. Get offline answers and links to settings.'**
+  String get androidHelpIntro;
+
+  /// Match a natural language question to an existing help topic.
+  ///
+  /// In en, this message translates to:
+  /// **'Find an offline answer'**
+  String get androidHelpAsk;
+
+  /// Android help search field.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask or search'**
+  String get androidHelpSearch;
+
+  /// Identifies an answer provided by local app help.
+  ///
+  /// In en, this message translates to:
+  /// **'Answer from on-device help'**
+  String get androidHelpAnswer;
+
+  /// Disambiguation for multiple local help topics.
+  ///
+  /// In en, this message translates to:
+  /// **'Several topics match. Choose one.'**
+  String get androidHelpClarify;
+
   /// Search all offline help text
   ///
   /// In en, this message translates to:
@@ -8147,7 +10901,7 @@ abstract class AppLocalizations {
   /// Offline guidance: Where can I see the server JSON?
   ///
   /// In en, this message translates to:
-  /// **'Press and hold or right-click a server row and choose View JSON. When both versions are available, compare Original profile JSON and Configuration for Xray. The second shows settings for the next connection. The text may contain access keys.'**
+  /// **'Tap the info icon in a server row or press and hold the row, then choose View JSON. When both versions are available, compare Original profile JSON and Configuration for Xray. The second shows settings for the next connection. The text may contain access keys.'**
   String get helpJsonAnswer;
 
   /// FAQ question about how do i bring back a missing server folder
@@ -8267,7 +11021,7 @@ abstract class AppLocalizations {
   /// Offline guidance: Why does VPN disconnect when the screen locks?
   ///
   /// In en, this message translates to:
-  /// **'Check Disconnect VPN when the screen locks. Unlocking the screen does not restart the VPN after this stop. If it only happens in the background, check Battery optimization in System. Enabling Keep the CPU awake increases battery use.'**
+  /// **'Check Disconnect VPN when the screen locks. Unlocking does not reconnect the VPN. Open System → Background activity to check battery limits, autostart and service status. Keeping the CPU awake lasts up to 10 minutes after connecting and uses more battery.'**
   String get helpScreenAnswer;
 
   /// FAQ question about how can another device use my phone’s proxy
@@ -8423,7 +11177,7 @@ abstract class AppLocalizations {
   /// Offline guidance: Where do I check for app updates?
   ///
   /// In en, this message translates to:
-  /// **'Go back to About and select Check for updates. This check needs internet access. Turn off Include beta versions to see stable releases only. Refreshing servers is a separate action on the subscription card.'**
+  /// **'Open App updates and select Check for updates. This check needs internet access. Turn off Get beta versions to see stable releases only. Refresh your server list separately on the subscription card.'**
   String get helpReleaseAnswer;
 
   /// FAQ question on seasonal decorations
@@ -9107,7 +11861,7 @@ abstract class AppLocalizations {
   /// Android settings. Keep the CPU awake
   ///
   /// In en, this message translates to:
-  /// **'Keep the CPU awake'**
+  /// **'Keep the CPU awake for up to 10 minutes'**
   String get nativeWake;
 
   /// Android settings. Disconnect VPN when the screen locks
@@ -9116,10 +11870,10 @@ abstract class AppLocalizations {
   /// **'Disconnect VPN when the screen locks'**
   String get nativeScreenStop;
 
-  /// Android settings. The screen can turn off while the CPU stays awake during a VPN session. This uses more battery. On Xiaomi, battery saver may still restrict the app.
+  /// Android settings. Bounded wake lock warning.
   ///
   /// In en, this message translates to:
-  /// **'The screen can turn off while the CPU stays awake during a VPN session. This uses more battery. On Xiaomi, battery saver may still restrict the app.'**
+  /// **'The CPU can stay awake with the screen off for the first 10 minutes after connecting. This uses more battery, and Android limits still apply.'**
   String get nativeWakeHint;
 
   /// Android settings. After the screen locks, apps may connect without a VPN. Unlocking the screen does not reconnect automatically. Android Always-on VPN takes precedence.
@@ -9341,7 +12095,7 @@ abstract class AppLocalizations {
   /// Scope of the optional OkHttp adapter
   ///
   /// In en, this message translates to:
-  /// **'If a subscription fails to load, try the Android client with HTTP/1.1. This only changes direct downloads. Retries through the local proxy work as before.'**
+  /// **'Use HTTP/1.1 only for direct subscription downloads. When the VPN is on, the active profile controls routing.'**
   String get okHttpHint;
 
   /// Android SOCKS port toggle
@@ -9407,7 +12161,7 @@ abstract class AppLocalizations {
   /// Android pin widget confirmation
   ///
   /// In en, this message translates to:
-  /// **'Android will ask you to confirm. The widget opens the app without connecting.'**
+  /// **'Android will ask you to confirm. The widget shows the last known status and opens the app without connecting.'**
   String get nativeWidgetRequest;
 
   /// Fallback for launchers without widget pinning
@@ -9437,7 +12191,7 @@ abstract class AppLocalizations {
   /// Server list network and usage filter. Servers marked only WiFi or only Mobile in a name or tag are shown on matching networks. If the network is unknown, both remain visible.
   ///
   /// In en, this message translates to:
-  /// **'Servers marked only WiFi or only Mobile in a name or tag are shown on matching networks. If the network is unknown, both remain visible.'**
+  /// **'In a name or tag, only WiFi includes Wi-Fi and Ethernet, and only Mobile means mobile data. If the network type is unknown, both remain visible.'**
   String get networkFilterNetworkHint;
 
   /// Server list network and usage filter. Hide servers with no data left
@@ -9685,6 +12439,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Already connected. Use results from the last 5 minutes. Switching servers briefly interrupts the connection.'**
   String get pickRecentHint;
+
+  /// The server on screen no longer matches the stored profile.
+  ///
+  /// In en, this message translates to:
+  /// **'The server list changed. Select a server again.'**
+  String get serverListChanged;
 
   /// No fresh measurements while connected
   ///
@@ -10343,7 +13103,7 @@ abstract class AppLocalizations {
   /// Android update confirmation
   ///
   /// In en, this message translates to:
-  /// **'PVPNASS will verify SHA-256 and the APK signature, then start installation. If prompted by Android, allow installs from PVPNASS and return to the app.'**
+  /// **'PVPNASS will verify SHA-256, the APK signature and compatibility. After downloading, you can install the update or defer it.'**
   String get releaseHint;
 
   /// Brand name. Not translated.
@@ -10598,6 +13358,54 @@ abstract class AppLocalizations {
   /// **'Copy the subscription link itself (for VPN apps), not the address of the page.'**
   String get failSubHtmlPageAction;
 
+  /// Title for an unreadable encrypted subscription response.
+  ///
+  /// In en, this message translates to:
+  /// **'Your provider sent an encrypted subscription'**
+  String get failSubEncryptedTitle;
+
+  /// A subscription request must stay in the same VPN session.
+  ///
+  /// In en, this message translates to:
+  /// **'The subscription route changed or is unavailable'**
+  String get failSubRouteTitle;
+
+  /// A redirect copied subscription access data to another origin.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsafe subscription redirect'**
+  String get failSubRedirectTitle;
+
+  /// How to obtain a safe subscription URL.
+  ///
+  /// In en, this message translates to:
+  /// **'The redirect would share your link or password with another site. Ask your provider for a direct link.'**
+  String get failSubRedirectAction;
+
+  /// A refresh would replace an active endpoint or its routing.
+  ///
+  /// In en, this message translates to:
+  /// **'The update affects the active connection'**
+  String get failSubActiveTitle;
+
+  /// How to apply a replacement after stopping the VPN.
+  ///
+  /// In en, this message translates to:
+  /// **'Your current profile is safe. Disconnect the VPN when ready and refresh the subscription again.'**
+  String get failSubActiveAction;
+
+  /// How to retry a subscription request after a route change.
+  ///
+  /// In en, this message translates to:
+  /// **'Wait for the VPN to finish switching, then try again. An active profile requires a public HTTPS link.'**
+  String get failSubRouteAction;
+
+  /// How to obtain a readable subscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask your provider for a standard Xray link or an unencrypted JSON profile.'**
+  String get failSubEncryptedAction;
+
   /// Subscription error title: response not recognized.
   ///
   /// In en, this message translates to:
@@ -10717,6 +13525,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copy a subscription link or a server link and try again.'**
   String get failImportEmptyAction;
+
+  /// Known unsupported protocol names, drawn only from a fixed list.
+  ///
+  /// In en, this message translates to:
+  /// **'This version of Xray does not support {names}. Ask your provider for a link using a supported protocol.'**
+  String importUnsupportedSchemes(String names);
+
+  /// Hysteria 1 links cannot be converted to Hysteria 2.
+  ///
+  /// In en, this message translates to:
+  /// **'Hysteria 2 requires a separate link from your provider.'**
+  String get importUnsupportedHysteria;
 
   /// Import error title: link of an unsupported protocol (tuic, ssr…).
   ///
@@ -10855,6 +13675,174 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Settings applied'**
   String get prefsRestored;
+
+  /// Version of the Linux tunnel IPC protocol.
+  ///
+  /// In en, this message translates to:
+  /// **'TUN helper protocol'**
+  String get linuxHelperProtocol;
+
+  /// Open-source licenses on Linux.
+  ///
+  /// In en, this message translates to:
+  /// **'App and helper · GPL-3.0-or-later / Xray · MPL-2.0'**
+  String get linuxLicensesSummary;
+
+  /// How Linux obtains network privileges for a connection.
+  ///
+  /// In en, this message translates to:
+  /// **'The system tunnel covers IPv4 and IPv6. Confirm the request from polkit to allow the helper to set up routes and DNS.'**
+  String get linuxTunnelInfo;
+
+  /// Hold Linux routes after the last automatic restart fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Block traffic if the core stops'**
+  String get linuxProtectOnCrash;
+
+  /// Scope of protection while the Linux helper is alive.
+  ///
+  /// In en, this message translates to:
+  /// **'If Xray cannot restart, traffic stays blocked until you disconnect. Closing the app ends this protection.'**
+  String get linuxProtectHint;
+
+  /// Linux desktop autostart switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Open at sign-in'**
+  String get linuxLaunch;
+
+  /// The user may launch the desktop app without starting VPN.
+  ///
+  /// In en, this message translates to:
+  /// **'PVPNASS opens when you sign in. Use the separate auto-connect switch to start a tunnel.'**
+  String get linuxLaunchHint;
+
+  /// Linux tray and exit behavior.
+  ///
+  /// In en, this message translates to:
+  /// **'Hiding the window keeps the tunnel running. Reopen PVPNASS from the tray or app menu. Closing the window or choosing Quit disconnects.'**
+  String get linuxTrayHint;
+
+  /// Fallback where StatusNotifier is absent.
+  ///
+  /// In en, this message translates to:
+  /// **'No system tray detected. Minimize to the taskbar and reopen from the app menu. Closing the window disconnects.'**
+  String get linuxNoTray;
+
+  /// Why process-based exclusions are unavailable in a restricted Linux core.
+  ///
+  /// In en, this message translates to:
+  /// **'Rules by app need access to other processes. Use site and IP rules instead.'**
+  String get linuxPerAppInfo;
+
+  /// Linux DNS bootstrap constraints.
+  ///
+  /// In en, this message translates to:
+  /// **'Set DNS using IP addresses, including in HTTPS URLs. This avoids sending lookups back into the tunnel.'**
+  String get linuxDnsInfo;
+
+  /// Required Linux helper or pkexec is missing.
+  ///
+  /// In en, this message translates to:
+  /// **'TUN helper not found. Reinstall the PVPNASS package and polkit.'**
+  String get linuxMissing;
+
+  /// Polkit permission denied or dialog cancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Network permission was not granted. Check the polkit prompt and retry.'**
+  String get linuxDenied;
+
+  /// Linux conflict, without changing another VPN.
+  ///
+  /// In en, this message translates to:
+  /// **'A tunnel or network rule conflicts with this session. Check other VPNs before retrying.'**
+  String get linuxBusy;
+
+  /// Linux TUN missing or cannot be reserved.
+  ///
+  /// In en, this message translates to:
+  /// **'TUN is unavailable. Check access to /dev/net/tun.'**
+  String get linuxNoTun;
+
+  /// Linux cannot take DNS ownership safely.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot set up DNS. Check systemd-resolved and the profile DNS settings.'**
+  String get linuxNoDns;
+
+  /// No positive Linux cleanup acknowledgement.
+  ///
+  /// In en, this message translates to:
+  /// **'The tunnel may still be active. Check routes and DNS before reconnecting.'**
+  String get linuxCleanupFailed;
+
+  /// Profile rejected on Linux.
+  ///
+  /// In en, this message translates to:
+  /// **'Some profile rules cannot be applied. Check the DNS and per-app rules or choose a different server.'**
+  String get linuxUnsupported;
+
+  /// Underlying network route has disappeared while the Linux tunnel remains reserved.
+  ///
+  /// In en, this message translates to:
+  /// **'No network. Waiting for the connection to return…'**
+  String get linuxWaiting;
+
+  /// Linux helper reports an in-place core restart.
+  ///
+  /// In en, this message translates to:
+  /// **'Restarting the VPN core…'**
+  String get linuxRecovering;
+
+  /// Linux tunnel remains reserved after failed restart.
+  ///
+  /// In en, this message translates to:
+  /// **'Traffic blocked after a failure. Disconnect to release the tunnel.'**
+  String get linuxBlocked;
+
+  /// FAQ heading for Linux connection and permissions.
+  ///
+  /// In en, this message translates to:
+  /// **'How do I enable the system tunnel?'**
+  String get linuxHelpTunnel;
+
+  /// FAQ heading for Linux tray and exit.
+  ///
+  /// In en, this message translates to:
+  /// **'What happens when I close the window?'**
+  String get linuxHelpWindow;
+
+  /// FAQ heading for Linux rules.
+  ///
+  /// In en, this message translates to:
+  /// **'Which rules can I use?'**
+  String get linuxHelpRouting;
+
+  /// Explains the Linux live switch in the same TUN session.
+  ///
+  /// In en, this message translates to:
+  /// **'The VPN tunnel stays open while servers switch. Connections may pause briefly.'**
+  String get linuxSwitchHint;
+
+  /// Help for confirmation of a server change in Linux.
+  ///
+  /// In en, this message translates to:
+  /// **'Ask before switching servers. The VPN tunnel stays open while the new server starts.'**
+  String get linuxConfirmSwitch;
+
+  /// Help for restoring the previous Linux server without releasing the tunnel.
+  ///
+  /// In en, this message translates to:
+  /// **'If the new server cannot start, try the previous one once. If neither server is running, traffic stays blocked until you disconnect.'**
+  String get linuxRestoreSwitch;
+
+  /// Shown while the active Linux server is uncertain after an IPC timeout.
+  ///
+  /// In en, this message translates to:
+  /// **'The helper did not confirm the switch. Disconnect before trying again.'**
+  String get linuxSwitchUnconfirmed;
 }
 
 class _AppLocalizationsDelegate

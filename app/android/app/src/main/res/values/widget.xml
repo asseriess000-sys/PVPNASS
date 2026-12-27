@@ -2,6 +2,15 @@
     <string name="widget_title">PVPNASS</string>
     <string name="widget_list">Servers</string>
     <string name="widget_home">Home</string>
+    <string name="widget_vpn">VPN on</string>
+    <string name="widget_proxy">Proxy on</string>
+    <string name="widget_managed">Always-on</string>
+    <string name="widget_off">Off</string>
+    <string name="widget_busy">Switching…</string>
+    <string name="widget_blocked">Blocked</string>
+    <string name="widget_error">Check app</string>
+    <string name="widget_disconnect">Disconnect PVPNASS</string>
+    <string name="wifi_reminder">Switched to Wi-Fi. Tap to choose a server.</string>
     <string name="change_server">Switch server</string>
     <string name="vpn_settings">VPN settings</string>
 </resources>

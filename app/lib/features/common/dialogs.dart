@@ -6,10 +6,49 @@ import 'package:pvpnass/ui/widgets/surface_dialog.dart';
 
 enum NoticeKind { info, success, error }
 
+/// Причина и следующий шаг читаются по отдельности, в том числе при
+/// крупном шрифте. В диалоге подписки объяснение остаётся рядом с кнопкой.
+class FailureDescription extends StatelessWidget {
+  const FailureDescription(this.title, this.action, {super.key});
+  final String title;
+  final String action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: theme.colorScheme.error,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (action.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              action,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 void notice(
   BuildContext context,
   String text, {
   NoticeKind kind = NoticeKind.info,
+  String? nextStep,
   VoidCallback? undo,
 }) {
   final theme = Theme.of(context);
@@ -25,6 +64,9 @@ void notice(
     NoticeKind.info => (Icons.info_outline_rounded, colors.secondary),
   };
   final wide = MediaQuery.sizeOf(context).width > 480;
+  final available =
+      MediaQuery.sizeOf(context).height -
+      MediaQuery.viewInsetsOf(context).bottom;
   final messenger = ScaffoldMessenger.of(context);
   messenger
     ..clearSnackBars()
@@ -32,11 +74,7 @@ void notice(
       SnackBar(
         behavior: SnackBarBehavior.floating,
         width: wide ? 420 : null,
-        margin:
-            !wide &&
-                MediaQuery.sizeOf(context).height -
-                        MediaQuery.viewInsetsOf(context).bottom >
-                    520
+        margin: !wide && available > 520
             ? const EdgeInsets.fromLTRB(12, 6, 12, 86)
             : null,
         elevation: 0,
@@ -53,14 +91,21 @@ void notice(
               const SizedBox(width: 10),
               Expanded(
                 flex: 2,
-                child: Text(
-                  text,
-                  maxLines: undo == null ? null : 2,
-                  overflow: undo == null ? null : TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.onSurface,
-                  ),
-                ),
+                child: nextStep != null
+                    ? ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: available * .5),
+                        child: SingleChildScrollView(
+                          child: FailureDescription(text, nextStep),
+                        ),
+                      )
+                    : Text(
+                        text,
+                        maxLines: undo == null ? null : 2,
+                        overflow: undo == null ? null : TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurface,
+                        ),
+                      ),
               ),
               if (undo != null)
                 Flexible(

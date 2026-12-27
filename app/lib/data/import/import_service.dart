@@ -1,11 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:pvpnass/data/parsers/link_parser.dart';
 import 'package:pvpnass/data/parsers/link_uri.dart';
+import 'package:pvpnass/data/parsers/subscription_url.dart';
 import 'package:pvpnass/data/parsers/text_codecs.dart';
 import 'package:pvpnass/data/subscription/fallback_url.dart';
 import 'package:pvpnass/data/subscription/subscription_parser.dart';
 import 'package:pvpnass/domain/subscription/subscription_entry.dart';
 import 'package:pvpnass/domain/subscription/subscription_failure.dart';
+import 'package:pvpnass/domain/subscription/unsupported_link.dart';
 
 /// Ссылка подписки, найденная во входных данных.
 @immutable
@@ -36,8 +40,7 @@ enum ImportFailureCode {
   /// Ссылки знакомого вида, но протокол мы не поддерживаем (tuic, ssr…).
   unsupportedLink,
 
-  /// Зашифрованная ссылка другого клиента (Happ `crypt`) — расшифровать
-  /// её может только сам этот клиент.
+  /// Запечатанная ссылка другого клиента (Happ или INCY).
   encryptedLink,
 
   /// Похоже на ссылку приложения, но адреса подписки в ней нет.
@@ -72,8 +75,13 @@ final class ImportNodes extends ImportResult {
 }
 
 final class ImportFailure extends ImportResult {
-  const ImportFailure(this.code, {this.notices = const []});
+  const ImportFailure(
+    this.code, {
+    this.notices = const [],
+    this.unsupported = const {},
+  });
   final ImportFailureCode code;
+  final Set<UnsupportedLink> unsupported;
 
   /// Сообщения из «пустышек» (если серверов нет, а текст есть).
   final List<String> notices;
@@ -96,7 +104,7 @@ abstract final class ImportService {
     'clash-meta',
     'sing-box',
     'hiddify',
-    'incy', // ⚠ формат не подтверждён документацией — разбираем «как обычно»
+    'incy',
     'streisand',
     'shadowrocket',
   };
@@ -120,26 +128,58 @@ abstract final class ImportService {
     String input, {
     EntryRules rules = const EntryRules(),
   }) {
-    final text = input.replaceFirst('﻿', '').trim();
+    if (input.length > 10 * 1024 * 1024) {
+      return const ImportFailure(ImportFailureCode.unknownFormat);
+    }
+    final text = input.trim();
     if (text.isEmpty) return const ImportFailure(ImportFailureCode.empty);
+    if (text.contains('\x00')) {
+      return const ImportFailure(ImportFailureCode.unknownFormat);
+    }
+
+    // У ярлыка .url читаем только явный адрес, без запуска обработчика
+    // Windows. Импорт требует того же предпросмотра, что и обычный текст.
+    if (text.startsWith(
+      RegExp(r'^\[InternetShortcut\]', caseSensitive: false),
+    )) {
+      final lines = LineSplitter.split(text).take(3).toList();
+      if (lines.length == 2 &&
+          lines.first.toLowerCase() == '[internetshortcut]' &&
+          lines.last.startsWith(RegExp('^URL=', caseSensitive: false))) {
+        final url = lines.last.substring(4);
+        if (_isHttpUrl(url)) {
+          return ImportSubscriptions([SubscriptionLink(url)]);
+        }
+      }
+      return const ImportFailure(ImportFailureCode.unknownFormat);
+    }
 
     if (_isHttpUrl(text)) return ImportSubscriptions([SubscriptionLink(text)]);
     final scheme = LinkParser.schemeOf(text);
-    final lines = text
-        .split(RegExp(r'\r\n?|\n'))
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .toList();
-
-    if (lines.length == 1 && deepLinkSchemes.contains(scheme)) {
+    final multiple = text.contains(RegExp(r'[\r\n]'));
+    if (!multiple && deepLinkSchemes.contains(scheme)) {
+      if (text.length > 1024 * 1024) {
+        return const ImportFailure(ImportFailureCode.invalidDeepLink);
+      }
       return _deepLink(text, rules);
     }
 
-    // Только ссылки http(s) — это адреса подписок.
-    if (lines.length > 1 && lines.every(_isHttpUrl)) {
-      return ImportSubscriptions([
-        for (final l in lines.toSet()) SubscriptionLink(l),
-      ]);
+    // У больших файлов JSON и Base64 не создаём вторую копию всех строк.
+    // Смешанный список не даёт разрешения скачивать вложенные URL.
+    if (multiple && (scheme == 'http' || scheme == 'https')) {
+      final sources = <String>{};
+      for (final raw in LineSplitter.split(text)) {
+        final line = raw.trim();
+        if (line.isEmpty) continue;
+        if (!_isHttpUrl(line)) {
+          sources.clear();
+          break;
+        }
+        sources.add(line);
+      }
+      if (sources.isNotEmpty) {
+        return ImportSubscriptions(sources.map(SubscriptionLink.new).toList());
+      }
     }
 
     try {
@@ -148,7 +188,10 @@ abstract final class ImportService {
       if (parsed.failures.any(
         (f) => f.reason == EntryFailureReason.unsupportedScheme,
       )) {
-        return const ImportFailure(ImportFailureCode.unsupportedLink);
+        return ImportFailure(
+          ImportFailureCode.unsupportedLink,
+          unsupported: UnsupportedLink.fromFailures(parsed.failures),
+        );
       }
       if (parsed.separators.isNotEmpty) {
         return ImportFailure(
@@ -166,19 +209,7 @@ abstract final class ImportService {
     }
   }
 
-  static bool _isHttpUrl(String line) {
-    if (line.length < 8 ||
-        line.substring(0, 4).toLowerCase() != 'http' ||
-        line.contains(RegExp(r'[\x00-\x20\\\x7f]'))) {
-      return false;
-    }
-    final u = Uri.tryParse(line);
-    return u != null &&
-        (u.scheme == 'http' || u.scheme == 'https') &&
-        u.host.isNotEmpty &&
-        u.port >= 1 &&
-        u.port <= 65535;
-  }
+  static bool _isHttpUrl(String line) => SubscriptionUrl.parse(line) != null;
 
   /// `pvpnass://add?url=<…>&name=<…>`, `happ://add/<url>`,
   /// `v2raytun://import/<url>`, `sing-box://import-remote-profile?url=<…>#имя`,
@@ -190,7 +221,8 @@ abstract final class ImportService {
   }) {
     final scheme = LinkParser.schemeOf(link)!;
     final rest = link.substring(link.indexOf('://') + 3);
-    if (scheme == 'happ' && rest.toLowerCase().startsWith('crypt')) {
+    if (scheme == 'happ' && rest.toLowerCase().startsWith('crypt') ||
+        scheme == 'incy' && rest.toLowerCase().startsWith('crypt1/')) {
       return const ImportFailure(ImportFailureCode.encryptedLink);
     }
 
@@ -205,6 +237,16 @@ abstract final class ImportService {
     final pathPart = hash >= 0 ? rest.substring(0, hash) : rest;
     final q = pathPart.indexOf('?');
     final slash = pathPart.indexOf('/');
+    final action = pathPart.split(RegExp('[/?]')).first.toLowerCase();
+    if (!const {
+      'add',
+      'import',
+      'install-config',
+      'import-remote-profile',
+      'add-subscription',
+    }.contains(action)) {
+      return const ImportFailure(ImportFailureCode.invalidDeepLink);
+    }
     // У add/https://… параметры после ? принадлежат вложенной подписке.
     // Ее собственный url= или name= не должен менять адрес импорта.
     final inPath =
@@ -212,12 +254,24 @@ abstract final class ImportService {
     final query = QueryParams.parse(
       q >= 0 && !inPath ? pathPart.substring(q + 1) : '',
     );
-    final name =
-        query.get('name', ['remark', 'remarks']) ??
-        (fragment == null || fragment.isEmpty ? null : fragment);
+    final String? name;
+    try {
+      name =
+          query.get('name', ['remark', 'remarks']) ??
+          (fragment == null || fragment.isEmpty ? null : fragment);
+    } on FormatException {
+      return const ImportFailure(ImportFailureCode.invalidDeepLink);
+    }
 
     // 1) Явный параметр url=… (он уже раскодирован из %XX).
-    var payload = query.get('url', ['link', 'config', 'sub', 'subscription']);
+    final targets = [
+      for (final key in const ['url', 'link', 'config', 'sub', 'subscription'])
+        ...query.takeAll(key),
+    ];
+    if (targets.length > 1) {
+      return const ImportFailure(ImportFailureCode.invalidDeepLink);
+    }
+    var payload = targets.firstOrNull;
     // 2) Иначе — всё, что после «действия»: add/<url>, import/<url>…
     if (payload == null) {
       if (inPath) {
@@ -248,6 +302,16 @@ abstract final class ImportService {
     if (subscriptionOnly ||
         deepLinkSchemes.contains(LinkParser.schemeOf(payload))) {
       return const ImportFailure(ImportFailureCode.invalidDeepLink);
+    }
+    // У сервера в пути собственное имя. Не декодируем его дважды и не
+    // добавляем к имени секреты из директивы резервной подписки.
+    if (inPath &&
+        LinkParser.isNodeLink(payload) &&
+        !payload.contains('#') &&
+        fragment != null &&
+        FallbackUrl.label(fragment) != null) {
+      final label = withFallback ? rawFragment.split('?').first : rawFragment;
+      if (label.isNotEmpty) payload = '$payload#$label';
     }
     final inner = analyze(payload, rules: rules);
     return inner is ImportFailure &&

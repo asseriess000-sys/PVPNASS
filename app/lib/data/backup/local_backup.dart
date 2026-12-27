@@ -10,6 +10,9 @@ import 'package:pvpnass/data/backup/backup_phone.dart';
 import 'package:pvpnass/data/backup/backup_settings.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/secure/secure_store.dart';
+import 'package:pvpnass/data/settings/android_dns.dart';
+import 'package:pvpnass/data/settings/provider_defaults.dart';
+import 'package:pvpnass/data/settings/routing_bindings.dart';
 import 'package:pvpnass/data/settings/site_selector_profiles.dart';
 import 'package:pvpnass/data/subscription/fallback_url.dart';
 import 'package:pvpnass/data/subscription/node_rows.dart';
@@ -320,6 +323,8 @@ final class LocalBackup {
     // Разрешение на запросы с закрытым окном относится к прежнему списку.
     // Сброс в той же транзакции блокирует и задание, уже поставленное в ОС.
     await _db.settingsDao.remove('subs.background');
+    await _db.settingsDao.remove(AndroidDnsSettings.imported);
+    await RoutingBindings.detach(_db);
     await (_db.delete(_db.appSettings)..where(
           (v) =>
               v.key.like('subs.jsonChecked.%') |
@@ -327,7 +332,9 @@ final class LocalBackup {
               v.key.like('provider.hideUrl.%') |
               v.key.like('provider.hideCheck.%') |
               v.key.like('provider.sort.%') |
+              v.key.like('${ProviderDefaults.prefix}%') |
               v.key.like('provider.expiryNotice.%') |
+              v.key.like('${ProviderInbox.prefix}%') |
               v.key.like('subs.routingDetached.%'),
         ))
         .go();

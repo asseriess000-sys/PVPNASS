@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pvpnass/app/app.dart';
+import 'package:pvpnass/app/app_updates.dart';
 import 'package:pvpnass/app/desktop_shell.dart';
 import 'package:pvpnass/app/start_selection.dart';
 import 'package:pvpnass/app/subscription_refresh.dart';
@@ -18,8 +20,10 @@ import 'package:pvpnass/core/logging/rotating_file_output.dart';
 import 'package:pvpnass/data/db/app_database.dart';
 import 'package:pvpnass/data/hwid/device_identity.dart';
 import 'package:pvpnass/data/secure/secure_store.dart';
+import 'package:pvpnass/data/settings/appearance_storage.dart';
 import 'package:pvpnass/data/settings/settings_repository.dart';
 import 'package:pvpnass/data/updates/installer.dart';
+import 'package:pvpnass/data/updates/recovery.dart';
 import 'package:pvpnass/data/vpn/android_vpn_engine.dart';
 import 'package:pvpnass/data/vpn/windows/windows_broker.dart';
 import 'package:pvpnass/data/vpn/windows/windows_path_monitor.dart';
@@ -29,7 +33,9 @@ import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/features/settings/session_timeline.dart';
 import 'package:pvpnass/l10n/gen/app_localizations.dart';
+import 'package:pvpnass/ui/theme/app_theme.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 /// До первого сообщения читаем сохранённое разрешение на запись журнала.
@@ -41,24 +47,6 @@ Future<void> bootstrap({
   if (Platform.isAndroid) {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
-  final pixelRatio = binding.platformDispatcher.views.first.devicePixelRatio;
-
-  runApp(
-    Directionality(
-      textDirection: TextDirection.ltr,
-      child: ColoredBox(
-        color: PvColors.background,
-        child: Center(
-          child: Image.asset(
-            'assets/images/logo.png',
-            cacheWidth: (96 * pixelRatio).ceil(),
-            width: 96,
-            height: 96,
-          ),
-        ),
-      ),
-    ),
-  );
   LicenseRegistry.addLicense(() async* {
     for (final (name, file) in [
       ('PVPNASS', 'GPL.txt'),
@@ -85,11 +73,39 @@ Future<void> bootstrap({
   DesktopShell? desktop;
   if (Platform.isWindows) {
     final window = await DesktopShell.runnerWindow();
-    _setUpWindow(window, logger);
+    if (Platform.isWindows) _setUpWindow(window, logger);
     if (window != null) desktop = DesktopShell(window)..setup();
   }
 
   final preferences = await _loadPreferences(database, logger);
+  var appearance = const <String, String>{};
+  try {
+    appearance = await AppearanceStorage.load(database);
+  } on Object {
+    logger.warning('Не удалось прочитать оформление', tag: 'db');
+  }
+  final pixelRatio = binding.platformDispatcher.views.first.devicePixelRatio;
+  runApp(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: ColoredBox(
+        color: AppTheme.loadingBackground(
+          mode: preferences.theme,
+          appearance: appearance,
+          platform: binding.platformDispatcher.platformBrightness,
+          now: DateTime.now(),
+        ),
+        child: Center(
+          child: Image.asset(
+            'assets/images/logo.png',
+            cacheWidth: (96 * pixelRatio).ceil(),
+            width: 96,
+            height: 96,
+          ),
+        ),
+      ),
+    ),
+  );
   final useOkHttp =
       Platform.isAndroid &&
       await database.settingsDao.get('subs.okHttp') == 'on';
@@ -110,14 +126,40 @@ Future<void> bootstrap({
           onTransition: TunnelRecorder(logger, android: false).record,
         )
       : null;
-  final engine = android ?? windows;
+  final VpnEngine? engine = android ?? windows;
+  final launchEpoch = android?.stopEpoch;
+  var recovery = android == null ? null : await ReleaseRecovery.read(database);
   if (engine != null && !manualStart && !fromTile) {
     try {
       if (windows != null) await WindowsBroker.recover();
       if (engine.current.phase == VpnPhase.disconnected) {
-        final id = await startSelection(database);
+        // Если до замены APK сеанс был выключен, обычное автоподключение
+        // не имеет права его включить. Восстанавливаем только прежний узел.
+        final id = recovery == null
+            ? await startSelection(database)
+            : recovery.automatic
+            ? recovery.node
+            : null;
         if (id != null && engine.current.phase == VpnPhase.disconnected) {
-          engine.connect(id);
+          if (android == null) {
+            engine.connect(id);
+          } else {
+            final report = recovery;
+            if (report != null && !await report.stillSelected(database)) {
+              recovery = report.withoutReconnect(changed: true);
+            } else if (launchEpoch != null &&
+                launchEpoch == android.stopEpoch) {
+              unawaited(
+                android.connectOnLaunch(
+                  id,
+                  launchEpoch,
+                  stillSelected: report == null
+                      ? null
+                      : () => report.stillSelected(database),
+                ),
+              );
+            }
+          }
         }
       }
     } on Object {
@@ -125,6 +167,9 @@ Future<void> bootstrap({
     }
   }
 
+  if (android != null && launchEpoch != android.stopEpoch) {
+    recovery = recovery?.withoutReconnect();
+  }
   final info = await PackageInfo.fromPlatform();
   logger.info(
     'старт ${info.version}+${info.buildNumber} '
@@ -147,8 +192,12 @@ Future<void> bootstrap({
         appDatabaseProvider.overrideWithValue(database),
         secureStoreProvider.overrideWithValue(PlatformSecureStore()),
         initialPreferencesProvider.overrideWithValue(preferences),
+        initialAppearanceProvider.overrideWithValue(appearance),
         initialOkHttpProvider.overrideWithValue(useOkHttp),
-        if (fromTile) runLaunchActionsProvider.overrideWithValue(false),
+        if (fromTile || recovery != null)
+          runLaunchActionsProvider.overrideWithValue(false),
+        if (recovery != null)
+          releaseRecoveryProvider.overrideWithValue(recovery),
         appVersionProvider.overrideWithValue(info.version),
         appBuildProvider.overrideWithValue(info.buildNumber),
       ],
@@ -157,7 +206,9 @@ Future<void> bootstrap({
           // График доступен сразу при открытии. Подписка на историю не
           // вызывает перестроение корневого виджета при смене скорости.
           ref.watch(sessionTimelineProvider);
-          if (windows != null && !manualStart) ref.watch(pathChangesProvider);
+          if (windows != null && !manualStart) {
+            ref.watch(pathChangesProvider);
+          }
           return child!;
         },
         child: PvpnassApp(autoRefresh: engine != null && !manualStart),
@@ -265,27 +316,28 @@ class _CrashPlaceholder extends StatelessWidget {
     // Локализация может быть недоступна (ошибка случилась очень рано) —
     // тогда показываем только иконку.
     final l10n = Localizations.of<AppLocalizations>(context, AppLocalizations);
+    final theme = l10n == null ? null : Theme.of(context);
     return ColoredBox(
-      color: PvColors.background,
+      color: theme?.scaffoldBackgroundColor ?? PvColors.background,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.warning_amber_rounded,
-              color: PvColors.warning,
+              color: theme?.colorScheme.error ?? PvColors.warning,
               size: 40,
             ),
             if (l10n != null) ...[
               const SizedBox(height: PvSpace.sm),
               Text(
                 l10n.errorUnexpectedTitle,
-                style: const TextStyle(color: PvColors.textPrimary),
+                style: theme?.textTheme.titleLarge,
               ),
               Text(
                 l10n.errorUnexpectedBody,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: PvColors.textSecondary),
+                style: theme?.textTheme.bodyMedium,
               ),
             ],
           ],

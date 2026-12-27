@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pvpnass/app/app_updates.dart';
 import 'package:pvpnass/app/desktop_shell.dart';
 import 'package:pvpnass/core/di/providers.dart';
+import 'package:pvpnass/data/import/import_link_gate.dart';
 import 'package:pvpnass/domain/vpn/vpn_engine.dart';
 import 'package:pvpnass/features/common/dialogs.dart';
 import 'package:pvpnass/features/home/floating_navigation.dart';
@@ -138,7 +139,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
         if (dest == 'updates') {
           // Из уведомления берём только назначение. Версию, файл и сумму
           // заново проверяем через GitHub до показа кнопки обновления.
-          _navigate(1, 'about');
+          _navigate(1, 'updates');
           _updateRequested = true;
           unawaited(ref.read(updateProvider.notifier).check());
           return;
@@ -155,6 +156,9 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(showReleaseRecovery(context));
+    });
     if (Platform.isAndroid) {
       _shortcuts.setMethodCallHandler((_) => _openShortcut());
       _stickers = StickerInbox(
@@ -172,9 +176,14 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     }
     if (Platform.isAndroid || ref.read(desktopProvider) != null) {
       WidgetsBinding.instance.addObserver(this);
+      final imports = ImportLinkGate();
       links = AppLinks().uriLinkStream.listen((uri) {
         final action = AppCommand.parse(uri);
         if (action == null) return;
+        final release = action == AppCommand.add
+            ? imports.reserve(uri.toString())
+            : null;
+        if (action == AppCommand.add && release == null) return;
         queue = queue
             .then((_) async {
               if (!mounted) return;
@@ -206,6 +215,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
                 ),
               );
             })
+            .whenComplete(() => release?.call())
             .catchError((Object _) {
               if (mounted) {
                 notice(
@@ -246,7 +256,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     ref.listen(updateProvider, (_, next) {
       if (!_updateRequested || next.status == UpdateStatus.checking) return;
       _updateRequested = false;
-      if (_section == 'about' && next.asset != null) {
+      if (_section == 'updates' && next.asset != null) {
         unawaited(showRelease(context, next.asset!));
       }
     });
@@ -338,6 +348,7 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
       'dns' => l.dnsSettings,
       'ping' => l.pingSettings,
       'about' => l.aboutApp,
+      'updates' => l.appUpdates,
       _ => null,
     };
     final floating =
@@ -426,6 +437,9 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
     );
     final account = providerLink(provider?.webPageUrl);
     final support = providerLink(provider?.supportUrl);
+    final androidMenu = Theme.of(context).platform == TargetPlatform.android;
+    Widget settingsShortcut() =>
+        shortcut(Icons.settings_outlined, l.settingsTab, () => _navigate(1));
     // Смена вкладки не сбрасывает поиск и не обрывает очередь замеров.
     final content = Stack(
       key: _contentKey,
@@ -585,23 +599,25 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
                                             () => _navigate(1, 'ping'),
                                           ),
                                         ],
-                                        if (support != null &&
+                                        // Адрес из панели не должен сдвигать
+                                        // привычную кнопку настроек на телефоне.
+                                        if (compact && androidMenu)
+                                          settingsShortcut(),
+                                        if (provider != null &&
+                                            support != null &&
                                             support != account)
                                           shortcut(
                                             Icons.chat_bubble_outline_rounded,
                                             l.supportAction,
-                                            () => openProviderLink(
+                                            () => confirmProviderLink(
                                               context,
+                                              provider,
                                               support,
                                             ),
                                             external: true,
                                           ),
-                                        if (compact)
-                                          shortcut(
-                                            Icons.settings_outlined,
-                                            l.settingsTab,
-                                            () => _navigate(1),
-                                          ),
+                                        if (compact && !androidMenu)
+                                          settingsShortcut(),
                                         const SizedBox(height: 20),
                                       ],
                                     ),
@@ -610,13 +626,16 @@ class _WorkspaceShellState extends ConsumerState<WorkspaceShell>
                                       Column(
                                         children: [
                                           const Divider(height: 24),
-                                          if (account != null)
+                                          if (provider != null &&
+                                              account != null)
                                             shortcut(
                                               Icons.person_outline_rounded,
                                               l.accountLink,
-                                              () => openProviderLink(
+                                              () => confirmProviderLink(
                                                 context,
+                                                provider,
                                                 account,
+                                                account: true,
                                               ),
                                               external: true,
                                             ),

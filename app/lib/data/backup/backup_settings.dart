@@ -20,6 +20,7 @@ abstract final class BackupSettings {
   static const Set<String> _switches = {
     'ui.haptics',
     'ui.motion',
+    'ui.reduceTransparency',
     'ui.swipeFolders',
     'ui.amoled',
     'ui.dynamicAccent',

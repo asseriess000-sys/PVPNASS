@@ -20,6 +20,7 @@ import 'package:pvpnass/features/home/home_providers.dart';
 import 'package:pvpnass/ui/theme/appearance_cycle.dart';
 import 'package:pvpnass/ui/theme/motion_picture.dart';
 import 'package:pvpnass/ui/tokens/tokens.dart';
+import 'package:pvpnass/ui/widgets/ambient_clock.dart';
 import 'package:pvpnass/ui/widgets/glass_preferences.dart';
 
 const studioKey = 'ui.studio';
@@ -80,22 +81,36 @@ Map<String, String> studioValues(String? raw) {
   return {};
 }
 
-final savedStudioProvider = Provider<Map<String, String>>((ref) {
-  final pair = studioValues(ref.watch(optionProvider(studioCycleKey)).value);
+Map<String, String> savedStudioStyle({
+  required String? cycle,
+  required String? raw,
+  required bool Function() day,
+}) {
+  final pair = studioValues(cycle);
   if (pair.containsKey('day') && pair.containsKey('night')) {
-    final style = studioValues(
-      pair[ref.watch(activeDayProvider) ? 'day' : 'night'],
-    );
+    final style = studioValues(pair[day() ? 'day' : 'night']);
     if (style.isNotEmpty) return style;
   }
-  final raw = ref.watch(optionProvider(studioKey)).value;
   return raw == null ? auraStyle : studioValues(raw);
-});
+}
+
+final savedStudioProvider = Provider<Map<String, String>>(
+  (ref) => savedStudioStyle(
+    cycle: ref.watch(appearanceValueProvider(studioCycleKey)),
+    raw: ref.watch(appearanceValueProvider(studioKey)),
+    day: () => ref.watch(activeDayProvider),
+  ),
+);
 
 // Системный акцент живёт отдельно от черновика и сохранённых тем.
 final studioProvider = Provider<Map<String, String>>((ref) {
-  final style = ref.watch(savedStudioProvider);
-  if (ref.watch(optionProvider('ui.dynamicAccent')).value != 'on') return style;
+  final saved = ref.watch(savedStudioProvider);
+  final style = ref.watch(reduceTransparencyProvider)
+      ? {...saved, 'transparency': '0'}
+      : saved;
+  if (ref.watch(appearanceValueProvider('ui.dynamicAccent')) != 'on') {
+    return style;
+  }
   final engine = ref.watch(vpnEngineProvider);
   if (engine is! AndroidVpnEngine) return style;
   final accent = int.tryParse(engine.device['accent'] ?? '');
@@ -436,6 +451,7 @@ class StudioPicture extends ConsumerWidget {
         animate &&
         (art.loop || art.vector != null) &&
         !MediaQuery.disableAnimationsOf(context) &&
+        DecorationActivity.activeOf(context) &&
         ref.watch(motionAllowedProvider) &&
         ref.watch(glassQualityProvider) != GlassQuality.low;
     if (art.vector case final vector?) {
@@ -491,6 +507,29 @@ Color studioColor(Map<String, String> style, String key, Color fallback) {
   return v == null || v < 0 || v > 0xffffff ? fallback : Color(0xff000000 | v);
 }
 
+/// Статус может стоять на поверхности или на слегка тонированной плашке.
+/// Подбираем ближайший читаемый оттенок только для конкретного кадра.
+Color studioStatusColor(Map<String, String> style, ColorScheme colors) {
+  final dark = colors.brightness == Brightness.dark;
+  final fallback = dark ? PvColors.signal : PvLightColors.signal;
+  var ink = studioColor(
+    style,
+    'statusColor',
+    studioColor(style, 'onColor', fallback),
+  );
+  for (var i = 0; i < 32; i++) {
+    final fill = Color.alphaBlend(
+      ink.withValues(alpha: .10),
+      colors.surfaceContainerHighest,
+    );
+    final contrast =
+        (ink.computeLuminance() + .05) / (fill.computeLuminance() + .05);
+    if ((dark ? contrast : 1 / contrast) >= 4.5) break;
+    ink = Color.lerp(ink, dark ? Colors.white : Colors.black, .09)!;
+  }
+  return ink;
+}
+
 double studioRadius(Map<String, String> style, double fallback) =>
     switch (style['radius']) {
       'sharp' => 8,
@@ -508,7 +547,7 @@ Color panelColor(Map<String, String> style, Color surface, double fallback) {
   if (!usesGlass(style)) return surface;
   final opacity = double.tryParse(style['transparency'] ?? '');
   return surface.withValues(
-    alpha: opacity == null ? fallback : 1 - opacity.clamp(0, 100) * .008,
+    alpha: opacity == null ? fallback : 1 - opacity.clamp(0, 100) * .006,
   );
 }
 

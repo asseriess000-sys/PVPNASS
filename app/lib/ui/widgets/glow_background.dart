@@ -79,15 +79,13 @@ class _GlowBackgroundState extends ConsumerState<GlowBackground> {
   Widget build(BuildContext context) {
     final original = ref.watch(studioProvider);
     final black =
-        ref.watch(optionProvider('ui.amoled')).value == 'on' &&
+        ref.watch(appearanceValueProvider('ui.amoled')) == 'on' &&
         Theme.of(context).brightness == Brightness.dark;
     final style = black ? {...original, 'background': 'flat'} : original;
     final decor = ref.watch(seasonalLookProvider);
-    final motion = ref.watch(optionProvider('ui.motion'));
     final animated =
         ref.watch(glassQualityProvider) != GlassQuality.low &&
-        motion.hasValue &&
-        motion.value != 'off' &&
+        ref.watch(motionAllowedProvider) &&
         !MediaQuery.disableAnimationsOf(context);
     final depth =
         animated &&
@@ -310,8 +308,8 @@ class _Contours extends CustomPainter {
     canvas
       ..save()
       ..clipRect(rect);
-    final amplitude = math.min(w * .16, h * .082);
-    final bright = dark ? 1.0 : .54;
+    final amplitude = math.min(w * .16, h * .075);
+    final bright = dark ? .88 : .43;
     final shades = amethyst
         ? const [
             Color(0xff9348ff),
@@ -336,7 +334,7 @@ class _Contours extends CustomPainter {
           Paint()
             ..shader = RadialGradient(
               colors: [
-                shades[i].withValues(alpha: .086 * bright),
+                shades[i].withValues(alpha: .135 * bright),
                 shades[i].withValues(alpha: 0),
               ],
             ).createShader(bounds),
@@ -348,7 +346,7 @@ class _Contours extends CustomPainter {
       final tint = shades[i];
       final t = i * .13;
       final center =
-          h * ([.332, .435, .566, .738][i] + math.sin(phase + i * 1.6) * .024);
+          h * ([.354, .425, .523, .655][i] + math.sin(phase + i * 1.6) * .024);
       if (orbit) {
         path.addOval(
           Rect.fromCenter(
@@ -408,7 +406,7 @@ class _Contours extends CustomPainter {
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                tint.withValues(alpha: (i == 3 ? .052 : .16) * bright),
+                tint.withValues(alpha: (i == 3 ? .032 : .105) * bright),
                 tint.withValues(alpha: 0),
               ],
             ).createShader(ridge),
@@ -420,11 +418,10 @@ class _Contours extends CustomPainter {
         ..strokeJoin = StrokeJoin.round;
       final point = .49 + .29 * math.sin(phase * 2 + i);
       for (final (width, strength) in [
-        (13.0, .026),
-        (7.5, .082),
-        (4.4, .17),
-        (2.6, .23),
-        (1.2, .34),
+        (26.0, .032),
+        (12.0, .072),
+        (5.0, .14),
+        (1.8, .33),
       ]) {
         final alpha = strength * opacity;
         paint
